@@ -291,9 +291,25 @@ def test_the_note_names_each_problem_and_what_a_branch_to_end_means(tmp_path):
     assert "attached_to is empty" in note
     # The branch's keys are named: an agent wrote {"label": ..., "to": ...}.
     assert '{"condition": "...", "target": "<step id or end>"}' in note
-    # A branch to "end" is done, through the report and delivery; an ending
-    # without a result is a rejection path.
-    assert '"end"' in note and "rejection path" in note
+    # A branch to "end" stops the case: a branch that should produce the result
+    # targets the report or send step (bpmn_stops/auto_approval_to_end.bpmn).
+    assert 'A branch to "end" stops the whole case' in note
+    assert "no later report or delivery runs" in note
+    assert "targets the step that writes the report" in note
+    assert "means the case is done" not in note
+    # An ending without a result is a rejection path.
+    assert "rejection path" in note
+
+
+def test_the_agent_is_told_that_end_stops_the_case(tmp_path) -> None:
+    """The agent's instructions say what SKILL.md says about a branch to "end"."""
+    from wizard_api.services import agent_service
+
+    text = " ".join(agent_service._bootstrap_prompt(tmp_path, "en").split())
+
+    assert 'A branch to "end" stops the whole case at once' in text
+    assert "targets the step that writes the report" in text
+    assert "means done, through the report" not in text
 
 
 def test_a_name_the_agent_wrote_is_quoted_as_data(tmp_path):
