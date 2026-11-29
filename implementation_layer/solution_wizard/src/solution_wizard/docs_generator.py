@@ -199,6 +199,34 @@ def _external_services_keys(blueprint: Blueprint) -> str:
     )
 
 
+_VIEW_WORDS = {
+    "extraction": "the extraction view (the record beside the original document)",
+    "synthesis": "the synthesis view (the report with its sources and downloads)",
+    "access": "the access view (questions and answers with their citations)",
+}
+
+
+def _browser_page_line(blueprint: Blueprint) -> str:
+    """What the user guide says of the package's browser page, or that it has none."""
+    # Imported here: the scaffolder imports this module.
+    from .page_plan import PagePlanError, page_plan
+    from .scaffolder import _determine_pattern
+
+    try:
+        plan = page_plan(blueprint, _determine_pattern(blueprint))
+    except PagePlanError:
+        return "The package has no browser page: its page settings are not valid."
+    if not plan.include:
+        return "The package has no browser page: it was not asked for. The command above runs it."
+    line = (
+        "To try it in a browser, run `python poc/app.py` and open http://127.0.0.1:8000. "
+        f"The page shows {_VIEW_WORDS[plan.view]}"
+    )
+    if plan.review:
+        line += ", and the decisions that wait for you"
+    return line + "."
+
+
 def _build_doc_variables(blueprint: Blueprint) -> Dict[str, str]:
     uc = blueprint.use_case
     bspec = _as_dict(blueprint.business_spec)
@@ -259,6 +287,7 @@ def _build_doc_variables(blueprint: Blueprint) -> Dict[str, str]:
         "runtime_interface": _fmt_value(runtime),
         # Inside a ```bash block: one line, and no backtick that could end the block.
         "run_command": " ".join(str(run_cmd).split()).replace("`", "'"),
+        "browser_page": _browser_page_line(blueprint),
         # target output
         "schema_name": _field(tos, "schema_name"),
         "fields_list": _bullets(fields),

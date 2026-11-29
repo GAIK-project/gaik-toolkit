@@ -131,3 +131,27 @@ def test_run_command_reflects_runtime(tmp_path):
     generate_docs(bp, tmp_path)
     guide = (tmp_path / "docs" / "user_guide.md").read_text(encoding="utf-8")
     assert "python poc/run_poc.py" in guide
+
+
+_EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
+
+
+def _rag_blueprint(ui: dict | None) -> Blueprint:
+    bp = Blueprint.from_file(_EXAMPLES / "rag_workflow_blueprint.json")
+    if ui is None:
+        return bp
+    return bp.model_copy(update={"technical_spec": {**bp.technical_spec, "ui": ui}})
+
+
+def test_the_user_guide_names_the_page_view(tmp_path):
+    generate_docs(_rag_blueprint({"include": True}), tmp_path)
+    guide = (tmp_path / "docs" / "user_guide.md").read_text(encoding="utf-8")
+    assert "python poc/app.py" in guide
+    assert "access view" in guide
+
+
+def test_the_user_guide_says_when_there_is_no_page(tmp_path):
+    generate_docs(_rag_blueprint(None), tmp_path)
+    guide = (tmp_path / "docs" / "user_guide.md").read_text(encoding="utf-8")
+    assert "python poc/app.py" not in guide
+    assert "no browser page" in guide

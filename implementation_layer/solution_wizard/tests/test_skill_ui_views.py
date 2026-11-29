@@ -1,0 +1,66 @@
+"""SKILL.md tells the agent how the PoC's page is chosen, adapted and refused, and the
+contract a review workflow's run_poc.py follows for the page's decisions."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+SKILL = (Path(__file__).resolve().parents[1] / "SKILL.md").read_text(encoding="utf-8")
+
+
+def _page_paragraph() -> str:
+    start = SKILL.index("**The PoC's browser page (`technical_spec.ui`).**")
+    # One line: the file wraps its sentences anywhere.
+    return " ".join(SKILL[start : SKILL.index("\n\n**", start + 10)].split())
+
+
+def test_the_wizard_asks_before_it_writes_a_page():
+    assert "technical_spec.ui.include" in SKILL
+    assert "Do you also want a simple browser page" in SKILL
+    # Round 2's technical fields and the technical_spec list both name it.
+    round_two = SKILL[SKILL.index("**Round 2 — Technical") :][:2000]
+    assert "ui.include" in round_two
+    spec_list = SKILL[SKILL.index("**`technical_spec`**") :][:1500]
+    assert "ui" in spec_list
+
+
+def test_the_page_is_fixed_and_adapted_by_settings_only():
+    paragraph = _page_paragraph()
+    assert "write no front-end code" in paragraph
+    for key in (
+        "title",
+        "intro",
+        "labels",
+        "field_order",
+        "hidden_fields",
+        "question_label",
+        "downloads",
+    ):
+        assert f"`{key}`" in paragraph, key
+    assert "technical_spec.ui.settings" in paragraph
+    assert "technical_spec.ui.view" in paragraph
+
+
+def test_a_bigger_ui_is_refused_and_recorded():
+    paragraph = _page_paragraph()
+    assert "technical_spec.ui.out_of_scope" in paragraph
+    assert "Assumption" in paragraph
+
+
+def test_the_decision_contract_is_spelled_out():
+    paragraph = _page_paragraph()
+    for name in (
+        "POC_STATE_DIR",
+        "_pending_decision.json",
+        "decision_id",
+        "decisions.json",
+    ):
+        assert name in paragraph, name
+    assert "exits 0" in paragraph and "pending decision" in paragraph
+    assert "never repeats" in paragraph
+
+
+def test_the_output_names_the_views_read_are_named():
+    paragraph = _page_paragraph()
+    for name in ("report.md", "sources.json", "citations", "_result.json", "_source_trace.json"):
+        assert name in paragraph, name
