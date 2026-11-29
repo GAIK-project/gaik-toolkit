@@ -1,0 +1,163 @@
+"""Which page a PoC package gets, decided from its blueprint (page_plan)."""
+
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
+
+from solution_wizard.blueprint import Blueprint  # noqa: E402
+from solution_wizard.page_plan import PagePlanError, page_plan  # noqa: E402
+
+EXAMPLES = Path(__file__).parent.parent / "examples"
+
+
+def _blueprint(
+    components: list[str] = ("DocumentsToStructuredData",),
+    *,
+    ui: dict | None = None,
+    output_types: list[str] | None = None,
+    sections: bool = False,
+    review: bool = False,
+) -> Blueprint:
+    data = json.loads((EXAMPLES / "document_extraction_blueprint.json").read_text(encoding="utf-8"))
+    steps = [{"id": "upload", "name": "Upload", "type": "user_task", "outputs": ["doc"]}]
+    for i, component in enumerate(components):
+        steps.append(
+            {
+                "id": f"s{i}",
+                "name": f"Step {i}",
+                "type": "automated_task",
+                "component": component,
+                "inputs": ["doc"],
+                "outputs": [f"out{i}"],
+                "depends_on": [steps[-1]["id"]],
+            }
+        )
+    if review:
+        steps.append(
+            {
+                "id": "review",
+                "name": "Review",
+                "type": "human_review",
+                "inputs": ["out0"],
+                "depends_on": [steps[-1]["id"]],
+            }
+        )
+    data["workflow"]["steps"] = steps
+    spec = data.setdefault("technical_spec", {})
+    if ui is not None:
+        spec["ui"] = ui
+    if output_types is not None:
+        spec["output_types"] = output_types
+    if sections:
+        data["target_output_spec"] = {
+            "fields": [{"id": "summary", "title": "Summary", "instructions": "Sum up."}]
+        }
+    return Blueprint(**data)
+
+
+def test_a_blueprint_without_ui_settings_gets_defaults():
+    plan = page_plan(_blueprint(), "document_to_structured")
+    assert plan.include is False
+    assert plan.settings == {}
+    assert plan.out_of_scope == ""
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [(True, True), (False, False), ("yes", False), (1, False), (None, False)],
+)
+def test_the_page_is_included_only_on_an_explicit_yes(value, expected):
+    assert page_plan(_blueprint(ui={"include": value}), "_generic").include is expected
+
+
+@pytest.mark.parametrize(
+    ("components", "kwargs", "view"),
+    [
+        (["Retriever", "AnswerGenerator", "ReportWriter"], {"sections": True}, "synthesis"),
+        (["RAGWorkflow"], {"output_types": ["PDF report"]}, "synthesis"),
+        (["Extractor"], {"output_types": ["answers to questions"]}, "access"),
+    ],
+)
+def test_the_view_follows_the_deliverable_first(components, kwargs, view):
+    assert page_plan(_blueprint(components, **kwargs), "_generic").view == view
+
+
+@pytest.mark.parametrize(
+    ("components", "pattern", "view"),
+    [
+        (["Extractor"], "document_to_structured", "extraction"),
+        (["ReportWriter"], "_generic", "synthesis"),
+        (["RAGWorkflow"], "rag", "access"),
+        (["Retriever", "MultiSourceReportGenerator"], "_generic", "synthesis"),
+    ],
+)
+def test_components_decide_when_the_deliverable_does_not(components, pattern, view):
+    assert page_plan(_blueprint(components), pattern).view == view
+
+
+def test_an_explicit_view_wins():
+    plan = page_plan(_blueprint(["Extractor"], ui={"view": "synthesis"}), "_generic")
+    assert plan.view == "synthesis"
+
+
+def test_an_unknown_view_is_refused():
+    with pytest.raises(PagePlanError, match="dashboard"):
+        page_plan(_blueprint(ui={"view": "dashboard"}), "_generic")
+
+
+def test_evidence_is_on_when_a_step_traces_sources():
+    assert page_plan(_blueprint(["Extractor", "SourceTracing"]), "_generic").evidence is True
+    assert page_plan(_blueprint(["Extractor"]), "_generic").evidence is False
+
+
+def test_review_is_on_when_a_step_is_human_review():
+    assert page_plan(_blueprint(review=True), "_generic").review is True
+    assert page_plan(_blueprint(), "_generic").review is False
+
+
+def test_unknown_settings_keys_are_refused():
+    with pytest.raises(PagePlanError, match="colour"):
+        page_plan(_blueprint(ui={"settings": {"colour": "red"}}), "_generic")
+
+
+@pytest.mark.parametrize(
+    "settings",
+    [
+        {"title": "x" * 201},
+        {"intro": "x" * 1001},
+        {"labels": {"due_date": "x" * 201}},
+        {"question_label": "x" * 201},
+        {"downloads": [".exe"]},
+        {"hidden_fields": [f"f{i}" for i in range(201)]},
+        {"field_order": ["x" * 101]},
+    ],
+)
+def test_settings_values_are_bounded(settings):
+    with pytest.raises(PagePlanError):
+        page_plan(_blueprint(ui={"settings": settings}), "_generic")
+
+
+def test_valid_settings_are_kept():
+    settings = {
+        "title": "Invoices",
+        "labels": {"due_date": "Due"},
+        "hidden_fields": ["reference"],
+        "downloads": [".pdf", ".csv"],
+    }
+    assert page_plan(_blueprint(ui={"settings": settings}), "_generic").settings == settings
+
+
+def test_out_of_scope_keeps_the_view_and_its_review_module():
+    plan = page_plan(
+        _blueprint(review=True, ui={"out_of_scope": "multi-user dashboard"}),
+        "document_to_structured",
+    )
+    assert plan.out_of_scope == "multi-user dashboard"
+    assert plan.review is True
+    assert plan.view == "extraction"
