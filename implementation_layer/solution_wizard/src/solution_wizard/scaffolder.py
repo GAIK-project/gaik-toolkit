@@ -1842,9 +1842,15 @@ def _solution_description(
     plan = plan or page_plan(blueprint, pattern)
     language = str(variables.get("language") or "en")
     ui_language = "fi" if language.lower().startswith("fi") else "en"
-    # Only the RAG entrypoint reads a question from a text file beside the documents.
-    # A pipeline the agent wires takes typed text where its input_types say text.
-    asks_question = pattern == "rag"
+    # The RAG entrypoint reads a question from a text file beside the documents, and
+    # so does any solution the page shows as questions and answers (the access view):
+    # its question arrives as sample_input/question.txt. Elsewhere a pipeline the
+    # agent wires takes typed text where its input_types say text.
+    asks_question = pattern == "rag" or plan.view == "access"
+    inputs = _page_inputs(blueprint, pattern, ui_language)
+    if asks_question:
+        # The question box takes the place of a plain text field.
+        inputs = [item for item in inputs if item["kind"] != "text"] or inputs
     settings = plan.settings
     question_label = _QUESTION_LABELS[ui_language] if asks_question else ""
     if asks_question and settings.get("question_label"):
@@ -1856,7 +1862,7 @@ def _solution_description(
         "language": ui_language,
         "content_language": language,
         "pattern": pattern,
-        "inputs": _page_inputs(blueprint, pattern, ui_language),
+        "inputs": inputs,
         "asks_question": asks_question,
         "question_label": question_label,
         "output_fields": _page_output_fields(blueprint.target_output_spec),

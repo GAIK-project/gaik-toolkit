@@ -986,7 +986,8 @@ The page is the same fixed code in every package that has one:
 6. The views read these outputs: synthesis `output/report.md` and `output/sources.json` (a
    list of `{"title", "document", "page"}`) beside any `.pdf` or `.docx`; access
    `query_result.json` or `session_results.json` items with `query`, `answer` and
-   `citations` (`{"document", "page", "quote"}`); extraction `<input>_result.json` with
+   `citations` (`{"document", "page", "quote"}`), its question arriving as
+   `sample_input/question.txt` beside the documents; extraction `<input>_result.json` with
    `<input>_source_trace.json`, as the templates write them.
 
 **PDF report (when `technical_spec.output_types` includes `"pdf"`):** the scaffolder

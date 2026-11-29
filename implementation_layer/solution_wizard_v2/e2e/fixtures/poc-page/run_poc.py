@@ -83,6 +83,12 @@ elif view == "synthesis":
     )
     write("sources.json", [{"title": "Leave policy", "document": "policy-leave.pdf", "page": 2}])
     (out / "report.docx").write_bytes(b"PK\x03\x04 synthetic")
+elif view == "access-plain":
+    # As an agent-wired pipeline may write it: no "query", sources instead of citations.
+    write(
+        "result.json",
+        {"answer": "Plain answer.", "sources": [{"document": "doc.pdf", "page": 3}]},
+    )
 elif view == "access":
     question_file = sample / "question.txt"
     question = question_file.read_text(encoding="utf-8").strip() if question_file.exists() else ""

@@ -199,6 +199,23 @@ def test_page_settings_reach_solution_json_as_data(tmp_path):
     assert data["name"] == "Purchase orders"
 
 
+def test_an_access_view_always_asks_a_question_in_place_of_a_text_input(tmp_path):
+    # A pipeline the agent wires (no "rag" pattern) that answers questions over documents.
+    documents_and_text = _hybrid_blueprint()
+    documents_and_text.technical_spec["input_types"] = ["pdf", "text"]
+    bp = _with_page(
+        documents_and_text,
+        view="access",
+        settings={"question_label": "Kirjoita kysymyksesi"},
+    )
+    poc = _scaffold(tmp_path, bp)
+    data = json.loads((poc / "ui" / "solution.json").read_text(encoding="utf-8"))
+    assert data["page"]["view"] == "access"
+    assert data["asks_question"] is True
+    assert data["question_label"] == "Kirjoita kysymyksesi"
+    assert all(item["kind"] != "text" for item in data["inputs"])
+
+
 def test_a_bad_page_setting_stops_generation_with_its_name(tmp_path):
     bp = _example("document_extraction_blueprint.json", settings={"colour": "red"})
     with pytest.raises(ValueError, match="colour"):
@@ -799,26 +816,28 @@ def _rag_page(tmp_path) -> Page:
     return Page(_scaffold(tmp_path, Blueprint.from_file(EXAMPLES / "rag_workflow_blueprint.json")))
 
 
-def test_only_the_rag_pattern_asks_a_question(tmp_path):
-    """Only the RAG entrypoint reads a question file; "answer" as an output type is not enough."""
+def test_a_question_is_asked_in_the_access_view_only(tmp_path):
+    """The access view asks a question (the entrypoint reads sample_input/question.txt, as
+    SKILL.md says); a pipeline shown in another view takes typed text where it says text."""
     bp = _hybrid_blueprint()
     bp.technical_spec["output_types"] = ["answer"]
     described = json.loads(
         (_scaffold(tmp_path / "a", bp) / "ui" / "solution.json").read_text(encoding="utf-8")
     )
     assert described["pattern"] != "rag"
-    assert described["asks_question"] is False
-    assert described["question_label"] == ""
-    assert "text" not in {i["kind"] for i in described["inputs"]}
+    assert described["page"]["view"] == "access"
+    assert described["asks_question"] is True
 
     # Typed text is offered where the blueprint says the solution takes text.
     bp = _hybrid_blueprint()
-    bp.technical_spec["output_types"] = ["answer"]
+    bp.technical_spec["output_types"] = ["json"]
     bp.technical_spec["input_types"] = ["text", "pdf"]
     described = json.loads(
         (_scaffold(tmp_path / "b", bp) / "ui" / "solution.json").read_text(encoding="utf-8")
     )
+    assert described["page"]["view"] == "extraction"
     assert described["asks_question"] is False
+    assert described["question_label"] == ""
     assert {i["kind"] for i in described["inputs"]} == {"text", "document"}
 
 

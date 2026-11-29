@@ -669,6 +669,7 @@
   // the questions asked and answered so far (the access view).
   var lastRunId = "";
   var conversation = [];
+  var asked = "";
   var VIEWS = ["extraction", "synthesis", "access"];
   var RUN_INPUT = /^\/api\/runs\/[0-9a-f]{16}\/inputs\/[^/]+$/;
   var RUN_FILE = /^\/api\/runs\/[0-9a-f]{16}\/files\//;
@@ -966,7 +967,10 @@
 
     var data = new FormData();
     picked.forEach(function (file) { data.append("files", file, file.name); });
-    if (solution.asks_question) { data.append("question", $("question").value.trim()); }
+    if (solution.asks_question) {
+      asked = $("question").value.trim();
+      data.append("question", asked);
+    }
     if (takesText() && $("text").value.trim()) { data.append("text", $("text").value.trim()); }
     if (!picked.length && carries()) { data.append("again", lastRunId); }
     send(data);
@@ -1197,6 +1201,15 @@
   function renderConversation(body, result, ok) {
     if (ok) {
       var answers = isAnswer(result) ? [result] : (Array.isArray(result) ? result.filter(isAnswer) : []);
+      if (!answers.length && isObject(result) && typeof result.answer === "string") {
+        // A pipeline the agent wired may leave out the question, and name its
+        // citations "sources": the question is the one just asked.
+        answers = [{
+          query: asked,
+          answer: result.answer,
+          citations: Array.isArray(result.citations) ? result.citations : result.sources
+        }];
+      }
       conversation = conversation.concat(answers).slice(-50);
     }
     conversation.forEach(function (item) { body.appendChild(answerNode(item)); });

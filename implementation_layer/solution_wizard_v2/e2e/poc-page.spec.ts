@@ -32,7 +32,10 @@ function freePort(): Promise<number> {
   });
 }
 
-async function startPackage(view: "extraction" | "synthesis" | "access", description: string): Promise<Served> {
+async function startPackage(
+  view: "extraction" | "synthesis" | "access" | "access-plain",
+  description: string,
+): Promise<Served> {
   const dir = mkdtempSync(path.join(tmpdir(), "poc-page-e2e-"));
   copyFileSync(path.join(COMMON, "app.py.tmpl"), path.join(dir, "app.py"));
   cpSync(path.join(COMMON, "ui"), path.join(dir, "ui"), { recursive: true });
@@ -191,5 +194,26 @@ test.describe("PoC page: access", () => {
     await expect(page.locator(".qa").nth(1)).toContainText("Answer to: Who approves leave?");
     await expect(page.locator(".qa").nth(1)).toContainText("doc.pdf, p. 2");
     await noSideScroll(page);
+  });
+});
+
+test.describe("PoC page: access, as an agent-wired pipeline answers", () => {
+  let served: Served;
+  test.beforeEach(async () => {
+    served = await startPackage("access-plain", "access.json");
+  });
+  test.afterEach(async () => stopPackage(served));
+
+  test("an answer without its question shows the question asked and its sources", async ({ page }) => {
+    await page.goto(served.url);
+    await page.setInputFiles("#files", [INVOICE]);
+    await page.locator("#question").fill("What does it say?");
+    await page.locator("#run").click();
+
+    const qa = page.locator(".qa");
+    await expect(qa).toHaveCount(1);
+    await expect(qa).toContainText("What does it say?");
+    await expect(qa).toContainText("Plain answer.");
+    await expect(qa).toContainText("doc.pdf, p. 3");
   });
 });
