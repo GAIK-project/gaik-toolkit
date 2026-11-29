@@ -2359,10 +2359,12 @@ def _process_references_note(session) -> str | None:
         "set to the id of the step it follows and at least two branches, each written as "
         '{"condition": "...", "target": "<step id or end>"} (no other keys: "label" or "to" '
         'are not read); a path in exceptions needs "attached_to" set to the id of its '
-        'step, and a "loop_to:" outcome a step id. A branch to "end" means the case is done: '
-        "it goes on to the solution's report and delivery. A case that ends without a result "
-        '(rejected, duplicate, discarded) is a rejection path with outcome "end", not a branch '
-        'to "end".]'
+        'step, and a "loop_to:" outcome a step id. A branch that should produce and deliver '
+        "the result targets the step that writes the report (or the first step that sends "
+        'it). A branch to "end" stops the whole case at once, parallel work included: no '
+        "later report or delivery runs, so use it only to stop the case. A case that ends "
+        "without a result (rejected, duplicate, discarded) is a rejection path with outcome "
+        '"end".]'
     )
 
 
