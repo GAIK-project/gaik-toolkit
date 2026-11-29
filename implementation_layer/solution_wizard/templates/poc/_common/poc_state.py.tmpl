@@ -1,0 +1,157 @@
+"""What a review workflow keeps between runs, and its decisions (written by the wizard).
+
+The package's browser page runs ``run_poc.py`` each time in a new working folder and
+gives it ``POC_STATE_DIR``, a folder that stays while the page runs: anything a later
+run needs (the case store, the open decisions, what was already exported or
+recorded) belongs there, never in ``output/``, which is new every run. Without the
+page the state is this package's own ``state/`` folder.
+
+The decision contract the page follows:
+
+- :func:`write_pending` writes ``output/<item>_pending_decision.json``, which the page
+  shows, and keeps the decision open here. Its ``decision_id`` comes from the case,
+  the questions and the record as shown, so an answer to an older version of the
+  record no longer matches.
+- :func:`answer_for` reads ``sample_input/decisions.json`` and gives its answers only
+  while that ``decision_id`` is the item's open decision, and only once: a repeated
+  answer or a rerun gets ``None``.
+- :func:`first_time` says whether an action (a completion, an export, a submission)
+  is done for the first time, so a rerun never repeats it.
+
+A run that stops at a pending decision is a successful run: exit 0.
+Standard library only.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+from pathlib import Path
+
+PENDING_ENDING = "_pending_decision.json"
+DECISIONS_NAME = "decisions.json"
+_OPEN_FILE = "open_decisions.json"
+_DONE_FILE = "done_actions.json"
+_ID_RE = re.compile(r"dec_[0-9a-f]{20}")
+
+
+def state_dir() -> Path:
+    """The folder that keeps what the next run needs (made if it is missing)."""
+    given = os.environ.get("POC_STATE_DIR", "").strip()
+    folder = Path(given) if given else Path(__file__).resolve().parent / "state"
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder
+
+
+def _load(name: str) -> dict:
+    try:
+        data = json.loads((state_dir() / name).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _save(name: str, data: dict) -> None:
+    path = state_dir() / name
+    temporary = path.with_suffix(".tmp")
+    temporary.write_text(json.dumps(data, indent=2, ensure_ascii=False, default=str), "utf-8")
+    temporary.replace(path)
+
+
+def decision_id(case_id: str, questions: list[dict], record) -> str:
+    """The same case, questions and record give the same id; any change gives another."""
+    basis = json.dumps(
+        {"case": case_id, "questions": questions, "record": record},
+        sort_keys=True,
+        ensure_ascii=False,
+        default=str,
+    )
+    return "dec_" + hashlib.sha256(basis.encode("utf-8")).hexdigest()[:20]
+
+
+def write_pending(
+    output_dir: Path,
+    *,
+    item: str,
+    case_id: str,
+    status: str,
+    questions: list[dict],
+    record=None,
+    missing_fields: list[str] = (),
+) -> dict:
+    """Write the item's pending decision for the page and keep it open; returns it.
+
+    ``questions``: dicts with ``id``, ``question``, ``answer_key`` and ``kind``
+    (``confirm``, ``choice`` with ``answers``, ``text``, or ``field``, whose answer
+    comes as ``corrections: {field: value}``).
+    """
+    pending = {
+        "decision_id": decision_id(case_id, questions, record),
+        "item": item,
+        "case_id": case_id,
+        "status": status,
+        "missing_fields": list(missing_fields),
+        "questions": questions,
+    }
+    output_dir = Path(output_dir)
+    output_dir.mkdir(parents=True, exist_ok=True)
+    (output_dir / f"{item}{PENDING_ENDING}").write_text(
+        json.dumps(pending, indent=2, ensure_ascii=False), encoding="utf-8"
+    )
+    opened = _load(_OPEN_FILE)
+    opened[item] = pending
+    _save(_OPEN_FILE, opened)
+    return pending
+
+
+def open_decision(item: str) -> dict | None:
+    """The item's open decision, or None."""
+    found = _load(_OPEN_FILE).get(item)
+    return found if isinstance(found, dict) else None
+
+
+def close_decision(output_dir: Path, item: str) -> None:
+    """The item waits for nothing any more: no open decision, no pending file."""
+    opened = _load(_OPEN_FILE)
+    if opened.pop(item, None) is not None:
+        _save(_OPEN_FILE, opened)
+    (Path(output_dir) / f"{item}{PENDING_ENDING}").unlink(missing_ok=True)
+
+
+def answer_for(item: str, sample_dir: Path) -> dict | None:
+    """The answers in ``sample_dir/decisions.json`` for the item's open decision, once.
+
+    None when there is no answer, when it names another item or case, when its
+    ``decision_id`` is not the open one (an older version of the record), and when
+    it was already applied.
+    """
+    try:
+        data = json.loads((Path(sample_dir) / DECISIONS_NAME).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(data, dict) or data.get("item") != item:
+        return None
+    answers = data.get("answers")
+    given = data.get("decision_id")
+    if not isinstance(answers, dict) or not isinstance(given, str) or not _ID_RE.fullmatch(given):
+        return None
+    pending = open_decision(item)
+    if pending is None or pending.get("decision_id") != given:
+        return None
+    if data.get("case_id") not in (None, "", pending.get("case_id")):
+        return None
+    if not first_time(f"answer:{given}"):
+        return None
+    return answers
+
+
+def first_time(action: str) -> bool:
+    """True the first time ``action`` is named, False ever after (in this state)."""
+    done = _load(_DONE_FILE)
+    if action in done:
+        return False
+    done[action] = True
+    _save(_DONE_FILE, done)
+    return True

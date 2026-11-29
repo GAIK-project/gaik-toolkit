@@ -2018,6 +2018,12 @@ def scaffold_poc(
     )
     files_created.append(bundle_helper)
 
+    # The decision contract, so a review workflow keeps its cases and open decisions
+    # where the next run finds them (the browser page runs each time in a new folder).
+    state_helper = poc_dir / "poc_state.py"
+    state_helper.write_text(_read_template("_common", "poc_state.py.tmpl") or "", encoding="utf-8")
+    files_created.append(state_helper)
+
     output_helper = poc_dir / "poc_output.py"
     output_helper.write_text(
         _read_template("_common", "poc_output.py.tmpl") or "", encoding="utf-8"

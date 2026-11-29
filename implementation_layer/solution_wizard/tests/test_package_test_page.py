@@ -1269,6 +1269,7 @@ def test_the_source_zip_is_the_package_without_keys_inputs_and_results(page):
         "document_manifest.py",
         "input_bundle.py",
         "poc_output.py",
+        "poc_state.py",
         "provider_config.py",
         "requirements.txt",
         "run_poc.py",

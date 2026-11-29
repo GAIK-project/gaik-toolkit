@@ -962,9 +962,18 @@ The page is the same fixed code in every package that has one:
    the CLI, and the run contract (`POST /api/run`, `GET /api/solution`) a real front end can
    call. `out_of_scope` is about the interface only; other things the PoC leaves out (a real
    CRM, an ERP submission) go in the assumptions, not there.
-5. When the workflow has `human_review` steps, `run_poc.py` follows the decision contract.
-   It keeps its cases in `POC_STATE_DIR` (the page sets it; its own `state/` folder when
-   unset). Where a decision waits, it writes `output/<item>_pending_decision.json` with
+5. When the workflow has `human_review` steps, `run_poc.py` follows the decision contract,
+   through the package's `poc_state.py` (the scaffolder writes it; do not write your own):
+   `state_dir()` is where everything a later run needs is kept (the case store, records,
+   what was exported or recorded), never `output/` or the package folder, because the page
+   runs each time in a new folder; `write_pending(output_dir, item=..., case_id=...,
+   status=..., questions=[...], record=..., missing_fields=[...])` writes the pending
+   decision and keeps it open; `answer_for(item, sample_dir)` gives the answers only while
+   that decision is open and only once; `close_decision(output_dir, item)` ends it; and
+   `first_time("export:<case>")` guards each completion, export or submission. What it
+   does, in the contract's terms: it keeps its cases in `POC_STATE_DIR` (the page sets it;
+   its own `state/` folder when unset). Where a decision waits, it writes
+   `output/<item>_pending_decision.json` with
    `decision_id` (made from the case, the question and a hash of the record as shown;
    letters, digits, `_` and `-`, at most 64), `item`, `case_id`, `status`, `missing_fields`
    and `questions` (each with `id`, `question`, `answer_key` and `kind`: `confirm`, `choice`

@@ -290,6 +290,8 @@ def test_generate_produces_the_v1_scaffolder_file_set(client, db_session) -> Non
         # Counts unless --verbose, one-line errors unless --debug (upstream's
         # governance and PoC output change, brought in with the upstream main sync).
         "poc_output.py",
+        # The decision contract's helper (state kept where the next run finds it).
+        "poc_state.py",
         "evals/ground_truth/.gitkeep",
         "evals/run_basic_eval.py",
         "prompts/extraction_requirements.md",
