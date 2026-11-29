@@ -955,11 +955,13 @@ The page is the same fixed code in every package that has one:
    `intro` (1000), `labels` (field key to label, each 200), `field_order` and `hidden_fields`
    (at most 200 field keys each), `question_label` (200) and `downloads` (a subset of `.pdf`,
    `.docx`, `.md`, `.csv`, `.json`, `.txt`, `.xlsx`). Any other key stops generation.
-4. When the user wants more than the views and the review module give (sign-in, roles or
-   several users, a dashboard, full case management, bulk editing of many records), say so
-   plainly, set `technical_spec.ui.out_of_scope` to the reason, and add an `Assumption` that
-   names what is delivered instead: the page (if they want it), the CLI, and the run contract
-   (`POST /api/run`, `GET /api/solution`) a real front end can call.
+4. When the user wants a user interface beyond what the views and the review module give
+   (sign-in, roles or several users, a dashboard, full case management, bulk editing of many
+   records), say so plainly, set `technical_spec.ui.out_of_scope` to that interface and why,
+   and add an `Assumption` that names what is delivered instead: the page (if they want it),
+   the CLI, and the run contract (`POST /api/run`, `GET /api/solution`) a real front end can
+   call. `out_of_scope` is about the interface only; other things the PoC leaves out (a real
+   CRM, an ERP submission) go in the assumptions, not there.
 5. When the workflow has `human_review` steps, `run_poc.py` follows the decision contract.
    It keeps its cases in `POC_STATE_DIR` (the page sets it; its own `state/` folder when
    unset). Where a decision waits, it writes `output/<item>_pending_decision.json` with

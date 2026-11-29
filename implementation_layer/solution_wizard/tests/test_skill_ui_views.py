@@ -45,6 +45,8 @@ def test_a_bigger_ui_is_refused_and_recorded():
     paragraph = _page_paragraph()
     assert "technical_spec.ui.out_of_scope" in paragraph
     assert "Assumption" in paragraph
+    # Only an interface is refused there; other scope limits are assumptions.
+    assert "`out_of_scope` is about the interface only" in paragraph
 
 
 def test_the_decision_contract_is_spelled_out():
