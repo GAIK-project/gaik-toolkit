@@ -28,6 +28,7 @@ from typing import Any
 
 from .blueprint import Blueprint, external_services
 from .docs_generator import external_services_block, md_text
+from .page_plan import PagePlan, page_plan
 from .registry import get_registry
 from .schema_designer import (
     NESTED_KEY,
@@ -1646,11 +1647,14 @@ def _write_eval_script(variables: dict[str, Any], poc_dir: Path) -> None:
     (evals_dir / "ground_truth" / ".gitkeep").touch()
 
 
-def _write_readme(variables: dict[str, Any], poc_dir: Path) -> None:
+def _write_readme(variables: dict[str, Any], poc_dir: Path, with_page: bool = True) -> None:
     tmpl = _read_template("_common", "README.md.tmpl") or ""
     # Markdown: the use case's own words are shown as text, not read as markup.
     shown = {**variables, **{k: md_text(variables[k]) for k in _CODE_TEXT_KEYS if k in variables}}
     shown.update({f"{k}_text": md_text(v) for k, v in variables["blueprint"].items()})
+    # The browser section only when the package has the page (the user said yes).
+    page_section = (_read_template("_common", "README_page.md.tmpl") or "") if with_page else ""
+    shown["page_section"] = _fill(page_section, shown)
     (poc_dir / "README.md").write_text(_fill(tmpl, shown), encoding="utf-8")
 
 
@@ -1832,26 +1836,38 @@ def _page_steps(blueprint: Blueprint) -> list[dict[str, Any]]:
 
 
 def _solution_description(
-    blueprint: Blueprint, variables: dict[str, Any], pattern: str
+    blueprint: Blueprint, variables: dict[str, Any], pattern: str, plan: PagePlan | None = None
 ) -> dict[str, Any]:
     """The data the test page reads: what the solution is, takes in and gives out."""
+    plan = plan or page_plan(blueprint, pattern)
     language = str(variables.get("language") or "en")
     ui_language = "fi" if language.lower().startswith("fi") else "en"
     # Only the RAG entrypoint reads a question from a text file beside the documents.
     # A pipeline the agent wires takes typed text where its input_types say text.
     asks_question = pattern == "rag"
+    settings = plan.settings
+    question_label = _QUESTION_LABELS[ui_language] if asks_question else ""
+    if asks_question and settings.get("question_label"):
+        question_label = _short(settings["question_label"], 200)
     return {
         "id": blueprint.use_case.id,
-        "name": _short(blueprint.use_case.name, 200),
+        "name": _short(settings.get("title") or blueprint.use_case.name, 200),
         "purpose": _short(blueprint.use_case.description, 1000),
         "language": ui_language,
         "content_language": language,
         "pattern": pattern,
         "inputs": _page_inputs(blueprint, pattern, ui_language),
         "asks_question": asks_question,
-        "question_label": _QUESTION_LABELS[ui_language] if asks_question else "",
+        "question_label": question_label,
         "output_fields": _page_output_fields(blueprint.target_output_spec),
         "steps": _page_steps(blueprint),
+        "page": {
+            "view": plan.view,
+            "evidence": plan.evidence,
+            "review": plan.review,
+            "out_of_scope": _short(plan.out_of_scope, 1000),
+        },
+        "settings": settings,
     }
 
 
@@ -1868,16 +1884,49 @@ def _json_for_page(data: Any) -> str:
     return text + "\n"
 
 
+def _page_files(poc_dir: Path) -> list[Path]:
+    """Every file of the page the scaffolder writes, as paths in this package."""
+    return [
+        *(poc_dir / relative for relative in TEST_PAGE_TEMPLATES),
+        poc_dir / "ui" / "solution.json",
+        *(poc_dir / "ui" / relative for relative in _PAGE_ASSETS),
+    ]
+
+
+def _remove_test_page(poc_dir: Path) -> None:
+    """Take away a page an earlier generation wrote, once the user said no.
+
+    Only the files the scaffolder writes go, and the folders they leave empty;
+    anything else the package keeps in ``ui/`` stays.
+    """
+    for path in _page_files(poc_dir):
+        if path.is_file() and not path.is_symlink():
+            path.unlink()
+    for folder in (poc_dir / "ui" / "fonts", poc_dir / "ui"):
+        if folder.is_dir() and not any(folder.iterdir()):
+            folder.rmdir()
+
+
 def _write_test_page(
-    blueprint: Blueprint, variables: dict[str, Any], pattern: str, poc_dir: Path
+    blueprint: Blueprint,
+    variables: dict[str, Any],
+    pattern: str,
+    poc_dir: Path,
+    plan: PagePlan | None = None,
 ) -> list[Path]:
     """Write the package's own test page: app.py and ui/ (the page, its assets, solution.json).
 
+    Only when the user asked for it (``technical_spec.ui.include: true``);
+    otherwise no page, and one an earlier generation wrote is taken away.
     The server and the page (:data:`TEST_PAGE_TEMPLATES`) and the page's assets
     (its font files with their licence, the GAIK mark) are the same files in every
     package; only ``ui/solution.json`` comes from the blueprint, and as data. No
     blueprint value is written into the code or the markup.
     """
+    plan = plan or page_plan(blueprint, pattern)
+    if not plan.include:
+        _remove_test_page(poc_dir)
+        return []
     written = []
     for relative, template in TEST_PAGE_TEMPLATES.items():
         target = poc_dir / relative
@@ -1886,7 +1935,8 @@ def _write_test_page(
         written.append(target)
     data_path = poc_dir / "ui" / "solution.json"
     data_path.write_text(
-        _json_for_page(_solution_description(blueprint, variables, pattern)), encoding="utf-8"
+        _json_for_page(_solution_description(blueprint, variables, pattern, plan)),
+        encoding="utf-8",
     )
     written.append(data_path)
     source_dir = TEMPLATES_DIR / "_common" / "ui"
@@ -1923,6 +1973,8 @@ def scaffold_poc(
     poc_dir.mkdir(parents=True, exist_ok=True)
 
     pattern = _determine_pattern(blueprint)
+    # Before anything is written: a bad page setting stops generation with its name.
+    plan = page_plan(blueprint, pattern)
     variables = _build_variables(blueprint, pattern)
 
     _needs_schema_dir = pattern not in ("rag", "multi_source_report")
@@ -2036,11 +2088,12 @@ def scaffold_poc(
     files_created.append(poc_dir / "evals" / "run_basic_eval.py")
 
     # README
-    _write_readme(variables, poc_dir)
+    _write_readme(variables, poc_dir, with_page=plan.include)
     files_created.append(poc_dir / "README.md")
 
-    # The test page: a fixed server and page, and the blueprint's facts as data.
-    files_created.extend(_write_test_page(blueprint, variables, pattern, poc_dir))
+    # The test page, when the user asked for one: a fixed server and page, and the
+    # blueprint's facts as data.
+    files_created.extend(_write_test_page(blueprint, variables, pattern, poc_dir, plan))
 
     # Synthetic data for document/RAG patterns.
     # Both DocumentsToStructuredData (vision_parser) and RAGWorkflow (VisionRagParser)

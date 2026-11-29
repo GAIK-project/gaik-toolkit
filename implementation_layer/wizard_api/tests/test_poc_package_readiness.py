@@ -344,7 +344,11 @@ def test_the_scaffolded_test_page_is_shipped_and_is_no_problem_of_the_package(tm
     from wizard_api.services import poc_service
 
     example = TEMPLATES_DIR.parent.parent / "examples" / "document_extraction_blueprint.json"
-    poc = scaffold_poc(Blueprint.from_file(example), tmp_path)["poc_dir"]
+    blueprint = Blueprint.from_file(example)
+    # The page is written only when the user asked for it.
+    spec = {**blueprint.technical_spec, "ui": {"include": True}}
+    blueprint = blueprint.model_copy(update={"technical_spec": spec})
+    poc = scaffold_poc(blueprint, tmp_path)["poc_dir"]
 
     shipped = set(poc_service.deployable_files(str(poc)))
     assert {
