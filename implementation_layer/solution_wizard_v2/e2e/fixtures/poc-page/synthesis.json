@@ -1,0 +1,15 @@
+{
+  "id": "poc-page-test",
+  "name": "Policy summary",
+  "purpose": "Synthetic test of the PoC page.",
+  "language": "en",
+  "content_language": "en",
+  "pattern": "_generic",
+  "inputs": [{"kind": "document", "label": "Policies", "extensions": [".pdf"], "multiple": true}],
+  "asks_question": false,
+  "question_label": "",
+  "output_fields": [],
+  "steps": [],
+  "page": {"view": "synthesis", "evidence": false, "review": false, "out_of_scope": ""},
+  "settings": {"downloads": [".docx", ".md"]}
+}
