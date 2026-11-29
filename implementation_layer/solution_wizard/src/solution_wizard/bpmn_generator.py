@@ -426,8 +426,12 @@ class _BpmnBuilder:
         self._dataobj_ref_for_artifact: Dict[str, str] = {}
         # exception ids consumed by _enrich_approval (discard path); skipped by _enrich_exceptions
         self._consumed_exception_ids: set = set()
-        # Data store -> actual sender node used to position it.
-        self._store_anchor_of: dict[str, str] = {}
+        # Decision branches to an ancestor in the base workflow. These stay in
+        # the diagram and coverage checks, but do not classify forward joins.
+        self._decision_rework_flows: set[str] = set()
+        # Data store -> candidate senders, in workflow order. Layout chooses
+        # the earliest rank, retaining workflow order for parallel senders.
+        self._store_anchor_of: dict[str, tuple[str, ...]] = {}
         self._own_delivery_nodes: list[set[str]] = []
         # set when the "Generate PDF report" task is added
         self._generated_pdf = False
@@ -863,7 +867,7 @@ class _BpmnBuilder:
 
     # -- one way into the success end, for the boxes every success passes --
 
-    def _reaching(self, into: List[_Flow]) -> Dict[str, set]:
+    def _reaching(self, into: List[_Flow], forward: List[_Flow]) -> Dict[str, set]:
         """For each flow, the ids of the flows in ``into`` it leads to, itself
         included, up to the first of them on each path; loops are left out.
 
@@ -872,9 +876,8 @@ class _BpmnBuilder:
         """
         ids = {f.id for f in into}
         by_tgt: Dict[str, List[_Flow]] = {}
-        for f in self.flows:
-            if not f.is_loop:
-                by_tgt.setdefault(f.tgt, []).append(f)
+        for f in forward:
+            by_tgt.setdefault(f.tgt, []).append(f)
         reaching: Dict[str, set] = {}
         for last in into:
             seen, todo = {last.id}, [last]
@@ -897,25 +900,44 @@ class _BpmnBuilder:
         before them, or one that sends a case back to an earlier step). When an
         exclusive split counts, one of the flows runs (an exclusive gateway);
         when only parallel ones (or none), all do (a parallel join). Both at
-        once (a decision's ending beside steps that all run) would be an
-        inclusive gateway, which the diagram's readers do not know yet: it is
-        drawn exclusive.
+        once (a decision's ending beside steps that all run) needs an inclusive
+        join, which waits for the branches that are active in that run.
         """
-        reaching = self._reaching(into)
+        forward = [
+            flow
+            for flow in self.flows
+            if not flow.is_loop and flow.id not in self._decision_rework_flows
+        ]
+        forward_ids = {flow.id for flow in forward}
+        into = [flow for flow in into if flow.id in forward_ids]
+        reaching = self._reaching(into, forward)
         ways_of: Dict[str, List[_Flow]] = {}
-        for f in self.flows:
-            if not f.is_loop:
-                ways_of.setdefault(f.src, []).append(f)
+        predecessors: Dict[str, List[str]] = {}
+        for f in forward:
+            ways_of.setdefault(f.src, []).append(f)
+            predecessors.setdefault(f.tgt, []).append(f.src)
+        # A successful bypass deactivates an input of an upstream join. Keep
+        # that empty alternative in the comparison, while ignoring rejection.
+        successful, todo = set(), ["EndEvent_success"]
+        while todo:
+            node = todo.pop()
+            if node not in successful:
+                successful.add(node)
+                todo.extend(predecessors.get(node, ()))
         kinds = set()
         for node in self.nodes.values():
             if node.tag not in ("bpmn:exclusiveGateway", "bpmn:parallelGateway"):
                 continue
             reached = {
-                frozenset(reaching[f.id]) for f in ways_of.get(node.id, ()) if f.id in reaching
+                frozenset(reaching.get(f.id, ()))
+                for f in ways_of.get(node.id, ())
+                if f.id in reaching or f.tgt in successful
             }
             if len(reached) >= 2:
                 kinds.add(node.tag)
         if "bpmn:exclusiveGateway" in kinds:
+            if "bpmn:parallelGateway" in kinds:
+                return "bpmn:inclusiveGateway"
             return "bpmn:exclusiveGateway"
         return "bpmn:parallelGateway"
 
@@ -939,8 +961,9 @@ class _BpmnBuilder:
         Before, each box was spliced onto one of the flows into the end, so with
         an auto-approval beside a review (two ways to finish) the report and the
         submission landed on different paths. Several flows into the end now meet
-        first, at the gateway `_meeting_kind` picks: exclusive when only one of
-        them runs (a decision), parallel when they all do.
+        first, at the gateway `_meeting_kind` picks: exclusive when one runs,
+        parallel when all run, or inclusive for a mix of alternatives and
+        parallel work.
         """
         into_end = [f for f in self.flows if f.tgt == "EndEvent_success" and not f.is_loop]
         if not into_end:
@@ -983,6 +1006,33 @@ class _BpmnBuilder:
         artifacts = {k: a.model_dump(mode="json") for k, a in self.bp.artifacts.items()}
         return final_report_step_ids(self._step_dicts(), artifacts)
 
+    def _reviewed_report_nodes(self, reports: set[str]) -> set[str]:
+        """An earlier report replaces the fallback only if each later review
+        explicitly takes its final report artifacts as inputs."""
+        accepted = set()
+        for step in self.bp.workflow.steps:
+            node = self._lookup_node_for_step(step.id)
+            if node not in reports:
+                continue
+            final_outputs = {
+                artifact_id
+                for artifact_id in step.outputs
+                if (artifact := self.bp.artifacts.get(artifact_id)) is not None
+                and artifact.type.lower() in ("pdf", "report")
+                and artifact.source == "generated"
+                and artifact.final_output
+                and artifact.produced_by == step.id
+            }
+            downstream = self._reachable(node, forward_only=True) - {node}
+            if all(
+                final_outputs <= set(review.inputs)
+                for review in self.bp.workflow.steps
+                if review.type == "human_review"
+                and self._lookup_node_for_step(review.id) in downstream
+            ):
+                accepted.add(node)
+        return accepted
+
     def _own_submission_steps(self, target: Optional[str] = None) -> List[str]:
         """The workflow steps that send to an integration target themselves: their
         ``parameters.integration_target`` is the target's exact name (any target
@@ -1000,6 +1050,8 @@ class _BpmnBuilder:
         spec = self.bp.technical_spec if isinstance(self.bp.technical_spec, dict) else {}
         targets = spec.get("integration_targets") or []
         if not targets:
+            return
+        if "EndEvent_success" not in self._reachable("StartEvent_1"):
             return
         approvals = set(self._approval_gateways)
         requirements = reports | approvals
@@ -1026,17 +1078,19 @@ class _BpmnBuilder:
             after_requirements = {
                 node
                 for node in own_nodes - before_report - after_rejection
-                if not requirements or not self._reachable(node) & requirements
+                if not requirements or not self._reachable(node, forward_only=True) & requirements
             }
             if not self._generated_pdf and self._passes_every_way(after_requirements):
                 self._own_delivery_nodes.append(after_requirements)
-                self._store_anchor_of[ds_id] = min(after_requirements)
+                self._store_anchor_of[ds_id] = tuple(
+                    node for node in self.nodes if node in after_requirements
+                )
                 for node in sorted(after_requirements):
                     self.nodes[node].data_out.append((self._next_assoc_id(), ds_id))
                 continue
 
             send_id = self._free_id(f"Activity_submit_{_safe(target)}")
-            self._store_anchor_of[ds_id] = send_id
+            self._store_anchor_of[ds_id] = (send_id,)
             send_node = _Node(
                 send_id,
                 "bpmn:sendTask",
@@ -1079,21 +1133,37 @@ class _BpmnBuilder:
         spliced *after* the PDF -- the natural "generate the report, then submit
         it" order.
 
+        An explicit final report may precede human review when that review
+        takes its final report artifacts as inputs. Revision after corrections
+        is an explicit workflow step.
+
         Nothing is added when every way to the success end passes a step that
         writes the final report itself (`_own_report_steps`: a generated
         pdf/report artifact with final_output that it produces), or, as before,
-        when a step's id or component names a PDF/report generator
-        (case-insensitive). When a way skips the agent's report steps (a
-        decision's branch to "end" past them, say), the task is added as
-        before, at the end, so every successful path still renders a report;
-        the path through the agent's step then shows two. Nothing is rewired.
+        when a step's id or component names a PDF/report generator after the
+        approvals on every normal completion path. An explicit "end" branch
+        stops the case and never enters this finishing path. When another
+        normal completion skips the report, the fallback stays at the end.
         """
         spec = self.bp.technical_spec if isinstance(self.bp.technical_spec, dict) else {}
         if not wants_report(spec.get("output_types")):
             return
-        if named_report_step(self._step_dicts()):
+        if "EndEvent_success" not in self._reachable("StartEvent_1"):
             return
-        if self._passes_every_way(reports):
+        own_reports = self._step_nodes(self._own_report_steps())
+        rejected = own_reports - reports
+        approvals = set(self._approval_gateways)
+        before_approval = self._reachable("StartEvent_1", without=approvals) if approvals else set()
+        named = {
+            node
+            for step in self._step_dicts()
+            if named_report_step([step])
+            and (node := self._lookup_node_for_step(step["id"]))
+            and self.nodes[node].tag.endswith("Task")
+            and node not in rejected | before_approval
+            and not self._reachable(node, forward_only=True) & approvals
+        }
+        if self._passes_every_way(reports | named):
             return
         self._generated_pdf = True
 
@@ -1124,9 +1194,23 @@ class _BpmnBuilder:
 
     def _enrich_decision_points(self) -> None:
         for i, dp in enumerate(self.bp.business_process.decision_points):
+            # Earlier decisions can establish a forward path between steps
+            # that the dependency graph alone does not connect. Include those
+            # paths, while leaving already identified rework out of ancestry.
+            predecessors: Dict[str, List[str]] = {}
+            for flow in self.flows:
+                if not flow.is_loop and flow.id not in self._decision_rework_flows:
+                    predecessors.setdefault(flow.tgt, []).append(flow.src)
             after_node = self._lookup_node_for_step(dp.after)
             if not after_node:
                 continue
+            ancestors, todo = set(), [after_node]
+            while todo:
+                node = todo.pop()
+                if node in ancestors:
+                    continue
+                ancestors.add(node)
+                todo.extend(predecessors.get(node, ()))
             if dp.after in self._approval_of:
                 # After a review: the decision comes after the approval, on its
                 # "Yes"; the "No" and any rework path stay with the approval.
@@ -1146,13 +1230,21 @@ class _BpmnBuilder:
                 self._add_flow(after_node, xg)
             # Each branch's step, and the nodes a flow into it can lead to: the
             # step itself, or the join before it when it depends on several.
+            stop = (
+                self._decision_end(dp.id, xg)
+                if any(br.target in ("end", "") for br in dp.branches)
+                else None
+            )
             targets = [
-                "EndEvent_success"
-                if br.target in ("end", "")
-                else self._lookup_node_for_step(br.target)
+                stop if br.target in ("end", "") else self._lookup_node_for_step(br.target)
                 for br in dp.branches
             ]
             entries = [self._entries_of(br.target, tgt) for br, tgt in zip(dp.branches, targets)]
+            for br, entry in zip(dp.branches, entries):
+                if br.target in ("end", ""):
+                    # Replace a terminal step's existing completion edge too,
+                    # rather than leaving an unlabelled success alternative.
+                    entry.add("EndEvent_success")
             outgoing = self._dissolve_fork(after_node, xg, outgoing, set().union(*entries))
             for br, tgt, entry in zip(dp.branches, targets, entries):
                 if not tgt:
@@ -1168,8 +1260,12 @@ class _BpmnBuilder:
                 if moved is not None:
                     outgoing.remove(moved)
                     moved.name = br.condition or moved.name
+                    if br.target in ("end", ""):
+                        moved.tgt = tgt
                 else:
-                    self._add_flow(xg, tgt, name=br.condition)
+                    moved = self._add_flow(xg, tgt, name=br.condition)
+                if tgt in ancestors:
+                    self._decision_rework_flows.add(moved.id)
 
     # -- the agent's own report and send steps: on every way to the end? --
 
@@ -1182,10 +1278,16 @@ class _BpmnBuilder:
         *,
         without: Set[str] = frozenset(),
         skip_approval: bool = False,
+        forward_only: bool = False,
     ) -> set[str]:
-        """All nodes reachable over the drawn flows, including rework."""
+        """Reachable nodes; forward_only leaves explicit and decision rework out.
+
+        Coverage checks keep the default, which follows every drawn flow.
+        """
         successors: dict[str, list[str]] = {}
         for flow in self.flows:
+            if forward_only and (flow.is_loop or flow.id in self._decision_rework_flows):
+                continue
             if skip_approval and flow.src in self._approval_gateways and flow.name == "Yes":
                 continue
             successors.setdefault(flow.src, []).append(flow.tgt)
@@ -1205,8 +1307,10 @@ class _BpmnBuilder:
         cycles). A way that skips them all, such as a decision's branch to "end"
         past them, another branch of a fork, or a choice that reaches the rest of
         the process past them, makes this false."""
-        return bool(nodes) and "EndEvent_success" not in self._reachable(
-            "StartEvent_1", without=nodes
+        return (
+            bool(nodes)
+            and "EndEvent_success" in self._reachable("StartEvent_1")
+            and "EndEvent_success" not in self._reachable("StartEvent_1", without=nodes)
         )
 
     def _map_done_choices(self, reports: set[str]) -> None:
@@ -1249,13 +1353,22 @@ class _BpmnBuilder:
         self._map(xg, "decision_point", f"business_process.decision_points[{i}]")
         return xg
 
+    def _decision_end(self, decision_id: str, beside: str) -> str:
+        """An explicit stop is separate from normal report/delivery completion."""
+        end = self._free_id(f"EndEvent_decision_{_safe(decision_id)}")
+        self.nodes[end] = _Node(
+            end, "bpmn:endEvent", "Process ended", self.nodes[beside].lane, "event"
+        )
+        self._map(end, "end_event", f"derived:end_after_decision:{decision_id}")
+        return end
+
     def _entries_of(self, step_id: str, node: Optional[str]) -> set:
         """The nodes a flow into ``step_id`` (drawn as ``node``) can lead to: the
         step, and the join before it when it depends on several steps."""
         if not node:
             return set()
         join = f"Gateway_join_{_safe(step_id)}"
-        return {node, join} if join in self.nodes else {node}
+        return {node, join} if self.mapping.get(join, {}).get("kind") == "parallel_join" else {node}
 
     def _dissolve_fork(
         self, step_node: str, gateway: str, outgoing: List[_Flow], targets: set
@@ -1558,7 +1671,8 @@ class _BpmnBuilder:
         pool_bottom = POOL_Y + pool_height
         store_rows: dict[float, int] = {}
         for ds_id, _, _ in self.data_stores:
-            send_id = self._store_anchor_of.get(ds_id, "")
+            candidates = self._store_anchor_of.get(ds_id, ())
+            send_id = min(candidates, key=lambda node: self.nodes[node].rank, default="")
             if send_id in self.bounds:
                 sx, sy, sw, sh = self.bounds[send_id]
                 cx = sx + sw / 2
@@ -1603,6 +1717,9 @@ class _BpmnBuilder:
         # the order reads "generate the report -> submit it", and so a human
         # review approves the output before the PDF is rendered.
         reports = self._step_nodes(self._own_report_steps())
+        spec = self.bp.technical_spec if isinstance(self.bp.technical_spec, dict) else {}
+        if wants_report(spec.get("output_types")):
+            reports = self._reviewed_report_nodes(reports)
         self._enrich_pdf_generation(reports)
         self._enrich_integration(reports)
         self._map_done_choices(reports)
@@ -1713,6 +1830,10 @@ class _BpmnBuilder:
             inner.append(f"      <bpmn:incoming>{fid}</bpmn:incoming>")
         for fid in node.outgoing:
             inner.append(f"      <bpmn:outgoing>{fid}</bpmn:outgoing>")
+        if node.tag == "bpmn:endEvent" and node.id != "EndEvent_success":
+            # Rejection, exceptions and explicit stops end the whole case,
+            # including tokens waiting in another branch of a parallel fork.
+            inner.append(f'      <bpmn:terminateEventDefinition id="Terminate_{node.id}" />')
         # data associations (tasks only)
         for assoc_id, ref_id, prop_id in node.data_in:
             inner.append(f'      <bpmn:property id="{prop_id}" name="__targetRef_placeholder" />')
@@ -1779,6 +1900,7 @@ class _BpmnBuilder:
                 "bpmn:endEvent",
                 "bpmn:exclusiveGateway",
                 "bpmn:parallelGateway",
+                "bpmn:inclusiveGateway",
             )
             extra = ' isMarkerVisible="true"' if node.tag == "bpmn:exclusiveGateway" else ""
             L.append(f'      <bpmndi:BPMNShape id="{node.id}_di" bpmnElement="{node.id}"{extra}>')
