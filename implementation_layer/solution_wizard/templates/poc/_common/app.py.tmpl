@@ -140,6 +140,21 @@ _CONTENT_TYPES = {
     ".csv": "text/csv; charset=utf-8",
     ".pdf": "application/pdf",
 }
+#: An uploaded file the page may show beside the result (the review's "original").
+_PREVIEW_TYPES = {
+    ".pdf": "application/pdf",
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+}
+#: The review: the run's open decisions (output/<item>_pending_decision.json) and the
+#: answer the page sends with the next run (sample_input/decisions.json).
+PENDING_ENDING = "_pending_decision.json"
+DECISIONS_NAME = "decisions.json"
+MAX_PENDING = 20
+MAX_PENDING_BYTES = 64 * 1024
+_DECISION_ID_RE = re.compile(r"[A-Za-z0-9_-]{1,64}")
+_QUESTION_KINDS = ("confirm", "choice", "text", "field")
 #: The main result is the first output file with one of these endings, in this order.
 _RESULT_ENDINGS = ("_result.json", "_ticket.json", "query_result.json", "session_results.json")
 _NOT_RESULT_ENDINGS = ("_validation.json", "_source_trace.json")
@@ -207,9 +222,13 @@ _SECURITY_HEADERS = {
 #: font files and the GAIK mark come from this server (ui/).
 _PAGE_POLICY = (
     "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; "
-    "connect-src 'self'; img-src 'self' data:; font-src 'self'; base-uri 'none'; "
-    "form-action 'none'; frame-ancestors 'none'"
+    "connect-src 'self'; img-src 'self' data:; font-src 'self'; frame-src 'self'; "
+    "base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 )
+#: An uploaded file shown in the page's frame. A PDF runs in the browser's own
+#: viewer, which a sandboxed document cannot start; an image needs nothing at all.
+_PDF_POLICY = "default-src 'none'; frame-ancestors 'self'"
+_IMAGE_POLICY = "sandbox; default-src 'none'; img-src 'self'; frame-ancestors 'self'"
 #: An asset opened as a document of its own runs nothing.
 _ASSET_POLICY = "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'"
 
@@ -486,6 +505,59 @@ def _kill_tree(process: subprocess.Popen) -> None:
         pass
 
 
+def _valid_decision_id(value) -> bool:
+    return isinstance(value, str) and bool(_DECISION_ID_RE.fullmatch(value))
+
+
+def _text_or_none(value, limit: int) -> str | None:
+    return value[:limit] if isinstance(value, str) else None
+
+
+def _valid_pending(data) -> dict | None:
+    """An open decision as the page shows it, or None when it is not one.
+
+    Only the contract's keys go to the page (the run's file may hold more), each
+    text cut to a length; a question of a kind the page has no control for is
+    left out. A decision without a valid ``decision_id`` is dropped: the page
+    could not say which decision its answer belongs to.
+    """
+    if not isinstance(data, dict) or not _valid_decision_id(data.get("decision_id")):
+        return None
+    questions = data.get("questions")
+    if not isinstance(questions, list):
+        return None
+    shown = []
+    for question in questions[:20]:
+        if not isinstance(question, dict) or question.get("kind") not in _QUESTION_KINDS:
+            continue
+        answer_key = _text_or_none(question.get("answer_key"), 100)
+        if not answer_key:
+            continue
+        item = {
+            "id": _text_or_none(question.get("id"), 100) or answer_key,
+            "question": _text_or_none(question.get("question"), 2000) or "",
+            "answer_key": answer_key,
+            "kind": question["kind"],
+        }
+        answers = question.get("answers")
+        if question["kind"] == "choice":
+            if not isinstance(answers, list):
+                continue
+            item["answers"] = [a[:200] for a in answers[:20] if isinstance(a, str)]
+        shown.append(item)
+    missing = data.get("missing_fields")
+    return {
+        "decision_id": data["decision_id"],
+        "item": _text_or_none(data.get("item"), 300) or "",
+        "case_id": _text_or_none(data.get("case_id"), 200) or "",
+        "status": _text_or_none(data.get("status"), 100) or "",
+        "missing_fields": [
+            f[:100] for f in (missing if isinstance(missing, list) else [])[:200] if isinstance(f, str)
+        ],
+        "questions": shown,
+    }
+
+
 class Solution:
     """The package this server stands in: what it takes in, and its runs."""
 
@@ -504,11 +576,18 @@ class Solution:
         self.max_files = max_files
         self.keep_runs = max(1, keep_runs)
         self.runs_root = Path(tempfile.mkdtemp(prefix="poc-test-page-"))
+        # What a review workflow keeps between runs (its cases, decisions, records),
+        # while this page runs: empty at start, emptied by "Start over".
+        # A folder of its own, beside the runs' folder (which holds runs only).
+        self.state_dir = Path(tempfile.mkdtemp(prefix="poc-test-page-state-"))
         atexit.register(self.close)
         # One run at a time. Reentrant: the server takes it before it reads a
         # request's body (reserve), and run() takes it again in the same thread.
         self._lock = threading.RLock()
         self._runs: dict[str, Path] = {}
+        # The files each run was given as files (not a typed question or text):
+        # what the next run may carry over and what the page may preview.
+        self._sent: dict[str, list[str]] = {}
         # Whether a request holds the run while its files arrive, and when it started.
         self._reserved = False
         self._started: float | None = None
@@ -534,6 +613,7 @@ class Solution:
         if self._lock.acquire(timeout=10):
             self._lock.release()
         shutil.rmtree(self.runs_root, ignore_errors=True)
+        shutil.rmtree(self.state_dir, ignore_errors=True)
 
     # -- what the page reads ------------------------------------------------
 
@@ -604,10 +684,20 @@ class Solution:
         self._lock.release()
 
     def run(self, fields: dict[str, str], files: list[tuple]) -> dict:
-        """Run the solution once on what the request carried; one run at a time."""
-        uploads = self._checked_uploads(fields, files)
+        """Run the solution once on what the request carried; one run at a time.
+
+        ``again`` names an earlier run whose files this run works on again, so a
+        decision or a next question needs no new upload; ``decisions`` is the
+        answer to one of that run's open decisions (see :meth:`_checked_decisions`).
+        """
+        decisions = self._checked_decisions(fields)
+        carried = self._carried(fields.get("again", "").strip())
+        reserved = {DECISIONS_NAME} if decisions is not None else set()
+        uploads, sent = self._checked_uploads(fields, files, carried, reserved)
         question_sent = bool(fields.get("question", "").strip())
-        examples = self._examples(sent_files=bool(files), question_sent=question_sent)
+        examples = self._examples(
+            sent_files=bool(files) or bool(carried), question_sent=question_sent
+        )
         if not uploads and not examples:
             raise RefusalError(400, "no_input", "Add a file or a text first.")
         if question_sent and not files and not self._has_documents(examples):
@@ -621,11 +711,68 @@ class Solution:
         if not self._lock.acquire(blocking=False):
             raise RefusalError(409, "busy", _BUSY_MESSAGE)
         try:
-            return self._run(uploads, examples)
+            return self._run(uploads, examples, sent, decisions)
         finally:
             self._started = None
             self._log_path = None
             self._lock.release()
+
+    def reset_state(self) -> None:
+        """Empty what the review kept ("Start over"); refused while a run is going."""
+        if not self._lock.acquire(blocking=False):
+            raise RefusalError(409, "busy", _BUSY_MESSAGE)
+        try:
+            for child in self.state_dir.iterdir():
+                if child.is_dir() and not child.is_symlink():
+                    shutil.rmtree(child, ignore_errors=True)
+                else:
+                    child.unlink(missing_ok=True)
+        finally:
+            self._lock.release()
+
+    def _carried(self, run_id: str) -> list[tuple[str, Path]]:
+        """``(name, file)`` of what run ``run_id`` was given as files; [] for no run."""
+        if not run_id:
+            return []
+        run_dir = self._runs.get(run_id) if _RUN_ID_RE.fullmatch(run_id) else None
+        if run_dir is None or run_id not in self._sent:
+            raise RefusalError(
+                404, "unknown_run", "That run is no longer here. Add the files again."
+            )
+        carried = []
+        for name in self._sent[run_id]:
+            path = run_dir / SAMPLE_DIR / name
+            if path.is_file() and not path.is_symlink():
+                carried.append((name, path))
+        return carried
+
+    @staticmethod
+    def _checked_decisions(fields: dict[str, str]) -> bytes | None:
+        """The answer to an open decision as the file the run reads, or None.
+
+        It names the decision it answers (``decision_id``), the item and the case,
+        and carries the answers: the run applies it only while that decision is
+        still open, so an answer to an older version of a record changes nothing.
+        """
+        raw = fields.get("decisions", "").strip()
+        if not raw:
+            return None
+        if len(raw) > MAX_TEXT_CHARS:
+            raise RefusalError(413, "text_too_long", "The decision is too long.")
+        bad = RefusalError(400, "bad_decisions", "The decision is not one the page sends.")
+        try:
+            data = json.loads(raw)
+        except ValueError:
+            raise bad from None
+        if not (
+            isinstance(data, dict)
+            and _valid_decision_id(data.get("decision_id"))
+            and isinstance(data.get("item"), str)
+            and isinstance(data.get("case_id"), str)
+            and isinstance(data.get("answers"), dict)
+        ):
+            raise bad
+        return json.dumps(data, ensure_ascii=False).encode("utf-8")
 
     def _examples(self, sent_files: bool, question_sent: bool) -> list[Path]:
         """The package's own sample_input/ files a run without a sent file works on.
@@ -651,15 +798,32 @@ class Solution:
         accepted = self.accepted_suffixes()
         return any(accepted is None or p.suffix.lower() in accepted for p in examples)
 
-    def _checked_uploads(self, fields: dict[str, str], files: list[tuple]) -> list[tuple]:
-        """``(file name, bytes)`` for every file and text of the request, names made safe."""
-        if len(files) > self.max_files:
+    def _checked_uploads(
+        self,
+        fields: dict[str, str],
+        files: list[tuple],
+        carried: list[tuple[str, Path]] = (),
+        reserved: set[str] = frozenset(),
+    ) -> tuple[list[tuple], list[str]]:
+        """``(file name, bytes)`` for every file and text of the request, names made safe,
+        and the names of those that came as files (the request's and the ``carried``)."""
+        if len(files) + len(carried) > self.max_files:
             raise RefusalError(
                 413, "too_many_files", f"At most {self.max_files} files can be sent at once."
             )
         accepted = self.accepted_suffixes()
-        taken: set[str] = {UPLOADED_NAMES_FILE}
+        taken: set[str] = {UPLOADED_NAMES_FILE, *(name.lower() for name in reserved)}
         uploads: list[tuple] = []
+        sent: list[str] = []
+        for name, path in carried:
+            try:
+                content = path.read_bytes()
+            except OSError:
+                continue
+            name = _unused_name(name, taken)
+            taken.add(name.lower())
+            uploads.append((name, content))
+            sent.append(name)
         for _field, filename, content in files:
             name = safe_name(filename)
             suffix = Path(name).suffix.lower()
@@ -672,6 +836,7 @@ class Solution:
             name = _unused_name(name, taken)
             taken.add(name.lower())
             uploads.append((name, content))
+            sent.append(name)
         # The RAG entrypoint reads a text file beside the documents as its questions,
         # one a line, when the run has no terminal; a pasted text is an input file.
         for field, filename in (("question", "question.txt"), ("text", "input.txt")):
@@ -685,9 +850,15 @@ class Solution:
             name = _unused_name(filename, taken)
             taken.add(name.lower())
             uploads.append((name, (text + "\n").encode("utf-8")))
-        return uploads
+        return uploads, sent
 
-    def _run(self, uploads: list[tuple], examples: list[Path]) -> dict:
+    def _run(
+        self,
+        uploads: list[tuple],
+        examples: list[Path],
+        sent: list[str] = (),
+        decisions: bytes | None = None,
+    ) -> dict:
         if not (self.package_dir / ENTRYPOINT).is_file():
             raise RefusalError(500, "no_entrypoint", f"{ENTRYPOINT} is missing from the package.")
         if self._closed:
@@ -697,6 +868,9 @@ class Solution:
         log_path = self.runs_root / f"{run_id}.log"
         try:
             self._prepare(run_dir, uploads, examples)
+            if decisions is not None:
+                # Not in .uploaded: it is the page's answer, not an input of the user's.
+                (run_dir / SAMPLE_DIR / DECISIONS_NAME).write_bytes(decisions)
             self._log_path = log_path
             self._started = time.monotonic()
             exit_code, timed_out = self._execute(run_dir, log_path)
@@ -718,6 +892,7 @@ class Solution:
         used_examples = bool(examples)
 
         self._runs[run_id] = run_dir
+        self._sent[run_id] = list(sent)
         self._forget_old_runs()
         outputs = self._outputs(run_id, run_dir)
         answer = {
@@ -732,6 +907,15 @@ class Solution:
             "source_trace": self._read_json(
                 run_dir, next((o["name"] for o in outputs if o["name"].endswith(_TRACE_ENDING)), "")
             ),
+            # The review: what waits for the user, the files the page can show beside
+            # the result, and that the state stays only while this page runs.
+            "pending": self._pending(run_dir),
+            "inputs": [
+                {"name": name, "url": f"/api/runs/{run_id}/inputs/{quote(name)}"}
+                for name in sent
+                if Path(name).suffix.lower() in _PREVIEW_TYPES
+            ],
+            "state_kept": True,
         }
         if timed_out:
             answer["error"] = {
@@ -779,6 +963,8 @@ class Solution:
         """Start run_poc.py in ``run_dir``; its output goes to ``log_path``."""
         env = dict(os.environ)
         env.update({"PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1", "PYTHONUNBUFFERED": "1"})
+        # Where a review workflow keeps its cases between runs, while this page runs.
+        env["POC_STATE_DIR"] = str(self.state_dir)
         # The run heads a process group of its own, so a timeout can stop what
         # the entrypoint started as well.
         if os.name == "nt":
@@ -815,6 +1001,7 @@ class Solution:
     def _forget_old_runs(self) -> None:
         while len(self._runs) > self.keep_runs:
             run_id = next(iter(self._runs))
+            self._sent.pop(run_id, None)
             shutil.rmtree(self._runs.pop(run_id), ignore_errors=True)
             (self.runs_root / f"{run_id}.log").unlink(missing_ok=True)
 
@@ -852,6 +1039,28 @@ class Solution:
                 if name.endswith(ending):
                     return name
         return names[0] if len(names) == 1 else ""
+
+    @staticmethod
+    def _pending(run_dir: Path) -> list[dict]:
+        """The run's open decisions, each cut to what the page shows (:func:`_valid_pending`)."""
+        pending: list[dict] = []
+        out_dir = run_dir / OUTPUT_DIR
+        try:
+            names = sorted(p.name for p in out_dir.iterdir() if p.name.endswith(PENDING_ENDING))
+        except OSError:
+            return []
+        for name in names[:MAX_PENDING]:
+            path = out_dir / name
+            try:
+                if path.is_symlink() or path.stat().st_size > MAX_PENDING_BYTES:
+                    continue
+                data = json.loads(path.read_text(encoding="utf-8-sig"))
+            except (OSError, ValueError):
+                continue
+            valid = _valid_pending(data)
+            if valid is not None:
+                pending.append(valid)
+        return pending
 
     @staticmethod
     def _read_json(run_dir: Path, name: str):
@@ -975,6 +1184,24 @@ class Solution:
         out_dir = (run_dir / OUTPUT_DIR).resolve()
         path = out_dir.joinpath(*parts)
         if path.is_symlink() or not path.is_file() or not path.resolve().is_relative_to(out_dir):
+            raise missing
+        return path
+
+    def input_file(self, run_id: str, name: str) -> Path:
+        """A file run ``run_id`` was given, for the page to show; a RefusalError otherwise.
+
+        Only a name the run took as a file (not a typed text, not the decision,
+        not a package file) and only a kind the page shows (PDF or image).
+        """
+        missing = RefusalError(404, "not_found", "No such file.")
+        run_dir = self._runs.get(run_id) if _RUN_ID_RE.fullmatch(run_id) else None
+        if run_dir is None or name not in self._sent.get(run_id, ()):
+            raise missing
+        if Path(name).suffix.lower() not in _PREVIEW_TYPES:
+            raise missing
+        sample_dir = (run_dir / SAMPLE_DIR).resolve()
+        path = sample_dir / name
+        if path.is_symlink() or not path.is_file() or path.resolve().parent != sample_dir:
             raise missing
         return path
 
@@ -1108,6 +1335,9 @@ class Handler(BaseHTTPRequestHandler):
                 _PAGE_ASSET_TYPES[asset.suffix.lower()],
                 {"Content-Security-Policy": _ASSET_POLICY},
             )
+        elif path.startswith("/api/runs/") and "/inputs/" in path:
+            run_id, _, name = path.removeprefix("/api/runs/").partition("/inputs/")
+            self._send_input(self.solution.input_file(run_id, unquote(name)))
         elif path.startswith("/api/runs/"):
             run_id, separator, name = path.removeprefix("/api/runs/").partition("/files/")
             if not separator:
@@ -1115,6 +1345,18 @@ class Handler(BaseHTTPRequestHandler):
             self._send_file(self.solution.output_file(run_id, unquote(name)))
         else:
             raise RefusalError(404, "not_found", "No such address.")
+
+    def _send_input(self, path: Path):
+        """An uploaded file shown in the page's frame: inline, and running nothing."""
+        suffix = path.suffix.lower()
+        policy = _PDF_POLICY if suffix == ".pdf" else _IMAGE_POLICY
+        disposition = f"inline; filename*=UTF-8''{quote(path.name)}"
+        self._send(
+            200,
+            path.read_bytes(),
+            _PREVIEW_TYPES[suffix],
+            {"Content-Disposition": disposition, "Content-Security-Policy": policy},
+        )
 
     def _send_file(self, path: Path):
         body = path.read_bytes()
@@ -1124,7 +1366,18 @@ class Handler(BaseHTTPRequestHandler):
         self._send(200, body, content_type, {"Content-Disposition": disposition})
 
     def _post(self):
-        if urlsplit(self.path).path != "/api/run":
+        path = urlsplit(self.path).path
+        if path == "/api/state/reset":
+            # Nothing to read but a body the browser may have sent anyway.
+            length = self._length()
+            if length > 64 * 1024:
+                self.close_connection = True
+                raise RefusalError(413, "too_large", "This request takes no body.")
+            self._skip(length)
+            self.solution.reset_state()
+            self._json(200, {"ok": True})
+            return
+        if path != "/api/run":
             raise RefusalError(404, "not_found", "No such address.")
         length = self._length()
         # One run at a time, and a request that would only be refused as busy is
