@@ -1186,6 +1186,8 @@ export function WorkspacePanel({
 
   // The package file open in the editor, by its path inside poc/; null for none.
   const [editorPath, setEditorPath] = useState<string | null>(null);
+  // A file beside poc/ open in the viewer (read only), by its name in the package.
+  const [solutionPath, setSolutionPath] = useState<string | null>(null);
   // The .env for the deployable package. The variables are read from the
   // package's .env.example; the values are typed here and stay in this
   // state: never stored, never sent, added to the downloaded zip in the
@@ -2399,11 +2401,17 @@ export function WorkspacePanel({
         paths={pocFiles}
         testId="poc-file-tree"
         open={{
-          // The package's own files; what lies beside poc/ is not opened here.
-          canOpen: (path) => pocPathOf(path) !== null,
-          onOpen: (path) => setEditorPath(pocPathOf(path)),
+          // Every file: the package's own in the editor, everything beside poc/
+          // (the blueprint, the diagrams, the documents, the markers) in the
+          // viewer, read only, as the deployment package carries it.
+          canOpen: () => true,
+          onOpen: (path) => {
+            const inPackage = pocPathOf(path);
+            if (inPackage !== null) setEditorPath(inPackage);
+            else setSolutionPath(path);
+          },
           label: t.pocFileOpen,
-          isReadOnly: isAlwaysReadOnlyPackagePath,
+          isReadOnly: (path) => pocPathOf(path) === null || isAlwaysReadOnlyPackagePath(path),
           readOnlyLabel: t.pocFileReadOnlyMark,
         }}
       />
@@ -3908,6 +3916,19 @@ export function WorkspacePanel({
                       t={t}
                       onClose={() => setEditorPath(null)}
                       onSaved={onFileSaved}
+                    />
+                  )}
+                  {solutionPath !== null && (
+                    <PocFileEditor
+                      key={`solution:${solutionPath}`}
+                      sessionId={sessionId}
+                      path={solutionPath}
+                      source="solution"
+                      gate3Approved={wizardStep > GATE_3_STEP}
+                      t={t}
+                      onClose={() => setSolutionPath(null)}
+                      // Read only: nothing is saved from the viewer.
+                      onSaved={() => {}}
                     />
                   )}
                 </div>

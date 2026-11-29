@@ -89,7 +89,8 @@ export function pocFileSavedFrom(raw: unknown): PocFileSaved | null {
 /**
  * A name in the deployment package's tree (`poc/run_poc.py`) as the path the
  * editor asks for (`run_poc.py`); null for what lies beside `poc/` (the
- * blueprint, the diagrams, the documentation), which the editor does not open.
+ * blueprint, the diagrams, the documentation), which the editor opens
+ * read-only from `GET /solution/file` instead.
  */
 export function pocPathOf(packagePath: string): string | null {
   return packagePath.startsWith("poc/") && packagePath.length > 4 ? packagePath.slice(4) : null;

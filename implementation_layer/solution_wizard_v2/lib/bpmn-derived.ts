@@ -4,6 +4,7 @@ import {
   exceptionOf,
   stepIdOf,
   type BpmnMapping,
+  type DoneWork,
   type StepRef,
 } from "@/lib/bpmn-canvas-ops";
 import type { ChatReference } from "@/lib/chat-events";
@@ -42,44 +43,53 @@ export function isDerivedElement(elementId: string, mapping: BpmnMapping, steps:
   );
 }
 
-/** What the diagram's successful end passes before it ends: the report, a delivery, both or neither. */
-export type EndLeadsTo = { report: boolean; delivery: boolean };
+/** Normal finishing tasks and work already completed at the chosen anchor. */
+export type EndLeadsTo = { report: boolean; delivery: boolean; ownReport?: DoneWork; ownDelivery?: DoneWork };
 
 /**
- * What a decision branch to the end leads to, read from the boxes the
- * generator draws (`pdf_generation`, `send_task`): every successful path passes
- * them on its way to the end, a branch to the end included.
+ * Read the normal finishing tasks and any report or delivery already covered
+ * by explicit steps at the anchor. An explicit stop does not enter new tasks.
  */
-export function endLeadsTo(mapping: BpmnMapping): EndLeadsTo {
+export function endLeadsTo(
+  mapping: BpmnMapping,
+  anchor?: { after: string } | { decision: { id: string } },
+  steps: StepRef[] = [],
+): EndLeadsTo {
   const kinds = new Set(Object.values(mapping).map((entry) => entry?.kind));
-  return { report: kinds.has("pdf_generation"), delivery: kinds.has("send_task") };
+  const leads: EndLeadsTo = { report: kinds.has("pdf_generation"), delivery: kinds.has("send_task") };
+  if (!anchor) return leads;
+  const elementId = Object.keys(mapping).find((id) =>
+    "after" in anchor ? stepIdOf(id, mapping, steps) === anchor.after : mapping[id]?.decision?.id === anchor.decision.id,
+  );
+  const entry = elementId && mapping[elementId];
+  if (entry && entry.done_report) leads.ownReport = entry.done_report;
+  if (entry && entry.done_delivery) leads.ownDelivery = entry.done_delivery;
+  return leads;
 }
 
 export type EndChoiceTexts = Pick<
   Dict,
   | "bpmnDecisionEnd"
-  | "bpmnDecisionEndReportDelivery"
-  | "bpmnDecisionEndReport"
-  | "bpmnDecisionEndDelivery"
-  | "bpmnDecisionEndNoteReportDelivery"
-  | "bpmnDecisionEndNoteReport"
-  | "bpmnDecisionEndNoteDelivery"
+  | "bpmnDecisionStopNote"
+  | "bpmnDecisionEndReportComplete"
+  | "bpmnDecisionEndDeliveryComplete"
 >;
 
-/** The branch dialog's end choice: "done", with what follows it. */
-export function endChoiceLabel(leads: EndLeadsTo, t: EndChoiceTexts): string {
-  if (leads.report && leads.delivery) return t.bpmnDecisionEndReportDelivery;
-  if (leads.report) return t.bpmnDecisionEndReport;
-  if (leads.delivery) return t.bpmnDecisionEndDelivery;
+/** An explicit end stops the case, rather than entering the finishing steps. */
+export function endChoiceLabel(_leads: EndLeadsTo, t: EndChoiceTexts): string {
   return t.bpmnDecisionEnd;
 }
 
-/** Under a branch to the end: it goes through the report and delivery, so an ending without a result is a rejection path. Null when nothing follows the end. */
+/** Describe the stop and any finishing work already performed before it. */
 export function endChoiceNote(leads: EndLeadsTo, t: EndChoiceTexts): string | null {
-  if (leads.report && leads.delivery) return t.bpmnDecisionEndNoteReportDelivery;
-  if (leads.report) return t.bpmnDecisionEndNoteReport;
-  if (leads.delivery) return t.bpmnDecisionEndNoteDelivery;
-  return null;
+  const notes: string[] = [t.bpmnDecisionStopNote];
+  if (leads.ownReport === "complete") {
+    notes.push(t.bpmnDecisionEndReportComplete);
+  }
+  if (leads.ownDelivery === "complete") {
+    notes.push(t.bpmnDecisionEndDeliveryComplete);
+  }
+  return notes.join(" ");
 }
 
 /** Why the box of mapping kind `kind` is drawn; the general text for any other kind. */

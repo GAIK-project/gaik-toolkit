@@ -392,8 +392,20 @@ IMPORTANT INSTRUCTIONS FOR THIS WEB SESSION:
   "after" naming a step and at least two branches, each {{"condition": ...,
   "target": a step id or "end"}}, and a path in exceptions only with
   "attached_to" naming a step: fill them in. A
-  branch to "end" means done, through the report and delivery; a case that ends
-  without a result is a rejection path with outcome "end".
+  branch that should produce and deliver the result targets the step that
+  writes the report (or the first step that sends it). A branch to "end" stops
+  the whole case at once, parallel work included: no later report or delivery
+  runs, so use it only to stop the case. A case that ends without a result is a
+  rejection path with outcome "end". The diagram adds a
+  "Generate PDF report" task and a "Submit to ..." task per integration target
+  by itself: when you write your own step for that work, mark it so it is drawn
+  once. The step that writes the report outputs an artifact of type "pdf" with
+  source "generated", final_output true and produced_by that step; the step that sends to an
+  integration target has parameters.integration_target set to the target's
+  exact name in technical_spec.integration_targets. Your steps replace the
+  generated tasks only when every normal completion passes them: a decision
+  branch that should produce the result then targets your report step (or your
+  first send step), or the generated tasks stay beside yours.
 - THE USER EDITS THE SOLUTION TOO. The user can change the solution in the
   workspace; the server writes those changes into use_case.blueprint.json and
   tells you which. Read the file again before you edit it, and never undo a

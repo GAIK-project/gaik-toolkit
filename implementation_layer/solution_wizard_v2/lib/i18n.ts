@@ -257,6 +257,7 @@ export type Dict = {
   bpmnDecisionTarget: string;
   /** The target that ends the process as done, when nothing follows the end. */
   bpmnDecisionEnd: string;
+  bpmnDecisionStopNote: string;
   /** The same, when the end passes the PDF report and the delivery (send task) first. */
   bpmnDecisionEndReportDelivery: string;
   bpmnDecisionEndReport: string;
@@ -265,6 +266,11 @@ export type Dict = {
   bpmnDecisionEndNoteReportDelivery: string;
   bpmnDecisionEndNoteReport: string;
   bpmnDecisionEndNoteDelivery: string;
+  bpmnDecisionEndNoteSuccess: string;
+  bpmnDecisionEndReportComplete: string;
+  bpmnDecisionEndReportConditional: string;
+  bpmnDecisionEndDeliveryComplete: string;
+  bpmnDecisionEndDeliveryConditional: string;
   bpmnDecisionAddBranch: string;
   bpmnDecisionRemoveBranch: string;
   /** Every branch leads to one place: the decision decides nothing. */
@@ -1316,7 +1322,8 @@ const fi: Dict = {
   bpmnDecisionBranch: "Haara {n}",
   bpmnDecisionCondition: "Ehto",
   bpmnDecisionTarget: "Johtaa vaiheeseen",
-  bpmnDecisionEnd: "Valmis",
+  bpmnDecisionEnd: "Päätä käsittely",
+  bpmnDecisionStopNote: "Päättää koko käsittelyn heti, myös rinnakkaiset haarat. Myöhempiä raportti- tai vientivaiheita ei suoriteta.",
   bpmnDecisionEndReportDelivery: "Valmis: raportti ja vienti",
   bpmnDecisionEndReport: "Valmis: raportti",
   bpmnDecisionEndDelivery: "Valmis: vienti",
@@ -1324,6 +1331,11 @@ const fi: Dict = {
     "Valmis kulkee raportin ja viennin kautta. Jos käsittely päättyy ilman tulosta, lisää hylkäyspolku.",
   bpmnDecisionEndNoteReport: "Valmis kulkee raportin kautta. Jos käsittely päättyy ilman tulosta, lisää hylkäyspolku.",
   bpmnDecisionEndNoteDelivery: "Valmis kulkee viennin kautta. Jos käsittely päättyy ilman tulosta, lisää hylkäyspolku.",
+  bpmnDecisionEndNoteSuccess: "Valmis päättää käsittelyn onnistuneesti. Jos käsittely päättyy ilman tulosta, lisää hylkäyspolku.",
+  bpmnDecisionEndReportComplete: "Raportti on jo valmis tässä kohdassa.",
+  bpmnDecisionEndReportConditional: "Jos haara ohittaa raporttivaiheen, raportti voidaan lisätä loppuun.",
+  bpmnDecisionEndDeliveryComplete: "Työnkulun omat vientivaiheet on jo tehty tässä kohdassa.",
+  bpmnDecisionEndDeliveryConditional: "Jos haara ohittaa vientivaiheen, vienti voidaan lisätä loppuun.",
   bpmnDecisionAddBranch: "Lisää haara",
   bpmnDecisionRemoveBranch: "Poista haara {n}",
   bpmnDecisionSameTarget: "Kaikki haarat johtavat samaan paikkaan: valitse ainakin yhdelle toinen vaihe.",
@@ -1558,6 +1570,7 @@ const fi: Dict = {
     "bpmn:CallActivity": "Aliprosessi",
     "bpmn:ExclusiveGateway": "Valinta",
     "bpmn:ParallelGateway": "Rinnakkaiset haarat",
+    "bpmn:InclusiveGateway": "Aktiivisten haarojen yhdistäminen",
     "bpmn:StartEvent": "Alku",
     "bpmn:EndEvent": "Loppu",
     "bpmn:IntermediateThrowEvent": "Välitapahtuma",
@@ -2408,7 +2421,8 @@ const en: Dict = {
   bpmnDecisionBranch: "Branch {n}",
   bpmnDecisionCondition: "Condition",
   bpmnDecisionTarget: "Leads to",
-  bpmnDecisionEnd: "Done",
+  bpmnDecisionEnd: "End case",
+  bpmnDecisionStopNote: "Ends the whole case immediately, including parallel work. No later report or delivery steps run.",
   bpmnDecisionEndReportDelivery: "Done: report and delivery",
   bpmnDecisionEndReport: "Done: report",
   bpmnDecisionEndDelivery: "Done: delivery",
@@ -2417,6 +2431,11 @@ const en: Dict = {
   bpmnDecisionEndNoteReport: "Done goes through the report. If handling ends without a result, add a rejection path.",
   bpmnDecisionEndNoteDelivery:
     "Done goes through the delivery. If handling ends without a result, add a rejection path.",
+  bpmnDecisionEndNoteSuccess: "Done completes the process successfully. To end without a result, add a rejection path.",
+  bpmnDecisionEndReportComplete: "The report is already complete at this point.",
+  bpmnDecisionEndReportConditional: "If this branch skips the report step, a report can be added at the end.",
+  bpmnDecisionEndDeliveryComplete: "The workflow’s own delivery steps have already run at this point.",
+  bpmnDecisionEndDeliveryConditional: "If this branch skips a delivery step, a delivery can be added at the end.",
   bpmnDecisionAddBranch: "Add a branch",
   bpmnDecisionRemoveBranch: "Remove branch {n}",
   bpmnDecisionSameTarget: "Every branch leads to the same place: pick another step for at least one.",
@@ -2651,6 +2670,7 @@ const en: Dict = {
     "bpmn:CallActivity": "Subprocess",
     "bpmn:ExclusiveGateway": "Decision",
     "bpmn:ParallelGateway": "Parallel branches",
+    "bpmn:InclusiveGateway": "Merge active branches",
     "bpmn:StartEvent": "Start",
     "bpmn:EndEvent": "End",
     "bpmn:IntermediateThrowEvent": "Intermediate event",

@@ -39,7 +39,7 @@ async function openEditable(
   page: Page,
   gateway: (id: string) => Record<string, unknown>,
   onOperation: (route: Route) => Promise<void>,
-  /** More of the mapping: the boxes the generator draws before the end. */
+  /** More of the mapping: generated tasks or finishing work covered by existing steps. */
   extra: Mapping = {},
 ) {
   const sent: unknown[][] = [];
@@ -48,7 +48,8 @@ async function openEditable(
   expect(gateways.length).toBeGreaterThan(0);
   const mapping: Mapping = { StartEvent_1: { kind: "start_event", blueprint_path: "derived:start" }, ...extra };
   STEPS.forEach((id, i) => {
-    mapping[`Activity_${id}`] = { kind: "user_task", blueprint_path: `workflow.steps[${i}]`, performed_by: "" };
+    const elementId = `Activity_${id}`;
+    mapping[elementId] = { kind: "user_task", blueprint_path: `workflow.steps[${i}]`, performed_by: "", ...extra[elementId] };
   });
   mapping[gateways[0]] = gateway(gateways[0]);
   await page.route("**/api/sessions/ses_laskut/bpmn/mapping*", (route) =>
@@ -256,7 +257,7 @@ test.describe("BPMN decisions", () => {
     expect(sent[1]).toEqual([{ op: "remove_decision", decision_id: "big" }]);
   });
 
-  test("a branch to the end says it is done through the report and the delivery, and where a case without a result goes", async ({
+  test("an explicit end says it stops the whole case and does not run future report or delivery steps", async ({
     page,
   }) => {
     test.setTimeout(90_000);
@@ -273,7 +274,7 @@ test.describe("BPMN decisions", () => {
     await page.locator('.djs-context-pad .entry[data-action="gaik-add-decision"]').click();
     const dialog = page.getByTestId("bpmn-branch-dialog");
     const end = dialog.getByTestId("bpmn-branch-target").first().locator('option[value="end"]');
-    await expect(end).toHaveText("Valmis: raportti ja vienti");
+    await expect(end).toHaveText("Päätä käsittely");
     // Said only while a branch leads to the end.
     await expect(dialog.getByTestId("bpmn-branch-end-note")).toHaveCount(0);
     // The live region is in the page before the line arrives, and not display: none
@@ -283,11 +284,39 @@ test.describe("BPMN decisions", () => {
     expect(await live.evaluate((el) => getComputedStyle(el).display)).not.toBe("none");
     await dialog.getByTestId("bpmn-branch-target").nth(1).selectOption("end");
     await expect(dialog.getByTestId("bpmn-branch-end-note")).toHaveText(
-      "Valmis kulkee raportin ja viennin kautta. Jos käsittely päättyy ilman tulosta, lisää hylkäyspolku.",
+      "Päättää koko käsittelyn heti, myös rinnakkaiset haarat. Myöhempiä raportti- tai vientivaiheita ei suoriteta.",
     );
     await dialog.getByTestId("bpmn-branch-target").nth(1).selectOption("classify");
     await expect(dialog.getByTestId("bpmn-branch-end-note")).toHaveCount(0);
     await dialog.getByRole("button", { name: "Peruuta" }).click();
+  });
+
+  test("End case describes the stop and any report and delivery already completed", async ({ page }) => {
+    await openEditable(
+      page,
+      () => ({ kind: "approval_gateway", blueprint_path: "derived:approval_after:approve" }),
+      refused,
+      {
+        Activity_extract: { done_report: "conditional", done_delivery: "conditional" },
+        Activity_export: { done_report: "complete", done_delivery: "complete" },
+      },
+    );
+    const dialog = page.getByTestId("bpmn-branch-dialog");
+    const addDecision = page.locator('.djs-context-pad .entry[data-action="gaik-add-decision"]');
+    const note = dialog.getByTestId("bpmn-branch-end-note");
+
+    await pickStep(page, 1);
+    await addDecision.click();
+    await dialog.getByTestId("bpmn-branch-target").first().selectOption("end");
+    await expect(note).toContainText("Päättää koko käsittelyn heti, myös rinnakkaiset haarat.");
+    await expect(note).toContainText("Myöhempiä raportti- tai vientivaiheita ei suoriteta.");
+    await dialog.getByRole("button", { name: "Peruuta" }).click();
+
+    await pickStep(page, 4);
+    await addDecision.click();
+    await dialog.getByTestId("bpmn-branch-target").first().selectOption("end");
+    await expect(note).toContainText("Raportti on jo valmis tässä kohdassa.");
+    await expect(note).toContainText("Työnkulun omat vientivaiheet on jo tehty tässä kohdassa.");
   });
 
   test("the dialog in English", async ({ page }) => {
@@ -309,7 +338,7 @@ test.describe("BPMN decisions", () => {
     await add.click();
     const dialog = page.getByTestId("bpmn-branch-dialog");
     await expect(dialog.getByRole("heading")).toHaveText("Add a decision");
-    await expect(dialog.getByTestId("bpmn-branch-target").first().locator("option").last()).toHaveText("Done");
+    await expect(dialog.getByTestId("bpmn-branch-target").first().locator("option").last()).toHaveText("End case");
     await expect(dialog.getByTestId("bpmn-branch-save")).toHaveText("Save the decision");
     await dialog.getByRole("button", { name: "Cancel" }).click();
     await expect(dialog).toHaveCount(0);

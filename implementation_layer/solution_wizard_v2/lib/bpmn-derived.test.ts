@@ -79,26 +79,51 @@ describe("what a decision branch to the end leads to", () => {
     expect(endLeadsTo({ ...pdf, ...send })).toEqual({ report: true, delivery: true });
   });
 
-  it("names the end choice by what follows it", () => {
-    expect(endChoiceLabel({ report: true, delivery: true }, fi)).toBe("Valmis: raportti ja vienti");
-    expect(endChoiceLabel({ report: true, delivery: false }, fi)).toBe("Valmis: raportti");
-    expect(endChoiceLabel({ report: false, delivery: true }, fi)).toBe("Valmis: vienti");
-    expect(endChoiceLabel({ report: false, delivery: false }, fi)).toBe("Valmis");
-    expect(endChoiceLabel({ report: true, delivery: true }, t)).toBe("Done: report and delivery");
-    expect(endChoiceLabel({ report: false, delivery: false }, t)).toBe("Done");
+  it("explains explicit finishing work at the step or decision being edited", () => {
+    const mapping: BpmnMapping = {
+      Activity_review: {
+        kind: "human_review", blueprint_path: "workflow.steps[0]",
+        done_report: "conditional", done_delivery: "conditional",
+      },
+      Gateway_finish: {
+        kind: "decision_point", blueprint_path: "business_process.decision_points[0]",
+        decision: { id: "finish", after: "deliver", name: "Finish", branches: [] },
+        done_report: "complete", done_delivery: "complete",
+      },
+    };
+    const early = endLeadsTo(mapping, { after: "review" }, [{ id: "review" }]);
+    const late = endLeadsTo(mapping, { decision: { id: "finish" } });
+    expect(endChoiceNote(early, t)).toContain(
+      "Ends the whole case immediately, including parallel work.",
+    );
+    expect(endChoiceNote(early, t)).toContain(
+      "No later report or delivery steps run.",
+    );
+    expect(endChoiceNote(late, t)).toContain("The report is already complete at this point.");
+    expect(endChoiceNote(late, t)).toContain("The workflow’s own delivery steps have already run at this point.");
+    expect(endChoiceNote(late, fi)).toContain("Raportti on jo valmis tässä kohdassa.");
   });
 
-  it("says where a case that ends without a result goes, only when something follows the end", () => {
+  it("names the explicit stop independently of the normal finishing tasks", () => {
+    for (const report of [false, true]) {
+      for (const delivery of [false, true]) {
+        expect(endChoiceLabel({ report, delivery }, fi)).toBe("Päätä käsittely");
+        expect(endChoiceLabel({ report, delivery }, t)).toBe("End case");
+      }
+    }
+  });
+
+  it("always explains that an explicit end stops parallel work and future outputs", () => {
     expect(endChoiceNote({ report: true, delivery: true }, fi)).toBe(
-      "Valmis kulkee raportin ja viennin kautta. Jos käsittely päättyy ilman tulosta, lisää hylkäyspolku.",
+      fi.bpmnDecisionStopNote,
     );
     expect(endChoiceNote({ report: false, delivery: true }, fi)).toBe(
-      "Valmis kulkee viennin kautta. Jos käsittely päättyy ilman tulosta, lisää hylkäyspolku.",
+      fi.bpmnDecisionStopNote,
     );
     expect(endChoiceNote({ report: true, delivery: false }, t)).toBe(
-      "Done goes through the report. If handling ends without a result, add a rejection path.",
+      "Ends the whole case immediately, including parallel work. No later report or delivery steps run.",
     );
-    expect(endChoiceNote({ report: false, delivery: false }, fi)).toBeNull();
+    expect(endChoiceNote({ report: false, delivery: false }, fi)).toBe(fi.bpmnDecisionStopNote);
   });
 });
 
