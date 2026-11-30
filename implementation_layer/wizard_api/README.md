@@ -71,7 +71,7 @@ NEXT_PUBLIC_DEV_AUTH=true
 
 | Method | Path | Description |
 |--------|------|-------------|
-| `POST` | `/sessions` | Create (`user_id`, optional `title`, `metadata`, `aiops_recording`) — seeds blueprint v1 |
+| `POST` | `/sessions` | Create (`user_id`, optional `title`, `metadata`, `aiops_recording`, `aiops_notice_version`) — seeds blueprint v1 |
 | `GET` | `/sessions?user_id=` | List sessions |
 | `GET` | `/sessions/{id}` | Full session detail (blueprint, versions, messages) |
 | `PATCH` | `/sessions/{id}` | Update `step`, `gate_statuses`, `metadata` |
@@ -536,6 +536,39 @@ account creating sessions in a burst), and the
 exported log records, in which ids and addresses are replaced before they leave.
 A test driver that needs its sessions in MLflow sends `"aiops_recording": "stored"`
 (the use case runner does).
+
+### Message and reply text on a turn's spans
+
+A chat turn's spans carry what the user wrote and what the wizard answered only when
+all three hold:
+
+- the session's answer is `stored`;
+- the answer was given to a notice that names the text: `aiops_notice_version` is 2 or
+  more. Version 1 is the first wording of the question, which said the text of messages
+  and replies is not stored; a session that answered it never has its text sent;
+- the deployment sets `WIZARD_AIOPS_RECORD_TEXT=1`. Unset, no session's text is sent.
+
+The web app sends the version of the wording it showed with the answer
+(`{"aiops_recording": "stored", "notice_version": 2}`); a request that names none
+answered version 1. The version is set by the same conditional update as the answer, so
+the same answer given again to a later notice changes nothing. The session detail, the
+session list and the user's export return it. `POST /sessions` takes
+`aiops_notice_version` with `aiops_recording`, for a test driver.
+
+The text is two attributes, under MLflow's own names for a span's input and output:
+`mlflow.spanInputs` (`{"messages": [{"role": "user", "content": …}]}`) and
+`mlflow.spanOutputs` (the same with `assistant`). They are on `wizard.turn`, and on the
+request's own span, which is where MLflow reads a trace's request and response. A reply
+that ends after the user left is on `wizard.turn` only, as the request's span has ended.
+The message is what the user sent, without the gate context and notes the agent gets
+with it; the reply is what the transcript keeps. Each is cut at 20 000 characters, with
+`gaik.content.truncated` set when it was. Nothing else anyone wrote is on a span: not a
+tool's input or output, a file's content or the reason given for reopening a gate, and
+the `chat <model>` spans stay numbers only.
+
+The WP5 collector deletes these two attributes from every other producer and lets them
+through from `wizard-v2-api`, so the text reaches MLflow only with the collector
+configuration that has that exception.
 
 ### The pod's own log
 
