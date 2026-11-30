@@ -26,9 +26,9 @@ receivers:
           authenticator: bearertokenauth/wizard-api
 
 processors:
-  # First in every pipeline that has a receiver: refuse data while the collector nears its memory limit (the container's
-  # cgroup limit on Rahti), so a burst of OTLP, now also from other projects through the ingress
-  # Route, is pushed back to the sender instead of getting the collector killed.
+  # First in every pipeline that has a receiver: refuse data while the collector nears its memory
+  # limit (the container's cgroup limit on Rahti), so a burst of OTLP, now also from other projects
+  # through the ingress Route, is pushed back to the sender instead of getting the collector killed.
   memory_limiter:
     check_interval: 1s
     limit_percentage: 80
