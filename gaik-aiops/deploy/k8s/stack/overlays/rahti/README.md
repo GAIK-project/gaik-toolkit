@@ -228,16 +228,19 @@ Run from `gaik-aiops/`, logged in to both projects.
 4. **s4**: copy the token into the wizard's project as a Secret of its own, without printing it, and
    point the api container at the new address and the new Secret (one rollout). The lines are
    chained: when one fails, nothing after it runs, so the instance is never pointed at the new
-   address with another token. The Secret's name is new on purpose; if `oc create` says it already
-   exists, stop and look at what holds that name before going on.
+   address with another token or with none. The token is read into a shell variable first, since a
+   read that fails inside the `printf` line would go unseen and leave an empty token; the variable
+   is checked, never printed, and dropped at the end. The Secret's name is new on purpose; if
+   `oc create` says it already exists, stop and look at what holds that name before going on.
 
    ```bash
-   oc get secret aiops-otlp-wizard-api -n gaik-aiops >/dev/null \
+   token="$(oc extract secret/aiops-otlp-wizard-api -n gaik-aiops --keys=token --to=-)" && [ -n "$token" ] \
      && printf 'apiVersion: v1\nkind: Secret\nmetadata:\n  name: wizard-api-own-way-in\ntype: Opaque\nstringData:\n  OTEL_EXPORTER_OTLP_HEADERS: "Authorization=Bearer%%20%s"\n' \
-          "$(oc extract secret/aiops-otlp-wizard-api -n gaik-aiops --keys=token --to=-)" | oc create -n gaik -f - \
+          "$token" | oc create -n gaik -f - \
      && oc set env deployment/wizard-v2-s4-api -n gaik -c wizard-v2-s4-api --from=secret/wizard-api-own-way-in \
           OTEL_EXPORTER_OTLP_ENDPOINT=https://otlp-wizard-api-gaik-aiops.2.rahtiapp.fi \
      && oc rollout status deployment/wizard-v2-s4-api -n gaik
+   unset token
    ```
 
    Then use s4 once and check that it still arrives: the *Wizard operations* dashboard with
