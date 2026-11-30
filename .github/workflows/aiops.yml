@@ -35,7 +35,7 @@ jobs:
       - name: Collector config is valid
         run: |
           docker run --rm -v "$PWD/deploy/compose/otel-collector.yaml:/c.yaml:ro" \
-            -e PSEUDONYM_KEY=ci -e MLFLOW_TRACES_EXPERIMENT_ID=0 \
+            -e PSEUDONYM_KEY=ci -e OTLP_WIZARD_API_TOKEN=ci -e MLFLOW_TRACES_EXPERIMENT_ID=0 \
             otel/opentelemetry-collector-contrib:0.120.0 validate --config=/c.yaml
       - name: Alert rules pass their tests
         run: |
