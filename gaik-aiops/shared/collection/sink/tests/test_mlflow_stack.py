@@ -239,16 +239,6 @@ def test_the_wizard_apis_own_way_in_refuses_a_request_without_its_token(signal, 
     assert refused.value.code == 401
 
 
-@pytest.mark.parametrize("signal", ["traces", "logs", "metrics"])
-def test_the_wizard_apis_own_way_in_takes_all_it_sends(signal):
-    # One endpoint setting serves the API's spans, logs and metrics, so its own way in takes all three.
-    req = urllib.request.Request(f"{WIZARD_API_WAY_IN}/v1/{signal}", data=b"{}",
-                                 headers={"Content-Type": "application/json",
-                                          "Authorization": f"Bearer {WIZARD_API_TOKEN}"})
-    with urllib.request.urlopen(req, timeout=5) as resp:
-        assert resp.status == 200
-
-
 # What the shared way in does with text must not depend on what else a request carries, or on how its
 # attribute lists are written: OTLP lets a list name a key more than once.
 EXTRAS = {
@@ -601,3 +591,78 @@ def test_the_environments_of_an_application_share_its_experiment_and_filter_apar
     # The filter the READMEs give for the trace search.
     found = _search(experiment, f"tags.`{ENVIRONMENT}` = 's4'")
     assert s4 in found and staging not in found
+
+
+# One endpoint setting serves the API's spans, logs and metrics, so its own way in takes all three
+# to where the shared one takes them.
+READER = "host=127.0.0.1 port=55432 dbname=observability user=collection_reader password=reader-local-only"
+
+
+def _post_own_way_in(signal: str, body: dict) -> None:
+    req = urllib.request.Request(f"{WIZARD_API_WAY_IN}/v1/{signal}", data=json.dumps(body).encode(),
+                                 headers={"Content-Type": "application/json",
+                                          "Authorization": f"Bearer {WIZARD_API_TOKEN}"})
+    with urllib.request.urlopen(req, timeout=5) as resp:
+        assert resp.status == 200
+
+
+def _query(expr: str) -> list[dict]:
+    return _get(f"{PROM}/api/v1/query?" + urllib.parse.urlencode({"query": expr}))["data"]["result"]
+
+
+@needs_prometheus
+def test_spans_by_the_wizard_apis_own_way_in_are_stored_and_counted_once():
+    # The two entry pipelines join before the span metrics: a span must not be counted on the way in
+    # and again after it.
+    service = f"own-way-in-{secrets.token_hex(4)}"
+    trace_id, spans = _request_trace(*PATCH_SESSION)
+    _post_spans(service, spans, own_way_in=True)
+    assert sorted(s["name"] for s in _find_trace(trace_id)["spans"]) == sorted(s["name"] for s in spans)
+    counted = f'sum(traces_span_metrics_calls_total{{service_name="{service}"}})'
+    deadline = time.monotonic() + 30
+    while not _query(counted):
+        assert time.monotonic() < deadline, "the spans were not counted in the span metrics"
+        time.sleep(1)
+    # Still the number of spans sent after the span metrics have been flushed a few more times.
+    time.sleep(12)
+    assert float(_query(counted)[0]["value"][1]) == len(spans)
+
+
+def test_a_log_record_by_the_wizard_apis_own_way_in_reaches_the_audit_store():
+    psycopg = pytest.importorskip("psycopg")
+    service = f"own-way-in-{secrets.token_hex(4)}"
+    _post_own_way_in("logs", {"resourceLogs": [{
+        "resource": {"attributes": [_attr("service.name", service)]},
+        "scopeLogs": [{"logRecords": [{"attributes": [
+            _attr("gaik.event.class", "audit"), _attr("event.name", "auth.login"),
+            _attr("gaik.audit.outcome", "success"), _attr("enduser.id", "someone@example.com")]}]}],
+    }]})
+    deadline = time.monotonic() + 30
+    row = None
+    while row is None and time.monotonic() < deadline:
+        with psycopg.connect(READER) as conn:
+            row = conn.execute("SELECT actor_pseudo_id, attributes::text FROM collection.audit_events"
+                               " WHERE service_name = %s", (service,)).fetchone()
+        time.sleep(1)
+    assert row, "the log record did not reach the audit store"
+    # Through the same privacy rules as by the shared way in.
+    assert len(row[0]) == 64 and "someone@example.com" not in row[1]
+
+
+@needs_prometheus
+def test_a_metric_by_the_wizard_apis_own_way_in_reaches_prometheus():
+    name = f"own_way_in_{secrets.token_hex(4)}"
+    now = time.time_ns()
+    _post_own_way_in("metrics", {"resourceMetrics": [{
+        "resource": {"attributes": [_attr("service.name", "wizard-v2-api")]},
+        "scopeMetrics": [{"scope": {"name": "test"}, "metrics": [{
+            "name": name,
+            "sum": {"aggregationTemporality": 2, "isMonotonic": True, "dataPoints": [
+                {"asInt": "7", "startTimeUnixNano": str(now - 1_000_000_000), "timeUnixNano": str(now)}]},
+        }]}],
+    }]})
+    deadline = time.monotonic() + 30
+    while not (found := _query(f'{{__name__=~"{name}.*"}}')):
+        assert time.monotonic() < deadline, "the metric did not reach Prometheus"
+        time.sleep(1)
+    assert [float(series["value"][1]) for series in found] == [7.0]
