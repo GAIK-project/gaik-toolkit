@@ -272,6 +272,60 @@ def test_a_chat_turn_answers_and_counts_its_cost_whether_or_not_it_is_stored(
 
 @requires_postgres
 @pytest.mark.parametrize("answer", ["stored", "not_stored"])
+def test_with_text_switched_on_the_answer_decides_whether_a_turns_text_leaves(
+    client, monkeypatch, exported, answer
+):
+    # The web app's way: the session starts unasked, its chat asks under the notice
+    # that names the text, and the user presses one of the two answers.
+    from wizard_api.services import agent_service
+
+    async def fake_get_or_create_session(session_id, output_dir, locale=None, **kwargs):
+        return {"lock": asyncio.Lock(), "turn_results": []}
+
+    async def fake_stream_turn_for(agent, message, parts):
+        agent["turn_results"].append(("turn", _query(0.25)))
+        parts.append("The reply about invoices.")
+        yield agent_service.sse({"delta": "The reply about invoices."})
+        yield agent_service.sse({"done": True})
+
+    monkeypatch.setattr(agent_service, "get_or_create_session", fake_get_or_create_session)
+    monkeypatch.setattr(agent_service, "stream_turn_for", fake_stream_turn_for)
+    monkeypatch.setenv("WIZARD_AIOPS_RECORD_TEXT", "1")
+    sid = _create(client, None)
+    headers = {"X-Wizard-User-Id": "rec-user"}
+    given = client.post(
+        f"/sessions/{sid}/recording",
+        json={"aiops_recording": answer, "notice_version": 2},
+        headers=headers,
+    )
+    assert given.status_code == 200
+
+    reply = client.post(
+        f"/sessions/{sid}/chat", json={"message": "Our secret question"}, headers=headers
+    )
+
+    # The user gets the reply either way.
+    assert "The reply about invoices." in reply.text
+    spans = exported()
+    if answer == "stored":
+        (turn,) = [s for s in spans if s.name == "wizard.turn"]
+        assert "Our secret question" in turn.attributes["mlflow.spanInputs"]
+        assert "The reply about invoices." in turn.attributes["mlflow.spanOutputs"]
+        # Nowhere but the turn and the chat request.
+        assert sorted(set(_mentions(spans, "Our secret question"))) == [
+            "POST /sessions/{session_id}/chat",
+            "wizard.turn",
+        ]
+    else:
+        # Nothing of the session leaves: no span, no id, no text.
+        assert _mentions(spans, sid) == []
+        assert _mentions(spans, "Our secret question") == []
+        assert _mentions(spans, "The reply about invoices.") == []
+        assert [s.name for s in spans if s.name == "wizard.turn"] == []
+
+
+@requires_postgres
+@pytest.mark.parametrize("answer", ["stored", "not_stored"])
 def test_a_gate_is_approved_whether_or_not_the_session_is_stored(client, exported, answer):
     from helpers import write_gate_artifacts
 
