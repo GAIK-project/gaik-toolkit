@@ -36,7 +36,10 @@ processors:
           - replace_pattern(log.attributes["client.address"], "^(\\d+\\.\\d+\\.\\d+)\\.\\d+$$", "$${1}.0")
           - replace_pattern(log.attributes["client.address"], "^([0-9a-fA-F]*:[0-9a-fA-F]*:[0-9a-fA-F]*):.*$$", "$${1}::")
     # The same rules for spans, which go on to MLflow. Prompt and response content is dropped here too,
-    # as a second line of defence behind the producer's own default (content off).
+    # as a second line of defence behind the producer's own default (content off). One exception: the
+    # wizard API's span inputs and outputs (mlflow.spanInputs/Outputs) pass. It sends them only for a
+    # session whose user allowed storing the text of messages and replies. Its gen_ai.* content
+    # attributes are dropped like everyone's, and a span that names no service is not excepted.
     trace_statements:
       - context: span
         statements:
@@ -46,7 +49,7 @@ processors:
           - replace_pattern(span.attributes["client.address"], "^([0-9a-fA-F]*:[0-9a-fA-F]*:[0-9a-fA-F]*):.*$$", "$${1}::")
           - delete_matching_keys(span.attributes, "^gen_ai\\.(input|output)\\.messages$$")
           - delete_matching_keys(span.attributes, "^gen_ai\\.(prompt|completion)")
-          - delete_matching_keys(span.attributes, "^mlflow\\.span(Inputs|Outputs)$$")
+          - delete_matching_keys(span.attributes, "^mlflow\\.span(Inputs|Outputs)$$") where resource.attributes["service.name"] != "wizard-v2-api"
           # A session id leads to its owner (the wizard's to a row in its database), so it is
           # pseudonymised too: same key, its own "session:" prefix. Once a session is deleted, its
           # traces lead nowhere. MLflow names sessions by session.id, else gen_ai.conversation.id.

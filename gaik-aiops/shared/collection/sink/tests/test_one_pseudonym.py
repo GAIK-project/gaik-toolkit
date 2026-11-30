@@ -37,6 +37,21 @@ def test_the_openbao_overlay_differs_from_the_base_only_in_the_key_source():
     assert base and base == vault
 
 
+def test_content_is_dropped_for_every_producer_but_the_wizard_apis_span_inputs_and_outputs():
+    statements = _privacy_statements(COMPOSE / "otel-collector.yaml", "${env:PSEUDONYM_KEY}")
+    content = [s for s in statements if s.startswith("- delete_matching_keys(")]
+    # The gen_ai content rules have no exception, on spans and on span events.
+    for context in ("span", "spanevent"):
+        for pattern in (r'"^gen_ai\\.(input|output)\\.messages$$"', r'"^gen_ai\\.(prompt|completion)"'):
+            assert f"- delete_matching_keys({context}.attributes, {pattern})" in content, (context, pattern)
+    # The one rule with an exception names the one service it is for.
+    excepted = [s for s in content if " where " in s]
+    assert excepted == [
+        r'- delete_matching_keys(span.attributes, "^mlflow\\.span(Inputs|Outputs)$$")'
+        ' where resource.attributes["service.name"] != "wizard-v2-api"'
+    ]
+
+
 def test_the_session_id_is_pseudonymised_before_it_names_the_mlflow_session():
     base = (COMPOSE / "otel-collector.yaml").read_text()
     statements = _privacy_statements(COMPOSE / "otel-collector.yaml", "${env:PSEUDONYM_KEY}")
