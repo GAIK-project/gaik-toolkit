@@ -1170,9 +1170,13 @@ def safe_input_name(filename: str) -> str:
     if raw.startswith("/") or raw.startswith("\\") or (len(raw) > 1 and raw[1] == ":"):
         raise InputRejectedError(f"'{filename}' is an absolute path", reason="name")
 
-    name = parts[-1]
+    # The list of the user's files has one name a line (UPLOADED_NAMES_FILE): a name
+    # is stored as it is read back there, with no space around it and no line break.
+    name = parts[-1].strip()
     if name in {"", ".", ".."} or name.startswith("."):
         raise InputRejectedError(f"'{filename}' is not a usable file name", reason="name")
+    if any(ord(char) < 32 or ord(char) == 127 for char in name):
+        raise InputRejectedError("the file name has a control character", reason="name")
     if os.sep in name or (os.altsep and os.altsep in name):
         raise InputRejectedError(f"'{filename}' is not a usable file name", reason="name")
     if len(name) > 200:
