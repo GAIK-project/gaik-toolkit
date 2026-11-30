@@ -12,6 +12,7 @@ def test_wizard_sessions_table_columns() -> None:
         "output_dir",
         "active_version",
         "aiops_recording",
+        "aiops_notice_version",
         "created_at",
         "updated_at",
     }

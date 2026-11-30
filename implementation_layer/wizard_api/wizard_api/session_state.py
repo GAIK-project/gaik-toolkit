@@ -15,6 +15,18 @@ RECORDING_STORED = "stored"
 RECORDING_NOT_STORED = "not_stored"
 RECORDING_NOT_ASKED = "not_asked"
 
+#: The recording notice the user answered. Version 1 said the text of messages
+#: and replies is not stored; version 2 says it is. A session keeps the version
+#: of its one answer, so text is stored only for a user who was told so.
+NOTICE_WITHOUT_TEXT = 1
+NOTICE_WITH_TEXT = 2
+
+
+def text_may_be_stored(aiops_recording: str, notice_version: int) -> bool:
+    """Whether the user allowed storing and the notice they answered named the text."""
+    return aiops_recording == RECORDING_STORED and notice_version >= NOTICE_WITH_TEXT
+
+
 #: The step each gate sits on, mirroring the UI's GATE_STEP_TO_API. The browser
 #: knew this and the server did not, so a step change that skipped a pending
 #: gate was accepted: the agent could walk a session past Gate 1 while the user
