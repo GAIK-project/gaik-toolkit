@@ -482,7 +482,11 @@ export default async function SessionPage({
           wizardLive={session.agentLive}
           recordingAsk={
             session.recording === "not_asked"
-              ? { ...t.recordingChoice, noticeVersion: RECORDING_NOTICE_VERSION }
+              ? {
+                  ...t.recordingChoice,
+                  noticeVersion: RECORDING_NOTICE_VERSION,
+                  noticeLink: t.privacyLink,
+                }
               : undefined
           }
           wide={isGathering}

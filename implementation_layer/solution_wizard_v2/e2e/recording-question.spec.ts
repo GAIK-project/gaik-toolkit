@@ -176,6 +176,11 @@ for (const [name, viewport] of [
       await expect(question(page)).toContainText("Saako tämän session tiedot ja viestit tallentaa?");
       // The question says what allowing stores: the text of messages and replies too.
       await expect(question(page)).toContainText("sekä viestiesi ja wizardin vastausten teksti");
+      // The rest is in the privacy notice, opened beside the page so the question stays.
+      const notice = page.getByTestId("recording-notice-link");
+      await expect(notice).toHaveText("Tietosuojaseloste");
+      await expect(notice).toHaveAttribute("href", "/privacy");
+      await expect(notice).toHaveAttribute("target", "_blank");
       // What is kept with either answer, and that the answer is final.
       await expect(question(page)).toContainText("kerätään kaikista sessioista ilman sessiotunnusta");
       await expect(question(page)).toContainText("Vastausta ei voi muuttaa myöhemmin.");

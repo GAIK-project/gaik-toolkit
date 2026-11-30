@@ -14,6 +14,8 @@ export type RecordingChoiceLabels = {
   inForceNotStored: string;
   /** The version of this wording (lib/recording-notice.ts), sent with the answer. */
   noticeVersion: number;
+  /** The name of the link to the privacy notice, which says the rest. */
+  noticeLink: string;
 };
 
 /**
@@ -44,7 +46,18 @@ export function RecordingChoice({
       className="mb-2 rounded-xl border border-border-strong bg-surface px-4 py-3"
     >
       <p id="recording-choice-body" className="text-sm leading-relaxed text-text-secondary">
-        {labels.body}
+        {labels.body}{" "}
+        {/* What the question has no room for: how long it is kept and how to have it removed.
+            In a new tab, so the question and the waiting first message stay where they are. */}
+        <a
+          href="/privacy"
+          target="_blank"
+          rel="noopener"
+          data-testid="recording-notice-link"
+          className="font-medium underline hover:text-text"
+        >
+          {labels.noticeLink}
+        </a>
       </p>
       <p id="recording-choice-title" className="mt-2 text-sm font-semibold text-text-strong">
         {labels.title}
