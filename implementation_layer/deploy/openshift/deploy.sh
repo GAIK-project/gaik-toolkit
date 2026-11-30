@@ -517,17 +517,28 @@ deploy_retention() {
     # The job deletes sessions for good, so this shows what its first run would
     # remove and asks before installing it. Sessions to keep (a regression set, say)
     # are marked protected first. `all` leaves it out for the same reason.
-    echo -e "${YELLOW}Sessions the nightly removal would delete now (dry run):${NC}"
+    # The job runs in a pod of its own, without the api's environment, so the api's
+    # period is read once and given to both the dry run and the job.
+    local days=""
+    days="$(oc exec -n "$PROJECT" "deployment/$API_DEPLOYMENT" -c "$API_DEPLOYMENT" -- \
+        python -c 'from wizard_api.session_admin import retention_days; print(retention_days())')" \
+        || days=""
+    if ! [[ "$days" =~ ^[0-9]+$ ]]; then
+        echo -e "${RED}The api's retention period could not be read; nothing installed.${NC}"
+        exit 1
+    fi
+    echo -e "${YELLOW}Sessions unchanged for $days days, which the nightly removal would delete now (dry run):${NC}"
     oc exec -n "$PROJECT" "deployment/$API_DEPLOYMENT" -c "$API_DEPLOYMENT" -- \
-        python -m wizard_api.session_admin purge \
+        python -m wizard_api.session_admin purge --older-than "$days" \
         || { echo -e "${RED}Dry run failed; nothing installed.${NC}"; exit 1; }
     local answer=""
-    read -r -p "Install $NAME-session-retention, which deletes these every night at 02:40? [y/N] " answer || true
+    read -r -p "Install $NAME-session-retention, which deletes sessions unchanged for $days days every night at 02:40? [y/N] " answer || true
     if [[ "$answer" != "y" && "$answer" != "Y" ]]; then
         echo "Not installed."
         return
     fi
-    apply_manifest cronjob-session-retention.yaml
+    render_manifest "$SCRIPT_DIR/cronjob-session-retention.yaml" \
+        | sed -e "s/RETENTION_DAYS_PLACEHOLDER/$days/g" | oc apply -n "$PROJECT" -f -
     echo -e "${GREEN}$NAME-session-retention installed.${NC}"
 }
 

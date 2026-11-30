@@ -428,7 +428,64 @@ def test_a_routine_deploy_does_not_install_the_retention_job() -> None:
 
     assert "deploy_retention" not in all_line
     assert "session_admin purge" in body and "--apply" not in body
-    assert body.index("read -r") < body.index("apply_manifest cronjob-session-retention.yaml")
+    assert body.index("read -r") < body.index("cronjob-session-retention.yaml")
+
+
+# A cluster whose api keeps sessions for 180 days; `apply` keeps what it was given.
+FAKE_OC_180 = """#!/bin/bash
+case "$1" in
+    whoami) echo tester ;;
+    exec)
+        echo "$*" >> "$FAKE_OC_LOG"
+        case "$*" in *retention_days*) echo "$FAKE_OC_DAYS" ;; esac ;;
+    apply) cat > "$FAKE_OC_LOG.applied" ;;
+esac
+"""
+
+
+def retention(tmp_path: Path, days: str, answer: str) -> tuple[subprocess.CompletedProcess, str]:
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    oc = bin_dir / "oc"
+    oc.write_text(FAKE_OC_180)
+    oc.chmod(0o755)
+    log = tmp_path / "oc.log"
+    result = subprocess.run(
+        ["bash", str(DEPLOY), "retention"],
+        capture_output=True,
+        text=True,
+        input=answer + "\n",
+        env={
+            "PROJECT": PROJECT,
+            "INSTANCE": SECOND,
+            "PATH": f"{bin_dir}:/usr/bin:/bin",
+            "FAKE_OC_LOG": str(log),
+            "FAKE_OC_DAYS": days,
+        },
+    )
+    return result, log.read_text() if log.exists() else ""
+
+
+def test_the_retention_job_keeps_the_period_its_dry_run_showed(tmp_path: Path) -> None:
+    """The job's pod lacks the api's environment: without the value it removed at 90 days."""
+    result, calls = retention(tmp_path, days="180", answer="y")
+
+    assert result.returncode == 0, result.stderr
+    assert "session_admin purge --older-than 180" in calls
+    job = yaml.safe_load((tmp_path / "oc.log.applied").read_text())
+    container = job["spec"]["jobTemplate"]["spec"]["template"]["spec"]["containers"][0]
+    env = {e["name"]: e.get("value") for e in container["env"]}
+    assert env["WIZARD_SESSION_RETENTION_DAYS"] == "180"
+    assert "180 days" in result.stdout
+
+
+@pytest.mark.parametrize("days", ["", "Traceback (most recent call last):"])
+def test_no_retention_job_without_a_readable_period(tmp_path: Path, days: str) -> None:
+    result, calls = retention(tmp_path, days=days, answer="y")
+
+    assert result.returncode != 0
+    assert "session_admin purge" not in calls
+    assert not (tmp_path / "oc.log.applied").exists()
 
 
 @pytest.mark.parametrize("instance", [STAGING, SECOND])
