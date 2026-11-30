@@ -5,8 +5,10 @@
 # `python -m wizard_api.session_admin purge --apply` in the api image: the purge
 # reads the due sessions from the database and deletes each through the running
 # api (the same delete as the session list's), so it needs no sessions volume.
-# Protected sessions are left out. WIZARD_SESSION_RETENTION_DAYS sets the period
-# (90 unless set). Installed with `./deploy.sh retention`.
+# Protected sessions are left out. Installed with `./deploy.sh retention`, which
+# writes the period the api has (WIZARD_SESSION_RETENTION_DAYS, 90 unless set)
+# into the job: the period its dry run showed. After a change of the api's value,
+# run `./deploy.sh retention` again.
 apiVersion: batch/v1
 kind: CronJob
 metadata:
@@ -54,6 +56,8 @@ spec:
                       key: WIZARD_API_TOKEN
                 - name: WIZARD_API_LOCAL_URL
                   value: http://NAME_PLACEHOLDER-api:8100
+                - name: WIZARD_SESSION_RETENTION_DAYS
+                  value: "RETENTION_DAYS_PLACEHOLDER"
               resources:
                 requests:
                   cpu: 50m
