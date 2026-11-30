@@ -106,7 +106,9 @@ record on the same trace, all with a user id, a client IP and prompt and respons
 
 - **MLflow:** *Experiments*, *Default*, *Traces*: the trace with that id. On the spans,
   `enduser.pseudo.id` is a 64-character hash and `enduser.id` is gone, `client.address` is
-  `192.0.2.0`, and the LLM-call span has no `gen_ai.input.messages` or `gen_ai.output.messages`.
+  `192.0.2.0`, and the LLM-call span has no `gen_ai.input.messages` or `gen_ai.output.messages` and no
+  `mlflow.spanInputs` or `mlflow.spanOutputs` (the collector passes those two from `wizard-v2-api`
+  only), so the trace's Request and Response are empty.
 - **Grafana** (as admin): switch to the *Security* organisation, *Audit trail* dashboard, *Latest events*: the
   row with the same `trace_id`, its actor a hash and its client address `192.0.2.0`.
 
@@ -153,6 +155,18 @@ sends unlabelled: its numbers mix with the others' under "All", its traces carry
 set any of these variables, so set them again on a re-created deployment or a new instance; `oc apply`
 of the manifests keeps them. To test the
 way in: `OTLP_ENDPOINT=https://otlp-gaik-aiops.2.rahtiapp.fi OTLP_TOKEN=... send-test-event.sh`.
+
+The text of chat messages and replies is sent only where the instance is switched to it, one
+instance at a time, and then only for sessions whose user allowed storing under the question that names
+the text (the wizard API's README, "Message and reply text on a turn's spans"):
+
+```bash
+oc set env deployment/wizard-v2-s4-api -n gaik -c wizard-v2-s4-api WIZARD_AIOPS_RECORD_TEXT=1
+```
+
+`WIZARD_AIOPS_RECORD_TEXT-` in the same command switches it off again; later turns carry no text, and
+what MLflow already stored stays. The collector must run the configuration that passes the wizard
+API's span inputs and outputs, or the text is dropped on the way.
 
 ## Changing Secrets
 
