@@ -1,4 +1,5 @@
 import { TRACE_HEADER, getIncomingTraceId, getTraceId } from "@/lib/request-context";
+import { withoutStartLines } from "@/lib/chat-background";
 
 const DEFAULT_API_URL = "http://localhost:8100";
 
@@ -117,6 +118,11 @@ export async function openAgentChatStream(
   locale?: string,
 ): Promise<Response> {
   const base = getWizardApiUrl() ?? DEFAULT_API_URL;
+  // A session's first message starts with the app's own lines (lib/chat-background.ts).
+  // `written` names the user's words without them: what wizard_api records as the
+  // message where the user allowed storing its text. Named here, on the server, and
+  // only when the message has such lines.
+  const written = withoutStartLines(message);
   return fetch(`${base}/sessions/${encodeURIComponent(id)}/chat`, {
     method: "POST",
     headers: {
@@ -125,7 +131,11 @@ export async function openAgentChatStream(
       ...(await outgoingHeaders()),
     },
     // `locale` pins the agent's reply language to the UI locale (fi/en).
-    body: JSON.stringify(locale ? { message, locale } : { message }),
+    body: JSON.stringify({
+      message,
+      ...(locale ? { locale } : {}),
+      ...(written && written !== message ? { written } : {}),
+    }),
     cache: "no-store",
   });
 }
