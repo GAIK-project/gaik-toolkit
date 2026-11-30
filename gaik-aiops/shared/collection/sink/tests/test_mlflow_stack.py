@@ -21,6 +21,8 @@ COLLECTOR = "http://127.0.0.1:4318"
 # The wizard API's own way in, and the token it asks for (the compose stack's local-only value).
 WIZARD_API_WAY_IN = "http://127.0.0.1:4321"
 WIZARD_API_TOKEN = os.environ.get("OTLP_WIZARD_API_TOKEN", "wizard-api-local-only")
+# The resource attribute the collector sets on what came in by that way in, and removes elsewhere.
+MARK = "gaik.collector.sender"
 MLFLOW = "http://127.0.0.1:5000"
 PROM = "http://127.0.0.1:9090"
 EXPERIMENT = os.environ.get("MLFLOW_TRACES_EXPERIMENT_ID", "0")
@@ -210,6 +212,20 @@ def test_the_same_text_from_another_producer_is_dropped():
     assert "invoice" not in json.dumps(trace, ensure_ascii=False).lower()
     assert "request_preview" not in trace["trace_info"]
     assert "response_preview" not in trace["trace_info"]
+
+
+def test_text_from_a_sender_that_only_says_it_is_the_wizard_api_is_dropped():
+    # The service name is the sender's own word. The same spans under the same name, sent the way every
+    # producer can send, lack the collector's mark and lose their text.
+    trace_id, spans = _wizard_chat_trace()
+    _post_spans("wizard-v2-api", spans)
+    trace = _find_trace(trace_id)
+    assert "invoice" not in json.dumps(trace, ensure_ascii=False).lower()
+    assert "request_preview" not in trace["trace_info"]
+    assert "response_preview" not in trace["trace_info"]
+    for name in ("POST /sessions/{session_id}/chat", "wizard.turn"):
+        attributes = _span_attributes(trace, name)
+        assert "mlflow.spanInputs" not in attributes and "mlflow.spanOutputs" not in attributes
 
 
 def test_span_text_on_another_span_of_the_wizard_api_is_dropped():
