@@ -97,6 +97,28 @@ def _loop_flow_drawn_below(blueprint: dict, source: str, target: str) -> bool:
 # ---------------------------------------------------------------- add
 
 
+def test_a_path_and_a_decision_keep_their_end_events_apart() -> None:
+    """A path is drawn as EndEvent_<id>, a decision's stop as EndEvent_decision_<id>."""
+    decision = {
+        "op": "add_decision",
+        "name": "Big",
+        "after": "extract",
+        "branches": [
+            {"condition": "no", "target": "review"},
+            {"condition": "yes", "target": "end"},
+        ],
+    }
+    path = _add(attached_to="upload", outcome="end", name="Decision big")
+    for operations in ([decision, path], [path, decision]):
+        result = apply_operations(_plain_draft(), ops(*operations))
+        ends = [e.get("id") for e in _drawn(result.blueprint).iter(f"{{{_NS['bpmn']}}}endEvent")]
+        assert len(ends) == len(set(ends))
+        process = result.blueprint["business_process"]
+        assert f"EndEvent_{process['exceptions'][0]['id']}" in ends
+        assert f"EndEvent_decision_{process['decision_points'][0]['id']}" in ends
+        assert process["exceptions"][0]["id"] != f"decision_{process['decision_points'][0]['id']}"
+
+
 def test_a_rework_path_loops_back_in_the_diagram() -> None:
     result = apply_operations(_plain_draft(), ops(_add()))
     assert _paths(result.blueprint) == [

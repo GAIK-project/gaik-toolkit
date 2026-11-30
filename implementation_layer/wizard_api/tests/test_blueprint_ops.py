@@ -356,6 +356,7 @@ def test_removing_a_step_repairs_every_reference_to_it():
     # The decision point after it goes; a branch to it moves to its first successor.
     assert [d["id"] for d in process["decision_points"]] == ["readable"]
     assert process["decision_points"][0]["branches"][0]["target"] == "review"
+    assert not any("now ends the case" in w for w in result.warnings)
     # The exception attached to it goes; a loop back to it ends instead.
     assert [e["id"] for e in process["exceptions"]] == ["rejected"]
     assert process["exceptions"][0]["outcome"] == "end"
@@ -380,6 +381,11 @@ def test_removing_the_last_step_in_the_chain_ends_references_or_drops_them():
     process = result.blueprint["business_process"]
     assert process["external_parties"] == []
     assert process["decision_points"][1]["branches"][1]["target"] == "end"
+    # "end" stops the case, so the branch no longer gets a report or a delivery: said.
+    assert [w for w in result.warnings if "now ends the case" in w] == [
+        'The branch "no" of decision "Readable?" now ends the case: '
+        "no later report or delivery runs"
+    ]
     assert all("supplier" not in (f["from"], f["to"]) for f in process["message_flows"])
 
 
