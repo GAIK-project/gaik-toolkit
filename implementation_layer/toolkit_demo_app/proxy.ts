@@ -33,7 +33,7 @@ import { isAnalyticsPath } from "@/lib/analytics-path";
 import { backendTarget, isApiPath } from "@/lib/backend-target";
 import { routedPath } from "@/lib/request-path";
 import { clientIp } from "@/lib/client-ip";
-import { checkRateLimit, ratelimit } from "@/lib/rate-limit";
+import { checkRateLimit, rateLimitKey, ratelimit } from "@/lib/rate-limit";
 import {
   type AccessState,
   getAccessState,
@@ -41,11 +41,7 @@ import {
   withSessionCookies,
 } from "@/lib/supabase/proxy";
 import { takeTrialRun } from "@/lib/trial";
-import {
-  hasNoWizardLimit,
-  isOwnKeyMessage,
-  wizardMessageRefusal,
-} from "@/lib/wizard-limit";
+import { hasNoWizardLimit, wizardMessageRefusal } from "@/lib/wizard-limit";
 import {
   recordWizardCost,
   recordWizardUse,
@@ -146,14 +142,16 @@ async function route(request: NextRequest): Promise<NextResponse> {
     if (isStateChanging(request.method)) {
       const limited = await checkRateLimit(
         ratelimit,
-        clientIp(request.headers),
+        rateLimitKey((await accessState()).userId, clientIp(request.headers)),
         "Liian monta pyyntöä. Yritä hetken päästä uudelleen.",
         "[rate-limit]",
       );
       if (limited) {
-        return NextResponse.json(
-          { error: limited.error },
-          { status: limited.status, headers: limited.headers },
+        return reply(
+          NextResponse.json(
+            { error: limited.error },
+            { status: limited.status, headers: limited.headers },
+          ),
         );
       }
     }
@@ -251,12 +249,8 @@ async function route(request: NextRequest): Promise<NextResponse> {
 
     // A message to the first wizard also counts against its user's day
     // (lib/wizard-limit.ts), once every gate above let it through. Not the admin
-    // account's, and not one that runs on the user's own key.
-    if (
-      wizardApi &&
-      wizardUseKind(request.method, pathname) === "message" &&
-      !isOwnKeyMessage(pathname)
-    ) {
+    // account's.
+    if (wizardApi && wizardUseKind(request.method, pathname) === "message") {
       const { userId, email } = await accessState();
       const refusal =
         userId && !hasNoWizardLimit(email)

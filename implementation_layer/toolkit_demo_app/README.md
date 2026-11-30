@@ -88,14 +88,9 @@ text layer. It roughly triples the output tokens of an extraction.
     estimated cost reaches it; the session then takes no more messages, and its files
     stay to download.
   - The admin account (`DEMO_USER_NAME`) has no cost limit and no daily limit.
-  - A user can run the agent on their own Anthropic or Azure Foundry key (**Use your own
-    key**). The key is sent with the session's start and kept in that agent's options;
-    it is not logged or stored, and the server's settings are blanked for that agent.
-    Neither limit above applies to it. The schema script and the attachment parsers
-    still use the server's settings. The key is in the environment of an agent that
-    shares the container with the others (last point below).
   - `/admin` shows each granted user's sessions, messages and estimated cost, and the
-    cost of all users. A session on an own key costs nothing here.
+    cost of all users, and resets a user's messages of the day. The cost is the CLI's
+    estimate; a session's last reply, cut off midway, may be missing from it.
   - Attachments (5 per message, 10 MB each) are checked for type, size and content
     before a parser or a model reads them, and reach the agent marked as data.
   - A session's workspace and download archives are removed when it ends or goes idle.

@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { LIMITER_UNAVAILABLE } from "./rate-limit";
 import {
   hasNoWizardLimit,
-  isOwnKeyMessage,
+  resetWizardMessages,
   wizardMessageRefusal,
   wizardMessagesPerDay,
 } from "./wizard-limit";
@@ -58,12 +58,25 @@ test("a store that fails or times out refuses, and no store does not limit", asy
   expect(await wizardMessageRefusal("u1", null)).toBeNull();
 });
 
+test("a reset goes to that user's count, and says when there is none", async () => {
+  const reset: string[] = [];
+  const store = {
+    async resetUsedTokens(id: string) {
+      reset.push(id);
+    },
+  } as unknown as Parameters<typeof resetWizardMessages>[1];
+  expect(await resetWizardMessages("u1", store)).toBe(true);
+  expect(reset).toEqual(["u1"]);
+  expect(await resetWizardMessages("u1", null)).toBe(false);
+});
+
 test("only the team's admin account has no limit", () => {
   const saved = process.env.DEMO_USER_NAME;
   try {
     process.env.DEMO_USER_NAME = " Admin@demo.test ";
     expect(hasNoWizardLimit("admin@demo.test")).toBe(true);
     expect(hasNoWizardLimit("someone@demo.test")).toBe(false);
+    expect(hasNoWizardLimit("xadmin@demo.test")).toBe(false);
     expect(hasNoWizardLimit(null)).toBe(false);
     process.env.DEMO_USER_NAME = "";
     expect(hasNoWizardLimit("")).toBe(false);
@@ -72,21 +85,6 @@ test("only the team's admin account has no limit", () => {
     if (saved === undefined) delete process.env.DEMO_USER_NAME;
     else process.env.DEMO_USER_NAME = saved;
   }
-});
-
-test("a message is on an own key only with that session's exact id", () => {
-  const hex = "0123456789abcdef".repeat(2);
-  expect(isOwnKeyMessage(`/api/wizard/message/own-${hex}`)).toBe(true);
-  for (const path of [
-    `/api/wizard/message/${hex}`,
-    `/api/wizard/message/own-${hex}/`,
-    `/api/wizard/message/own-${hex}/../${hex}`,
-    `/api/wizard/message/own-../${hex}`,
-    `/api/wizard/message/own-%2f${hex}`,
-    `/api/wizard/message/OWN-${hex}`,
-    `/x/api/wizard/message/own-${hex}`,
-  ])
-    expect(isOwnKeyMessage(path)).toBe(false);
 });
 
 test("the limit is a positive integer from the environment, or the default", () => {

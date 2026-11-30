@@ -371,7 +371,7 @@ test("a wizard message over the user's day is refused before the backend", async
   }
 });
 
-test("the admin account and an own key are past the day's limit, nobody else", async () => {
+test("the admin account is past the day's limit, nobody else", async () => {
   accessRow = { status: "approved", wizard_access: true };
   const savedAdmin = process.env.DEMO_USER_NAME;
   process.env.DEMO_USER_NAME = "admin@demo.test";
@@ -381,7 +381,6 @@ test("the admin account and an own key are past the day's limit, nobody else", a
   user.id = `limited-${crypto.randomUUID()}`;
   messagesUsed = 41;
   const cookie = sessionCookie("r1", fresh());
-  const own = `own-${"0123456789abcdef".repeat(2)}`;
   // What the browser claims is not passed on.
   const send = (path: string) =>
     proxy(
@@ -393,9 +392,6 @@ test("the admin account and an own key are past the day's limit, nobody else", a
   try {
     user.email = "someone@demo.test";
     expect((await send("/api/wizard/message/abc")).status).toBe(429);
-    expect((await send("/api/wizard/message/own-abc")).status).toBe(429);
-    expect((await send(`/api/wizard/message/${own}`)).status).toBe(200);
-    expect(backendHeaders?.has("x-gaik-wizard-unlimited")).toBe(false);
     expect((await send("/api/wizard/start")).status).toBe(200);
     expect(backendHeaders?.has("x-gaik-wizard-unlimited")).toBe(false);
 

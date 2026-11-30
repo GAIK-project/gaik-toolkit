@@ -32,8 +32,20 @@ function getLimiter(): Ratelimit | null {
     limiter: Ratelimit.fixedWindow(wizardMessagesPerDay(), "1 d"),
     prefix: "gaik-demo:wizard-day",
     analytics: false,
+    // An admin's reset must hold at once, also in another process.
+    ephemeralCache: false,
   });
   return limiter;
+}
+
+/** Give the user today's messages back (/admin). False without Redis. */
+export async function resetWizardMessages(
+  userId: string,
+  store: Pick<Ratelimit, "resetUsedTokens"> | null = getLimiter(),
+): Promise<boolean> {
+  if (!store) return false;
+  await store.resetUsedTokens(userId);
+  return true;
 }
 
 /**
@@ -43,17 +55,6 @@ function getLimiter(): Ratelimit | null {
 export function hasNoWizardLimit(email: string | null): boolean {
   const admin = process.env.DEMO_USER_NAME?.trim().toLowerCase();
   return !!admin && email === admin;
-}
-
-const OWN_KEY_MESSAGE = /^\/api\/wizard\/message\/own-[0-9a-f]{32}$/;
-
-/**
- * True for a message to a session on the user's own key, which spends nothing here.
- * The API gives only those sessions an id that starts with "own-", so a made-up
- * path reaches no session.
- */
-export function isOwnKeyMessage(pathname: string): boolean {
-  return OWN_KEY_MESSAGE.test(pathname);
 }
 
 /**
@@ -68,7 +69,7 @@ export async function wizardMessageRefusal(
   const refusal = await checkRateLimit(
     store,
     userId,
-    "You've used today's messages in the first wizard. Continue after midnight UTC, or restart on your own key (Use your own key).",
+    "You've used today's messages in the first wizard. Continue after midnight UTC, or run it on your own computer with your own Claude account (Both wizards, How to run it).",
     "[wizard-limit]",
   );
   return refusal && { status: refusal.status, error: refusal.error };

@@ -6,7 +6,7 @@ import {
 } from "@/lib/ai-act-screening/agent";
 import { userTextsOf } from "@/lib/ai-act-screening/verify";
 import { clientIp } from "@/lib/client-ip";
-import { checkRateLimit, ratelimit } from "@/lib/rate-limit";
+import { checkRateLimit, rateLimitKey, ratelimit } from "@/lib/rate-limit";
 import { ADMIN_COOKIE_NAME, isModelStaff } from "@/lib/model-tier";
 import { getAccessState } from "@/lib/supabase/proxy";
 import { accessRefusal } from "@/lib/api-access";
@@ -27,9 +27,10 @@ const MAX_USER_CHARS = 8000;
 const MAX_BODY_BYTES = 300_000;
 
 export async function POST(request: NextRequest) {
+  const access = await getAccessState(request);
   const limited = await checkRateLimit(
     ratelimit,
-    `ai-act-screening:${clientIp(request.headers)}`,
+    `ai-act-screening:${rateLimitKey(access.userId, clientIp(request.headers))}`,
     "Too many requests. Try again in a minute.",
     "[ai-act-screening]",
   );
@@ -40,7 +41,6 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const access = await getAccessState(request);
   const refusal = await accessRefusal(access, takeTrialRun);
   if (refusal) {
     return NextResponse.json(

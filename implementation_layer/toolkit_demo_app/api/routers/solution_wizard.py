@@ -38,10 +38,6 @@ What bounds a session (the agent has shell tools and runs in the API pod):
     (`_agent_env`). That is not a boundary on its own: the agent runs as the
     same user in the same container as the API, so the guard and the per-user
     grant are what limit it.
-
-On a user's own key (`OwnKey`) the agent's model calls go to the user's account and
-the server's cost limit does not apply. The schema script and the attachment parsers
-still use the server's settings.
 """
 
 from __future__ import annotations
@@ -59,10 +55,9 @@ import tempfile
 import time
 import uuid
 from collections.abc import AsyncGenerator
-from dataclasses import dataclass, field
 from pathlib import Path
 
-from fastapi import APIRouter, Body, Header, HTTPException
+from fastapi import APIRouter, Header, HTTPException
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field
@@ -190,9 +185,6 @@ ZIP_DIR = Path(tempfile.gettempdir()) / "gaik-wizard-downloads"
 WIZARD_USER_HEADER = "x-gaik-wizard-user"
 # Set by the proxy for the team's own admin account: no cost limit.
 WIZARD_UNLIMITED_HEADER = "x-gaik-wizard-unlimited"
-# A session on the user's own key says so in its id. The proxy counts no message
-# against the day for it; no other session's id starts like this.
-OWN_KEY_SESSION = "own-"
 
 
 def _count_env(name: str, default: int) -> int:
@@ -225,8 +217,9 @@ def _as_user_text(text: str) -> str:
 
 
 BUDGET_STOP = (
-    "This session reached its cost limit. Download its files, then start a new session "
-    "or continue on your own key (Use your own key)."
+    "This session reached its cost limit. Download its files, then start a new session, "
+    "or run the wizard on your own computer with your own Claude account "
+    "(Both wizards, How to run it)."
 )
 
 
@@ -462,75 +455,6 @@ def _extract_text(original_name: str, ext: str, file_bytes: bytes) -> str:
 
 
 NOT_CONFIGURED = "The first wizard is not set up on this server."
-OWN_KEY_INVALID = "The key settings are not valid. Check the provider, key, resource and model."
-OWN_KEY_FAILED = (
-    "The model call on your own key failed. Check the key, the resource and the model, "
-    "then restart."
-)
-
-_OWN_KEY_VALUE = re.compile(r"[\x21-\x7e]{20,300}")
-_FOUNDRY_RESOURCE = re.compile(r"[a-z0-9][a-z0-9-]{0,62}", re.IGNORECASE)
-_MODEL_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}")
-
-
-@dataclass(frozen=True)
-class OwnKey:
-    """A user's own Claude access for one session: Anthropic's API or Azure Foundry.
-
-    Kept in the session's agent options only, and never logged.
-    """
-
-    provider: str
-    api_key: str = field(repr=False)
-    model: str
-    resource: str = ""
-
-    def env(self) -> dict[str, str]:
-        """The agent's model settings. Every server setting is blanked, so a key that
-        does not work fails instead of falling back to the server's."""
-        env = {
-            name: "" for name in os.environ if name.startswith(("ANTHROPIC_", "CLAUDE_CODE_USE_"))
-        }
-        env["CLAUDE_CODE_USE_FOUNDRY"] = ""
-        if self.provider == "anthropic":
-            env["ANTHROPIC_API_KEY"] = self.api_key
-        else:
-            env["CLAUDE_CODE_USE_FOUNDRY"] = "1"
-            env["ANTHROPIC_FOUNDRY_API_KEY"] = self.api_key
-            env["ANTHROPIC_FOUNDRY_RESOURCE"] = self.resource
-            # The resource may have this one deployment only.
-            for tier in ("HAIKU", "SONNET", "OPUS"):
-                env[f"ANTHROPIC_DEFAULT_{tier}_MODEL"] = self.model
-        return env
-
-
-def _own_key(body: object) -> OwnKey | None:
-    """The own key a start request names, or None without one.
-
-    Checked by hand: a validation error of FastAPI's would repeat the key.
-    """
-    raw = body.get("own_key") if isinstance(body, dict) else None
-    if raw is None:
-        return None
-    values = {
-        name: raw.get(name, "").strip()
-        for name in ("provider", "api_key", "model", "resource")
-        if isinstance(raw, dict) and isinstance(raw.get(name, ""), str)
-    }
-    provider = values.get("provider")
-    key = values.get("api_key", "")
-    model = values.get("model") or DEFAULT_MODEL
-    resource = values.get("resource", "") if provider == "azure" else ""
-    if (
-        provider not in ("anthropic", "azure")
-        or not _OWN_KEY_VALUE.fullmatch(key)
-        or not _MODEL_NAME.fullmatch(model)
-        or (provider == "azure" and not _FOUNDRY_RESOURCE.fullmatch(resource))
-    ):
-        raise HTTPException(status_code=400, detail=OWN_KEY_INVALID)
-    return OwnKey(provider, key, model, resource)
-
-
 # The agent's process needs the Foundry settings to reach its model and the
 # Azure OpenAI settings for the wizard's schema generation script. The API's
 # other credentials (databases, object storage, parser and speech services,
@@ -566,6 +490,9 @@ def _agent_env() -> dict[str, str]:
     env["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"] = (
         os.getenv("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC") or "1"
     )
+    # A message is text for the model only. File access goes through the agent's
+    # tools, where the guard decides; always on, whatever the environment says.
+    env["CLAUDE_CODE_DISABLE_FILE_MENTIONS"] = "1"
     return env
 
 
@@ -587,7 +514,6 @@ def _build_options(
     output_dir: Path,
     cli_home: Path,
     *,
-    own_key: OwnKey | None = None,
     unlimited: bool = False,
 ) -> ClaudeAgentOptions:
     if _TOOL_GUARD is None:
@@ -607,12 +533,8 @@ def _build_options(
         add_dirs=[str(output_dir)],
         # The CLI writes each conversation under its configuration directory. A
         # directory per session lets the session's end remove that too.
-        env={
-            **_agent_env(),
-            **(own_key.env() if own_key else {}),
-            "CLAUDE_CONFIG_DIR": str(cli_home),
-        },
-        model=own_key.model if own_key else _model(),
+        env={**_agent_env(), "CLAUDE_CONFIG_DIR": str(cli_home)},
+        model=_model(),
         tools=AGENT_TOOLS,
         allowed_tools=AGENT_TOOLS,
         # bypassPermissions lets every tool run; the guard's hook is what limits
@@ -620,12 +542,14 @@ def _build_options(
         # the CLI's own approval, so it also decides the calls the CLI would
         # approve by itself.
         permission_mode="bypassPermissions",
+        # Prompts go to the model as written: the CLI expands nothing in them.
+        verbatim_prompts=True,
         # A hook that fails or times out refuses the call instead of letting it run.
         hooks={"PreToolUse": [HookMatcher(hooks=[guard.hook], on_failure="block")]},
         setting_sources=[],
         # Only the MCP servers given here, which is none.
         strict_mcp_config=True,
-        max_budget_usd=None if own_key or unlimited else _agent_budget_usd(),
+        max_budget_usd=None if unlimited else _agent_budget_usd(),
         include_partial_messages=True,  # token-level streaming
     )
 
@@ -769,26 +693,17 @@ def _turn_cost_usd(session: dict, message: ResultMessage) -> float | None:
     """What the session has cost since its last counted turn, or None for nothing.
 
     ``total_cost_usd`` is the agent's running total and the CLI's estimate, so a turn
-    that was cut off is counted with the next one. A session on the user's own key
-    costs the server nothing.
+    that was cut off is counted once a later one ends; the last one of a session
+    may stay uncounted.
     """
     total = getattr(message, "total_cost_usd", None)
-    if session.get("own_key") or not isinstance(total, (int, float)) or not math.isfinite(total):
+    if not isinstance(total, (int, float)) or not math.isfinite(total):
         return None
     cost = total - session.get("cost_usd", 0.0)
     if cost <= 0:
         return None
     session["cost_usd"] = total
     return cost
-
-
-def _reply_error(session: dict, exc: BaseException) -> str:
-    """What the page shows for a failed reply. The provider's answer on a user's own
-    key may quote it: only the error's type is logged then."""
-    if session.get("own_key"):
-        logger.warning("A first-wizard reply on an own key failed (%s)", type(exc).__name__)
-        return OWN_KEY_FAILED
-    return public_error(exc, "The wizard's reply")
 
 
 async def _stream_turn(session: dict, *, _silent_retries: int = 0) -> AsyncGenerator[str, None]:
@@ -849,7 +764,9 @@ async def _stream_turn(session: dict, *, _silent_retries: int = 0) -> AsyncGener
                 if message.is_error:
                     # The result can quote the provider's response: log it, show an id.
                     stopped = RuntimeError(message.result or f"stopped: {message.stop_reason}")
-                    yield sse_event("error", {"message": _reply_error(session, stopped)})
+                    yield sse_event(
+                        "error", {"message": public_error(stopped, "The wizard's reply")}
+                    )
                     break
                 if not had_text and _silent_retries < 2:
                     # Turn ended silently — Claude paused before producing a
@@ -863,7 +780,7 @@ async def _stream_turn(session: dict, *, _silent_retries: int = 0) -> AsyncGener
                     yield sse_event("done", {})
                 break
     except Exception as exc:  # noqa: BLE001
-        yield sse_event("error", {"message": _reply_error(session, exc)})
+        yield sse_event("error", {"message": public_error(exc, "The wizard's reply")})
     finally:
         session["last_active"] = time.time()
 
@@ -927,15 +844,11 @@ def _owned_session(session_id: str, owner: str) -> dict:
 async def start_session(
     owner: str = Header("", alias=WIZARD_USER_HEADER),
     unlimited: str = Header("", alias=WIZARD_UNLIMITED_HEADER),
-    body: object = Body(None),
 ) -> StreamingResponse:
     """Create a session and stream the wizard's opening turn.
 
-    The first SSE event is `session {session_id}` so the client can store it. The
-    body may carry the user's own model key: `{"own_key": {"provider": "anthropic" |
-    "azure", "api_key", "model"?, "resource"}}`.
+    The first SSE event is `session {session_id}` so the client can store it.
     """
-    own_key = _own_key(body)
     if WIZARD_DIR is None or not (WIZARD_DIR / "SKILL.md").is_file():
         logger.error("Solution Wizard is not configured: no SKILL.md in WIZARD_DIR")
         raise HTTPException(status_code=503, detail=NOT_CONFIGURED)
@@ -958,12 +871,12 @@ async def start_session(
                 detail="The first wizard is in use by others right now. Try again in a while.",
             )
 
-        session_id = (OWN_KEY_SESSION if own_key else "") + uuid.uuid4().hex
+        session_id = uuid.uuid4().hex
         output_dir = WORKSPACES_DIR / session_id
         cli_home = _cli_home(session_id)
         # The options, and the guard with them, before anything is created: a
         # guard that cannot be built leaves nothing behind.
-        options = _build_options(output_dir, cli_home, own_key=own_key, unlimited=unlimited == "1")
+        options = _build_options(output_dir, cli_home, unlimited=unlimited == "1")
         output_dir.mkdir(parents=True, exist_ok=True)
         cli_home.mkdir(parents=True, exist_ok=True)
 
@@ -973,12 +886,9 @@ async def start_session(
         except Exception as exc:  # noqa: BLE001
             shutil.rmtree(output_dir, ignore_errors=True)
             shutil.rmtree(cli_home, ignore_errors=True)
-            detail = (
-                _reply_error({"own_key": True}, exc)
-                if own_key
-                else public_error(exc, "Starting the wizard")
-            )
-            raise HTTPException(status_code=502, detail=detail) from exc
+            raise HTTPException(
+                status_code=502, detail=public_error(exc, "Starting the wizard")
+            ) from exc
 
         WIZARD_SESSIONS[session_id] = {
             "client": client,
@@ -988,7 +898,6 @@ async def start_session(
             "lock": asyncio.Lock(),
             "last_active": time.time(),
             "messages": 0,
-            "own_key": own_key is not None,
             # Carried until the user's first message, which it is prepended to.
             "pending_bootstrap": _bootstrap_prompt(output_dir),
         }

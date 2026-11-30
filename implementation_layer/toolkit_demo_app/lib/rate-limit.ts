@@ -9,7 +9,8 @@ export const LIMITER_RETRY = { retries: 1, backoff: () => 100 };
 
 /**
  * Rate limiter using Upstash Redis
- * Fixed window: 15 POST requests per minute per IP (see proxy.ts)
+ * Fixed window: 15 POST requests per minute per signed-in user, or per IP for
+ * anyone else (rateLimitKey, see proxy.ts)
  * Falls back to no rate limiting if Redis is not configured (dev environment)
  */
 function createRateLimiter(): Ratelimit | null {
@@ -25,7 +26,7 @@ function createRateLimiter(): Ratelimit | null {
 
   return new Ratelimit({
     redis: new Redis({ url, token, retry: LIMITER_RETRY }),
-    // 15 POST req/min per IP (see proxy.ts)
+    // 15 POST req/min per user or IP (see proxy.ts)
     limiter: Ratelimit.fixedWindow(15, "1 m"),
     analytics: false,
     prefix: "gaik-demo",
@@ -33,6 +34,14 @@ function createRateLimiter(): Ratelimit | null {
 }
 
 export const ratelimit = createRateLimiter();
+
+/**
+ * Whose requests count together. A room on one network shares an address, so a
+ * signed-in user counts alone; `userId` is the verified one, never a claim.
+ */
+export function rateLimitKey(userId: string | null, ip: string): string {
+  return userId ? `user:${userId}` : ip;
+}
 
 export interface LimitRefusal {
   status: number;

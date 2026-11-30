@@ -11,7 +11,7 @@ import {
   parseOwnKnowledge,
 } from "@/lib/helpdesk-chatbot/own-knowledge";
 import { clientIp } from "@/lib/client-ip";
-import { checkRateLimit, ratelimit } from "@/lib/rate-limit";
+import { checkRateLimit, rateLimitKey, ratelimit } from "@/lib/rate-limit";
 import { ADMIN_COOKIE_NAME, isModelStaff } from "@/lib/model-tier";
 import { getAccessState } from "@/lib/supabase/proxy";
 import { accessRefusal } from "@/lib/api-access";
@@ -21,7 +21,7 @@ import { takeTrialRun } from "@/lib/trial";
  * Helpdesk Chatbot demo. The only demo whose model runs in Next.js rather than
  * the FastAPI backend, so proxy.ts leaves it to this handler, which applies the
  * same rules: a signed-in, approved user (or a pending one within the trial
- * allowance) and the per-IP rate limit.
+ * allowance) and the rate limit.
  */
 export const maxDuration = 60;
 
@@ -31,11 +31,12 @@ const MAX_MESSAGES = 40;
 const MAX_BODY_BYTES = 400_000;
 
 export async function POST(request: NextRequest) {
-  // The per-IP limit comes before the trial run, so a refused request spends
+  // The rate limit comes before the trial run, so a refused request spends
   // none. While the configured Redis does not answer, it refuses (503).
+  const access = await getAccessState(request);
   const limited = await checkRateLimit(
     ratelimit,
-    `helpdesk:${clientIp(request.headers)}`,
+    `helpdesk:${rateLimitKey(access.userId, clientIp(request.headers))}`,
     "Too many requests. Try again in a minute.",
     "[helpdesk-chat]",
   );
@@ -46,7 +47,6 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const access = await getAccessState(request);
   const refusal = await accessRefusal(access, takeTrialRun);
   if (refusal) {
     return NextResponse.json(

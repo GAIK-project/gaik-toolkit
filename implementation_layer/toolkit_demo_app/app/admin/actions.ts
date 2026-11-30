@@ -4,6 +4,7 @@ import { cookies, headers } from "next/headers";
 import { z } from "zod";
 import { createServiceClient } from "@/lib/supabase/server";
 import { getReportWriterLimits } from "@/lib/report-writer/limits";
+import { resetWizardMessages } from "@/lib/wizard-limit";
 import { readWizardTotalCost } from "@/lib/wizard-usage";
 import {
   ADMIN_COOKIE_NAME,
@@ -260,6 +261,32 @@ export async function resetReportUsage(userId: string): Promise<AdminResult> {
   }
 
   return { success: true };
+}
+
+/** Give one user today's first-wizard messages back. Admin-only. */
+export async function resetWizardDay(userId: string): Promise<AdminResult> {
+  const result = resetUsageSchema.safeParse({ userId });
+  if (!result.success) {
+    return { error: result.error.issues[0].message };
+  }
+
+  const unauthorized = await requireAdmin(
+    "reset-wizard-day",
+    result.data.userId,
+    "",
+  );
+  if (unauthorized) return unauthorized;
+
+  try {
+    if (await resetWizardMessages(result.data.userId)) return { success: true };
+    return { error: "Messages are not counted here." };
+  } catch (error) {
+    console.error(
+      "Failed to reset the wizard's day:",
+      error instanceof Error ? error.message : error,
+    );
+    return { error: "Failed to reset." };
+  }
 }
 
 /**
