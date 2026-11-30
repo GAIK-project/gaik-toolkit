@@ -228,6 +228,17 @@ def test_text_from_a_sender_that_only_says_it_is_the_wizard_api_is_dropped():
         assert "mlflow.spanInputs" not in attributes and "mlflow.spanOutputs" not in attributes
 
 
+def test_a_mark_the_sender_wrote_itself_does_not_keep_its_text():
+    # The collector removes the mark from what comes in by the shared way in, so one a producer wrote,
+    # on the resource or on the spans, counts for nothing.
+    trace_id, spans = _wizard_chat_trace(_attr(MARK, "wizard-v2-api"))
+    _post_spans("wizard-v2-api", spans, _attr(MARK, "wizard-v2-api"))
+    trace = _find_trace(trace_id)
+    assert "invoice" not in json.dumps(trace, ensure_ascii=False).lower()
+    assert "request_preview" not in trace["trace_info"]
+    assert "mlflow.spanInputs" not in _span_attributes(trace, "wizard.turn")
+
+
 def test_span_text_on_another_span_of_the_wizard_api_is_dropped():
     # The exception is for the chat turn and the chat request, not for the service's every span.
     trace_id, spans = _wizard_chat_trace()
