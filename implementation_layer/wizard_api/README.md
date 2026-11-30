@@ -540,7 +540,7 @@ A test driver that needs its sessions in MLflow sends `"aiops_recording": "store
 ### Message and reply text on a turn's spans
 
 A chat turn's spans carry what the user wrote and what the wizard answered only when
-all three hold:
+all of these hold:
 
 - the session's answer is `stored`;
 - the answer was given to a notice that names the text: `aiops_notice_version` is 2.
@@ -548,7 +548,9 @@ all three hold:
   and replies is not stored; a session that answered it never has its text sent. What
   each version says is listed in `session_state.py`, so a later number is not by itself
   a yes to text, and a version later than the newest one is refused with 422;
-- the deployment sets `WIZARD_AIOPS_RECORD_TEXT=1`. Unset, no session's text is sent.
+- the deployment sets `WIZARD_AIOPS_RECORD_TEXT=1`. Unset, no session's text is sent;
+- the chat request names its user (`X-Wizard-User-Id`): a request with the service
+  token alone was not checked against the session's owner, and records no text.
 
 The web app sends the version of the wording it showed with the answer
 (`{"aiops_recording": "stored", "notice_version": 2}`); a request that names none

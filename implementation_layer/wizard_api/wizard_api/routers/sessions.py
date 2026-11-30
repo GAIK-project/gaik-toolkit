@@ -1548,6 +1548,7 @@ async def chat(
     session_id: uuid.UUID,
     payload: ChatRequest,
     request: Request,
+    requester: str | None = Depends(requesting_user),
     db: Session = Depends(get_db),
 ) -> StreamingResponse:
     """Send a user message to the live V1 wizard agent and stream its reply as
@@ -1712,7 +1713,10 @@ async def chat(
         # deployment switched it on and this session's user allowed storing under
         # the notice that names the text. What the user wrote, not what the agent
         # is sent: the gate context and the server's notes are not the user's.
-        records_text = telemetry.text_recorded(
+        # And only for a request that named its user: one with the service token
+        # alone was not checked against the session's owner, and its span is not
+        # named after the session (``session_belongs_to_requester``).
+        records_text = requester is not None and telemetry.text_recorded(
             session.aiops_recording, session.aiops_notice_version
         )
         if records_text:

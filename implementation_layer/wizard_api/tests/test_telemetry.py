@@ -684,6 +684,38 @@ def test_a_stored_turn_keeps_its_text_out_without_the_switch_or_the_notice_that_
 
 
 @requires_postgres
+def test_a_chat_request_that_names_no_user_records_no_text(client, monkeypatch, spans):
+    # The service token alone (the header is optional until a deployment requires
+    # it): nobody checked whose request this is, and its span names no session.
+    _fake_reply(monkeypatch)
+    monkeypatch.setenv("WIZARD_AIOPS_RECORD_TEXT", "1")
+    monkeypatch.delenv("WIZARD_REQUIRE_USER_HEADER", raising=False)
+    created = client.post(
+        "/sessions",
+        json={
+            "user_id": "text-user",
+            "title": "T",
+            "aiops_recording": "stored",
+            "aiops_notice_version": 2,
+        },
+    )
+
+    sent = client.post(
+        f"/sessions/{created.json()['id']}/chat", json={"message": "Salainen liiketoimintaongelma"}
+    )
+
+    assert sent.status_code == 200
+    (turn,) = spans("wizard.turn")
+    root = _request_root(spans, "POST /sessions/{session_id}/chat")
+    assert "gaik.session.id" not in root.attributes
+    for span in (turn, root):
+        assert "Salainen" not in _all_values(span)
+        assert "vastaukseni" not in _all_values(span)
+        assert "mlflow.spanInputs" not in span.attributes
+        assert "mlflow.spanOutputs" not in span.attributes
+
+
+@requires_postgres
 def test_a_session_answered_in_its_chat_records_text_by_the_notice_it_answered(
     client, monkeypatch, spans
 ):
