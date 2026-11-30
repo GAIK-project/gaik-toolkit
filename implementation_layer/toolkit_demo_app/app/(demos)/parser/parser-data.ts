@@ -242,14 +242,18 @@ export function parseInline(text: string): Inline[] {
     last = start + match[0].length;
   }
   if (last < text.length) out.push({ t: "text", text: text.slice(last) });
-  // Code keeps its entities, as in markdown.
-  return out.map((part) =>
-    part.t === "code" ? part : { ...part, text: decodeEntities(part.text) },
-  );
+  // Code keeps its entities and tags, as in markdown. A <br> is a line break.
+  return out.map((part) => {
+    if (part.t === "code") return part;
+    const text = decodeEntities(part.text.replace(BR_TAG, "\n"));
+    return part.t === "link"
+      ? { ...part, text, href: decodeEntities(part.href) }
+      : { ...part, text };
+  });
 }
 
 // A table cell writes its line breaks as <br>: markup, not text.
-export const BR_TAG = /<br\s*\/?>/gi;
+const BR_TAG = /<br\s*\/?>/gi;
 
 /** The text without markdown marks, for the plain view. */
 export function toPlainText(markdown: string): string {
@@ -303,7 +307,10 @@ export function outlineOf(blocks: Block[]): Outline[] {
           {
             id: block.id,
             level: block.level,
-            text: block.text.replace(/[*_`]/g, ""),
+            text: parseInline(block.text)
+              .map((part) => part.text)
+              .join("")
+              .replace(/\n/g, " "),
           },
         ]
       : [],
