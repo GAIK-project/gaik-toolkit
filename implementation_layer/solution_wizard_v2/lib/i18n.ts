@@ -483,6 +483,8 @@ export type Dict = {
     inForceStored: string;
     /** It stands, and was given to a wording that says message text is stored too. */
     inForceStoredText: string;
+    /** It stands, and was given to a wording this app does not know: nothing is said of the text. */
+    inForceStoredUnknown: string;
     inForceNotStored: string;
   };
   sessionNotFound: string;
@@ -1523,6 +1525,7 @@ const fi: Dict = {
     waiting: "Vastaa ensin yllä olevaan kysymykseen",
     inForceStored: "Tähän sessioon on jo vastattu: käyttötiedot tallennetaan, viestien tekstiä ei. Vastausta ei voi muuttaa.",
     inForceStoredText: "Tähän sessioon on jo vastattu: tiedot ja viestien teksti tallennetaan. Vastausta ei voi muuttaa.",
+    inForceStoredUnknown: "Tähän sessioon on jo vastattu: tallennus on sallittu. Vastausta ei voi muuttaa.",
     inForceNotStored: "Tähän sessioon on jo vastattu: tietoja ja viestejä ei tallenneta. Vastausta ei voi muuttaa.",
   },
   sessionNotFound: "Sessiota ei löytynyt.",
@@ -2624,6 +2627,7 @@ const en: Dict = {
     waiting: "Answer the question above first",
     inForceStored: "This session was already answered: its usage data is stored, the text of messages is not. The answer cannot be changed.",
     inForceStoredText: "This session was already answered: its data and the text of messages are stored. The answer cannot be changed.",
+    inForceStoredUnknown: "This session was already answered: storing is allowed. The answer cannot be changed.",
     inForceNotStored: "This session was already answered: its data and messages are not stored. The answer cannot be changed.",
   },
   sessionNotFound: "Session not found.",

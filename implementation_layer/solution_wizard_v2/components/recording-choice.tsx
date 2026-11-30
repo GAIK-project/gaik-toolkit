@@ -13,6 +13,8 @@ export type RecordingChoiceLabels = {
   inForceStored: string;
   /** It stands, and was given to a wording that says message text is stored too. */
   inForceStoredText: string;
+  /** It stands, and was given to a wording this app does not know: nothing is said of the text. */
+  inForceStoredUnknown: string;
   inForceNotStored: string;
   /** The version of this wording (lib/recording-notice.ts), sent with the answer. */
   noticeVersion: number;
