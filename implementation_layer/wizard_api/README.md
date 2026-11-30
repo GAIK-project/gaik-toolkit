@@ -568,7 +568,10 @@ The text is two attributes, under MLflow's own names for a span's input and outp
 request's own span, which is where MLflow reads a trace's request and response. A reply
 that ends after the user left is on `wizard.turn` only, as the request's span has ended.
 The message is what the user sent, without the gate context and notes the agent gets
-with it; the reply is what the transcript keeps when the turn ends, the server's own
+with it. A session's first message reaches the API with the web app's own lines before
+the user's words (who the user is, how much to ask); the web server names the words
+themselves in the chat request's `written`, and those are recorded when the message
+ends with them, otherwise the whole message is. The reply is what the transcript keeps when the turn ends, the server's own
 notes in it (a restart, a reopened gate, a stop) included. A usage-limit notice the
 server adds to the stored reply after the turn is not in it. Each is cut at 20 000 characters, with
 `gaik.content.message.truncated` or `gaik.content.reply.truncated` set when it was. Nothing else anyone wrote is on a span: not a
