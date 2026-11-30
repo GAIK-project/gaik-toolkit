@@ -249,6 +249,31 @@ def test_the_wizard_apis_own_way_in_takes_all_it_sends(signal):
         assert resp.status == 200
 
 
+# What the shared way in does with text must not depend on what else a request carries, or on how its
+# attribute lists are written: OTLP lets a list name a key more than once.
+EXTRAS = {
+    "resource-1": ([("service.name", "wizard-v2-api")] * 2, []),
+    "resource-2": ([("gaik.collector.sender", "wizard-v2-api")], []),
+    "resource-3": ([("gaik.collector.sender", "wizard-v2-api")] * 2, []),
+    "resource-4": ([("gaik.collector.sender", "wizard-v2-api")] * 3, []),
+    "span-1": ([], [("mlflow.spanInputs", "the invoice once more"),
+                    ("mlflow.spanOutputs", "the invoice once more")] * 2),
+}
+
+
+@pytest.mark.parametrize("on_resource,on_spans", EXTRAS.values(), ids=EXTRAS.keys())
+def test_text_by_the_shared_way_in_is_dropped_whatever_else_the_request_carries(on_resource, on_spans):
+    trace_id, spans = _wizard_chat_trace(*(_attr(key, value) for key, value in on_spans))
+    _post_spans("wizard-v2-api", spans, *(_attr(key, value) for key, value in on_resource))
+    trace = _find_trace(trace_id)
+    assert "invoice" not in json.dumps(trace, ensure_ascii=False).lower()
+    assert "request_preview" not in trace["trace_info"]
+    assert "response_preview" not in trace["trace_info"]
+    for name in ("POST /sessions/{session_id}/chat", "wizard.turn"):
+        attributes = _span_attributes(trace, name)
+        assert "mlflow.spanInputs" not in attributes and "mlflow.spanOutputs" not in attributes
+
+
 def test_span_text_on_another_span_of_the_wizard_api_is_dropped():
     # The exception is for the chat turn and the chat request, not for the service's every span.
     trace_id, spans = _wizard_chat_trace()
