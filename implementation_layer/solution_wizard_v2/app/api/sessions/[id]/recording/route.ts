@@ -8,8 +8,9 @@
 // with the answer, and a request that names none answered the first wording.
 //
 // 200: taken. 409: the session already has the other answer, named in
-// `recording`, with the version of the wording it was given to in `notice`. 400: not one of the two answers, or a wording version later
-// than the one there is.
+// `recording`, with the version of the wording it was given to in `notice`, or
+// "unknown" there for a wording this app does not know. 400: not one of the two
+// answers, or a wording version later than the one there is.
 
 import { NextRequest } from "next/server";
 import { revalidatePath } from "next/cache";

@@ -99,6 +99,15 @@ describe("POST /sessions/[id]/recording", () => {
     expect(await res.json()).toEqual({ error: "already_answered", recording: "stored", notice: 2 });
   });
 
+  it("passes on that the standing answer was given to a wording this app does not know", async () => {
+    vi.mocked(answerSessionRecording).mockResolvedValue({ status: "answered", inForce: "stored", notice: "unknown" });
+
+    const res = await post({ answer: "not_stored" });
+
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: "already_answered", recording: "stored", notice: "unknown" });
+  });
+
   it("leaves an audit record of the answer, and of a refused one", async () => {
     await post({ answer: "not_stored" });
     expect(audit).toHaveBeenLastCalledWith(
