@@ -199,11 +199,14 @@ export function isCurrentGap(a: ScreeningAction, screenedOn: string): boolean {
 /**
  * An alternative tier's condition, ready to follow "If ". The model sometimes
  * writes the condition as a sentence of its own ("If the system ranks people.");
- * without this the page printed "If If the system ranks people..".
+ * without this the page printed "If If the system ranks people..". It may also
+ * name the finding by its code ("(F3 yes)"), which says nothing to a reader.
  */
 export function conditionText(condition: string): string {
   return condition
     .trim()
     .replace(/^if\s+/i, "")
+    .replace(/\s*\(F[1-8]\b[^)]*\)/g, "")
+    .replace(/^(The|An|A)(?=\s)/, (article) => article.toLowerCase())
     .replace(/[.\s]+$/, "");
 }

@@ -1,10 +1,11 @@
 """The report writer keeps uploads inside its run folder and passes on only the page's options."""
 
+import io
 from pathlib import Path
 
 import pytest
 from api.routers import report_writer
-from fastapi import HTTPException
+from fastapi import HTTPException, UploadFile
 
 
 @pytest.mark.parametrize(
@@ -93,3 +94,12 @@ def test_an_example_file_outside_the_example_folder_is_not_served():
     with pytest.raises(HTTPException) as caught:
         asyncio.run(report_writer.get_example_file("../report_config.json"))
     assert caught.value.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_a_file_the_run_cannot_read_is_named_before_the_run() -> None:
+    upload = UploadFile(io.BytesIO(b"MZ"), filename="tool.exe")
+    with pytest.raises(HTTPException) as refused:
+        await report_writer.generate_report(files=[upload], sample_report=None, config="{}")
+    assert refused.value.status_code == 415
+    assert refused.value.detail == "tool.exe: files of type .exe are not read"

@@ -505,7 +505,7 @@ function Change({ screening }: { screening: Screening }) {
           triggers.map((t) => (
             <li key={t.change} className="space-y-1">
               <p className="text-sm">
-                If {t.change}, it would become{" "}
+                If {conditionText(t.change)}, it would become{" "}
                 <strong>{TIERS[t.would_become].label}</strong>.
               </p>
               <Cites list={t.citations} />

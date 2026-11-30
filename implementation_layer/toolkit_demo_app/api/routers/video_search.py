@@ -34,6 +34,9 @@ _store = None
 _embedder = None
 
 EMBEDDING_MODEL = "text-embedding-3-small"
+# The weakest similarity that counts as a result. On 2026-11-30 queries the index answers
+# scored 0.40-0.63 with this model, nonsense and unrelated ones mostly 0.06-0.19.
+MIN_SIMILARITY = 0.2
 EMBEDDING_DIM = 1536
 TABLE_NAME = "video_segments"
 FTS_LANGUAGE = "simple"
@@ -251,7 +254,7 @@ async def search_videos(
         elif search_type == "semantic":
             query_embedding = await asyncio.to_thread(embedder.embed_query, query)
             results = store.search_semantic(
-                query_embedding, top_k=top_k, threshold=0.0, filters=filters
+                query_embedding, top_k=top_k, threshold=MIN_SIMILARITY, filters=filters
             )
         else:
             # Hybrid with adaptive weights
@@ -264,13 +267,22 @@ async def search_videos(
             else:
                 sem_w, kw_w = 0.7, 0.3
 
-            results = store.search_hybrid(
-                query_embedding,
-                query,
-                top_k=top_k,
-                semantic_weight=sem_w,
-                keyword_weight=kw_w,
-                filters=filters,
+            # The fused score ranks the results but does not tell whether any of them
+            # answers the query, so nothing is returned when neither search has a hit.
+            relevant = store.search_semantic(
+                query_embedding, top_k=1, threshold=MIN_SIMILARITY, filters=filters
+            ) or store.search_keyword(query, top_k=1, filters=filters)
+            results = (
+                store.search_hybrid(
+                    query_embedding,
+                    query,
+                    top_k=top_k,
+                    semantic_weight=sem_w,
+                    keyword_weight=kw_w,
+                    filters=filters,
+                )
+                if relevant
+                else []
             )
 
         formatted = format_search_results(results)
