@@ -31,7 +31,11 @@ beforeEach(() => {
     user: { email: "dev@gaik.local" },
     session: { id: "s1", step: 1 },
   } as never);
-  vi.mocked(answerSessionRecording).mockResolvedValue({ status: "ok" });
+  // Taken as sent: the wording that stands is the one the page showed.
+  vi.mocked(answerSessionRecording).mockImplementation(async (_id, _answer, notice = 1) => ({
+    status: "ok",
+    notice,
+  }));
 });
 
 afterEach(() => vi.clearAllMocks());
@@ -50,8 +54,38 @@ describe("POST /sessions/[id]/recording", () => {
     const res = await post({ answer });
 
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ recording: answer });
+    expect(await res.json()).toEqual({ recording: answer, notice: 1 });
     expect(answerSessionRecording).toHaveBeenCalledWith("s1", answer, 1);
+  });
+
+  it.each([
+    { shown: 1, standing: 2 },
+    { shown: 2, standing: 1 },
+    { shown: 2, standing: "unknown" as const },
+  ])(
+    "names the wording that stands ($standing) when the same answer was first given to another than the page's ($shown)",
+    async ({ shown, standing }) => {
+      // Another tab gave the same answer first, to its own wording: that one decides what is stored.
+      vi.mocked(answerSessionRecording).mockResolvedValue({ status: "ok", notice: standing });
+
+      const res = await post({ answer: "stored", notice: shown });
+
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ recording: "stored", notice: standing });
+      // The audit line names what was agreed, and what this page showed.
+      expect(audit).toHaveBeenLastCalledWith(
+        "session.recording",
+        expect.objectContaining({ outcome: "success", answer: "stored", notice: standing, shown }),
+      );
+    },
+  );
+
+  it("adds nothing to the audit line when the wording that stands is the page's own", async () => {
+    await post({ answer: "stored", notice: 2 });
+
+    const [, record] = vi.mocked(audit).mock.calls.at(-1) as [string, Record<string, unknown>];
+    expect(record.notice).toBe(2);
+    expect("shown" in record).toBe(false);
   });
 
   it("passes on the version of the wording the page showed", async () => {

@@ -679,6 +679,14 @@ export function ChatPanel({
     }
     setAnswering(false);
     if (res?.ok) {
+      // The same answer may already have stood, given in another tab to another wording:
+      // then that wording decides what is stored, and the chat says which answer stands.
+      const taken = (await res.json().catch(() => null)) as { notice?: unknown } | null;
+      const standing = taken?.notice;
+      if (standing !== undefined && standing !== null && standing !== recordingAsk?.noticeVersion) {
+        setAnswerInForce(answer);
+        setInForceSays(standingNoticeSays(standing));
+      }
       setNeedsAnswer(false);
       requestAnimationFrame(() => textareaRef.current?.focus());
     } else if (inForce === "stored" || inForce === "not_stored") {

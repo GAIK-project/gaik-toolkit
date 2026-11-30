@@ -299,7 +299,9 @@ export async function createSession(
  * wording of version `notice`, or to a wording this app does not know.
  */
 export type RecordingAnswerResult =
-  | { status: "ok" }
+  /** Taken. `notice` is the wording the answer that stands was given to: the one sent, unless
+   *  the same answer already stood, given to another wording. */
+  | { status: "ok"; notice: StandingNotice }
   | { status: "answered"; inForce: SessionRecording | null; notice: StandingNotice }
   | { status: "failed" };
 
@@ -321,7 +323,9 @@ export async function answerSessionRecording(
   if (!wizardApiEnabled()) {
     const result = mock.answerRecording(id, answer, notice);
     if (result === "missing") return { status: "failed" };
-    if (result === "ok") return { status: "ok" };
+    if (result === "ok") {
+      return { status: "ok", notice: mock.getSession(id)?.recordingNotice ?? notice };
+    }
     const standing = mock.getSession(id);
     return {
       status: "answered",
@@ -331,7 +335,16 @@ export async function answerSessionRecording(
   }
   try {
     const res = await apiAnswerRecording(id, answer, notice);
-    if (res.ok) return { status: "ok" };
+    if (res.ok) {
+      // The same answer may already stand, given elsewhere to another wording: the API
+      // takes it and names the wording that stands. One that names none took it as sent.
+      const taken = (await res.json().catch(() => null)) as { aiops_notice_version?: unknown } | null;
+      const standing = taken?.aiops_notice_version;
+      return {
+        status: "ok",
+        notice: standing === undefined || standing === null ? notice : (noticeVersion(standing) ?? UNKNOWN_NOTICE),
+      };
+    }
     if (res.status !== 409) return { status: "failed" };
     const body = (await res.json().catch(() => null)) as {
       detail?: { aiops_recording?: unknown; aiops_notice_version?: unknown };
