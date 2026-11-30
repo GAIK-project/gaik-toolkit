@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  apiAnswerRecording,
   apiCreateSession,
   apiGetBpmnMapping,
   apiGetFullBlueprint,
@@ -98,6 +99,14 @@ describe("wizardFetch-backed API helpers", () => {
     );
     const body = JSON.parse(fetchMock.mock.calls[0][1].body);
     expect(body).toEqual({ user_id: "u1", title: "Demo" });
+  });
+
+  it("apiAnswerRecording POSTs the answer with the version of the wording it was given to", async () => {
+    await apiAnswerRecording("s1", "stored", 2);
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe("http://api.test/sessions/s1/recording");
+    expect(init.method).toBe("POST");
+    expect(JSON.parse(init.body)).toEqual({ aiops_recording: "stored", notice_version: 2 });
   });
 
   it("apiListSessions GETs /sessions?user_id=... and unwraps the sessions array", async () => {
