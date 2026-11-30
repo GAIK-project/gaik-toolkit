@@ -99,4 +99,10 @@ test("an alternative's condition reads once after If", () => {
   expect(conditionText("  if it profiles people .. ")).toBe(
     "it profiles people",
   );
+  expect(conditionText("A prohibited practice applies (F3 yes).")).toBe(
+    "a prohibited practice applies",
+  );
+  expect(conditionText("The chatbot ranks people (under Annex III)")).toBe(
+    "the chatbot ranks people (under Annex III)",
+  );
 });

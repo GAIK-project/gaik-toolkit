@@ -201,7 +201,11 @@ def test_video_search(monkeypatch, threads) -> None:
             threads.mark("embed")
             return [0.0]
 
-    store = SimpleNamespace(search_semantic=lambda *a, **k: [], search_hybrid=lambda *a, **k: [])
+    store = SimpleNamespace(
+        search_semantic=lambda *a, **k: [],
+        search_keyword=lambda *a, **k: [],
+        search_hybrid=lambda *a, **k: [],
+    )
     monkeypatch.setattr(video_search, "_get_store", lambda: store)
     monkeypatch.setattr(video_search, "_get_embedder", lambda: Embedder())
 

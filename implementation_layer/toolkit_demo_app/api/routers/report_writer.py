@@ -317,6 +317,8 @@ async def generate_report(
         refused = _REFUSED_EXTS.get(Path(name).suffix.lower())
         if refused is not None:
             raise HTTPException(415, f"{name}: {refused}")
+        if (suffix := Path(name).suffix.lower()) not in _SUPPORTED_EXTS:
+            raise HTTPException(415, f"{name}: files of type {suffix or 'unknown'} are not read")
         data = await upload.read()
         problem = await upload_problem(Path(name).suffix, data, check_type=False)
         if problem is not None:
