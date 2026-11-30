@@ -584,7 +584,13 @@ to; switch an environment on with that in mind.
 The WP5 collector deletes these two attributes from every other producer, and from any
 other span, and lets them through from `wizard-v2-api` on the chat turn and the chat
 request. So the text reaches MLflow only with the collector configuration that has
-that exception.
+that exception. The collector knows those spans by two names the API must keep sending:
+the service name `wizard-v2-api` and the request span's name
+`POST /sessions/{session_id}/chat`. An `OTEL_SERVICE_NAME` set to something else drops
+the text from both spans, and an API served under a root path or a mount prefix (its
+request spans are then named with that prefix) drops it from the request span, so
+MLflow's Request and Response stay empty. Both fail quietly and on the safe side;
+neither is set in any deployment today.
 
 ### The pod's own log
 
