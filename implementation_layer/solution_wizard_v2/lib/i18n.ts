@@ -821,7 +821,7 @@ export type Dict = {
   pocUploadNoPackage: string;
   pocUploadSampleNotSupported: string;
   /** An upload refused for one reason, from the api's `detail.reason`; `other` when it names none. */
-  pocUploadRejected: Record<"name" | "empty" | "storage" | "unreadable" | "other", string>;
+  pocUploadRejected: Record<"name" | "empty" | "storage" | "unreadable" | "too_many" | "other", string>;
   /** The test input the run lacks, by the kind of file: {list} is its accepted extensions. */
   pocRunInputKind: Record<"audio" | "document" | "file", string>;
   /** {kind}: what the solution needs. */
@@ -1844,6 +1844,7 @@ const fi: Dict = {
     empty: "Tiedosto on tyhjä.",
     storage: "Tiedostoa ei voitu tallentaa testiaineistoon.",
     unreadable: "Tiedostoa ei voitu lukea. Tarkista, että se on ehjä ja oikeaa tyyppiä.",
+    too_many: "Testiaineistossa on jo niin monta omaa tiedostoasi kuin siihen mahtuu. Poista ensin jokin niistä.",
     other: "Tiedostoa ei voitu lisätä testiaineistoon.",
   },
   pocRunInputKind: {
@@ -2211,7 +2212,7 @@ const fi: Dict = {
     unavailable: "Kirjautuminen ei ole nyt käytettävissä.",
     signup: "Rekisteröinti epäonnistui.",
     pending:
-      "Tunnuksellasi ei vielä ole pääsyä wizardiin. Vahvista sähköpostiosoitteesi ja odota, että GAIK-demon ylläpito hyväksyy tunnuksen.",
+      "Tunnuksellasi ei ole nyt pääsyä wizardiin. Pääsy avautuu, kun sähköpostiosoite on vahvistettu ja GAIK-demon ylläpito on hyväksynyt tunnuksen. Aiemmat sessiosi säilyvät.",
   },
   loginMessages: {
     "signed-up":
@@ -2943,6 +2944,7 @@ const en: Dict = {
     empty: "The file is empty.",
     storage: "The file could not be stored in the test data.",
     unreadable: "The file could not be read. Check that it is intact and of the right type.",
+    too_many: "The test data already holds as many of your files as it may. Remove one first.",
     other: "The file could not be added to the test data.",
   },
   pocRunInputKind: {
@@ -3309,7 +3311,7 @@ const en: Dict = {
     unavailable: "Signing in is not available right now.",
     signup: "Sign-up failed.",
     pending:
-      "Your account does not have access to the wizard yet. Confirm your email address and wait for the GAIK demo's administrators to approve the account.",
+      "Your account does not have access to the wizard now. Access opens once the email address is confirmed and the GAIK demo's administrators have approved the account. Any sessions you have are kept.",
   },
   loginMessages: {
     "signed-up":

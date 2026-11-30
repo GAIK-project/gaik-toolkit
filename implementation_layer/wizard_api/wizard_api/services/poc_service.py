@@ -18,6 +18,7 @@ import re
 import shutil
 import sys
 import tempfile
+import unicodedata
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -1228,9 +1229,15 @@ def safe_input_name(filename: str) -> str:
     if raw.startswith("/") or raw.startswith("\\") or (len(raw) > 1 and raw[1] == ":"):
         raise InputRejectedError(f"'{filename}' is an absolute path", reason="name")
 
-    name = parts[-1]
+    # The list of the user's files has one name a line (UPLOADED_NAMES_FILE): a name
+    # is stored as it is read back there, with no space around it and no line break.
+    name = parts[-1].strip()
     if name in {"", ".", ".."} or name.startswith("."):
         raise InputRejectedError(f"'{filename}' is not a usable file name", reason="name")
+    if any(unicodedata.category(char) in {"Cc", "Zl", "Zp"} for char in name):
+        raise InputRejectedError(
+            "the file name has a control character or a line break", reason="name"
+        )
     if os.sep in name or (os.altsep and os.altsep in name):
         raise InputRejectedError(f"'{filename}' is not a usable file name", reason="name")
     if len(name) > 200:
@@ -1312,16 +1319,22 @@ def list_sample_inputs(poc_dir: str) -> list[dict[str, object]]:
     those examples beside the user's documents.
     """
     target_dir = sample_input_dir(poc_dir)
-    if not os.path.isdir(target_dir):
+    try:
+        names = sorted(os.listdir(target_dir))
+    except (FileNotFoundError, NotADirectoryError):
         return []
     uploaded = set(uploaded_sample_inputs(poc_dir))
     entries = []
-    for name in sorted(os.listdir(target_dir)):
+    for name in names:
         path = os.path.join(target_dir, name)
-        if name != UPLOADED_NAMES_FILE and os.path.isfile(path):
-            entries.append(
-                {"name": name, "bytes": os.path.getsize(path), "uploaded": name in uploaded}
-            )
+        if name == UPLOADED_NAMES_FILE or not os.path.isfile(path):
+            continue
+        # The agent can remove one of its examples at any moment: gone is not counted.
+        try:
+            size = os.path.getsize(path)
+        except FileNotFoundError:
+            continue
+        entries.append({"name": name, "bytes": size, "uploaded": name in uploaded})
     return entries
 
 
