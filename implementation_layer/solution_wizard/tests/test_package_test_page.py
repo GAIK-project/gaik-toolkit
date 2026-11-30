@@ -88,8 +88,21 @@ print("Wrote the result")
 """
 
 
+def _with_page(blueprint: Blueprint, **ui) -> Blueprint:
+    """The blueprint as the user answered yes to the page question."""
+    spec = dict(blueprint.technical_spec)
+    spec["ui"] = {"include": True, **dict(spec.get("ui") or {}), **ui}
+    return blueprint.model_copy(update={"technical_spec": spec})
+
+
+def _example(name: str, **ui) -> Blueprint:
+    return _with_page(Blueprint.from_file(EXAMPLES / name), **ui)
+
+
 def _scaffold(tmp_path: Path, blueprint: Blueprint | None = None) -> Path:
-    bp = blueprint or Blueprint.from_file(EXAMPLES / "document_extraction_blueprint.json")
+    bp = _with_page(
+        blueprint or Blueprint.from_file(EXAMPLES / "document_extraction_blueprint.json")
+    )
     return scaffold_poc(bp, tmp_path)["poc_dir"]
 
 
@@ -107,7 +120,7 @@ def _scaffold(tmp_path: Path, blueprint: Blueprint | None = None) -> Path:
     ],
 )
 def test_every_wired_pattern_gets_the_test_page(tmp_path, example, pattern, kind, asks_question):
-    result = scaffold_poc(Blueprint.from_file(EXAMPLES / example), tmp_path)
+    result = scaffold_poc(_example(example), tmp_path)
     poc = result["poc_dir"]
 
     assert result["pattern"] == pattern
@@ -121,8 +134,96 @@ def test_every_wired_pattern_gets_the_test_page(tmp_path, example, pattern, kind
     assert described["asks_question"] is asks_question
 
 
+@pytest.mark.parametrize("ui", [None, {"include": False}, {"include": "yes"}])
+def test_without_a_yes_the_package_has_no_page(tmp_path, ui):
+    bp = Blueprint.from_file(EXAMPLES / "document_extraction_blueprint.json")
+    if ui is not None:
+        bp = bp.model_copy(update={"technical_spec": {**bp.technical_spec, "ui": ui}})
+    result = scaffold_poc(bp, tmp_path)
+    poc = result["poc_dir"]
+
+    assert not (poc / "app.py").exists()
+    assert not (poc / "ui").exists()
+    assert not any(p.name == "app.py" or "ui" in p.parts for p in result["files"])
+    readme = (poc / "README.md").read_text(encoding="utf-8")
+    assert "Try it in a browser" not in readme
+    assert "app.py" not in readme
+    assert (poc / "run_poc.py").is_file()
+
+
+def test_with_a_yes_the_readme_says_how_to_start_the_page(tmp_path):
+    readme = (_scaffold(tmp_path) / "README.md").read_text(encoding="utf-8")
+    assert "Try it in a browser" in readme
+    assert "python app.py" in readme
+
+
+def test_a_no_after_a_yes_takes_the_page_away(tmp_path):
+    bp = Blueprint.from_file(EXAMPLES / "document_extraction_blueprint.json")
+    poc = scaffold_poc(_with_page(bp), tmp_path)["poc_dir"]
+    assert (poc / "app.py").is_file()
+    (poc / "ui" / "notes.txt").write_text("the user's own file", encoding="utf-8")
+
+    no = bp.model_copy(update={"technical_spec": {**bp.technical_spec, "ui": {"include": False}}})
+    scaffold_poc(no, tmp_path)
+
+    assert not (poc / "app.py").exists()
+    assert not (poc / "ui" / "index.html").exists()
+    assert not (poc / "ui" / "solution.json").exists()
+    assert not (poc / "ui" / "fonts").exists()
+    # A file the wizard did not write stays where it is.
+    assert (poc / "ui" / "notes.txt").is_file()
+
+
+def test_solution_json_names_the_page_plan(tmp_path):
+    poc = _scaffold(tmp_path, Blueprint.from_file(EXAMPLES / "rag_workflow_blueprint.json"))
+    data = json.loads((poc / "ui" / "solution.json").read_text(encoding="utf-8"))
+    assert data["page"] == {
+        "view": "access",
+        "evidence": False,
+        "out_of_scope": "",
+    }
+    assert data["settings"] == {}
+
+
+def test_page_settings_reach_solution_json_as_data(tmp_path):
+    bp = _example(
+        "document_extraction_blueprint.json",
+        settings={"labels": {"due_date": "<b>Due</b>"}, "title": "Purchase orders"},
+    )
+    poc = _scaffold(tmp_path, bp)
+    text = (poc / "ui" / "solution.json").read_text(encoding="utf-8")
+    assert "<b>" not in text
+    data = json.loads(text)
+    assert data["settings"]["labels"]["due_date"] == "<b>Due</b>"
+    assert data["name"] == "Purchase orders"
+
+
+def test_an_access_view_always_asks_a_question_in_place_of_a_text_input(tmp_path):
+    # A pipeline the agent wires (no "rag" pattern) that answers questions over documents.
+    documents_and_text = _hybrid_blueprint()
+    documents_and_text.technical_spec["input_types"] = ["pdf", "text"]
+    bp = _with_page(
+        documents_and_text,
+        view="access",
+        settings={"question_label": "Kirjoita kysymyksesi"},
+    )
+    poc = _scaffold(tmp_path, bp)
+    data = json.loads((poc / "ui" / "solution.json").read_text(encoding="utf-8"))
+    assert data["page"]["view"] == "access"
+    assert data["asks_question"] is True
+    assert data["question_label"] == "Kirjoita kysymyksesi"
+    assert all(item["kind"] != "text" for item in data["inputs"])
+
+
+def test_a_bad_page_setting_stops_generation_with_its_name(tmp_path):
+    bp = _example("document_extraction_blueprint.json", settings={"colour": "red"})
+    with pytest.raises(ValueError, match="colour"):
+        scaffold_poc(bp, tmp_path)
+    assert not (tmp_path / "poc" / "run_poc.py").exists()
+
+
 def test_a_pipeline_the_agent_wires_gets_the_test_page_too(tmp_path):
-    result = scaffold_poc(_hybrid_blueprint(), tmp_path)
+    result = scaffold_poc(_with_page(_hybrid_blueprint()), tmp_path)
     poc = result["poc_dir"]
 
     for name in PAGE_FILES:
@@ -714,26 +815,28 @@ def _rag_page(tmp_path) -> Page:
     return Page(_scaffold(tmp_path, Blueprint.from_file(EXAMPLES / "rag_workflow_blueprint.json")))
 
 
-def test_only_the_rag_pattern_asks_a_question(tmp_path):
-    """Only the RAG entrypoint reads a question file; "answer" as an output type is not enough."""
+def test_a_question_is_asked_in_the_access_view_only(tmp_path):
+    """The access view asks a question (the entrypoint reads sample_input/question.txt, as
+    SKILL.md says); a pipeline shown in another view takes typed text where it says text."""
     bp = _hybrid_blueprint()
     bp.technical_spec["output_types"] = ["answer"]
     described = json.loads(
         (_scaffold(tmp_path / "a", bp) / "ui" / "solution.json").read_text(encoding="utf-8")
     )
     assert described["pattern"] != "rag"
-    assert described["asks_question"] is False
-    assert described["question_label"] == ""
-    assert "text" not in {i["kind"] for i in described["inputs"]}
+    assert described["page"]["view"] == "access"
+    assert described["asks_question"] is True
 
     # Typed text is offered where the blueprint says the solution takes text.
     bp = _hybrid_blueprint()
-    bp.technical_spec["output_types"] = ["answer"]
+    bp.technical_spec["output_types"] = ["json"]
     bp.technical_spec["input_types"] = ["text", "pdf"]
     described = json.loads(
         (_scaffold(tmp_path / "b", bp) / "ui" / "solution.json").read_text(encoding="utf-8")
     )
+    assert described["page"]["view"] == "extraction"
     assert described["asks_question"] is False
+    assert described["question_label"] == ""
     assert {i["kind"] for i in described["inputs"]} == {"text", "document"}
 
 
@@ -1016,9 +1119,7 @@ def test_a_blueprint_without_steps_gives_no_steps_and_the_page_shows_no_strip(tm
 
 
 def test_the_pages_own_files_are_the_same_in_every_package(tmp_path):
-    result = scaffold_poc(
-        Blueprint.from_file(EXAMPLES / "document_extraction_blueprint.json"), tmp_path
-    )
+    result = scaffold_poc(_example("document_extraction_blueprint.json"), tmp_path)
     poc = result["poc_dir"]
 
     for name in PAGE_ASSETS:

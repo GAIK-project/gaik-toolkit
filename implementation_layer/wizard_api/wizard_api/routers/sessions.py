@@ -1379,6 +1379,71 @@ def _reopen_gate_for_agent(session_id: str, gate: int, reason: str) -> str:
 agent_service.set_gate_reopener(_reopen_gate_for_agent)
 
 
+def _bpmn_snapshot_for_agent(
+    session_id: str, purpose: Any, turn_key: str, turn_digest: str = ""
+) -> tuple[str, bool]:
+    """The agent's review_bpmn tool, in its own database session: the diagram the
+    Workflow tab shows, drawn now from the current blueprint, with its mapping and
+    that blueprint under one digest; or a refusal (True) when the host's cycle
+    limit (``bpmn_review.next_state``) allows no further round. The blueprint is
+    only read; the session's review state and the agent's ui_view files are the
+    only things written."""
+    from wizard_api.db import SessionLocal
+    from wizard_api.services import bpmn_review, bpmn_service
+
+    if purpose not in (bpmn_review.REVIEW, bpmn_review.VERIFY):
+        return 'purpose must be "review" or "verify".', True
+    with SessionLocal() as db:
+        session = session_service.get_session(db, uuid.UUID(session_id))
+        if session is None:
+            return "The session no longer exists.", True
+        output_dir = session.output_dir
+        blueprint = session_service.session_detail(db, session).blueprint.model_dump()
+        try:
+            xml, mapping, drawn_from = bpmn_service.generate_bpmn_view(
+                blueprint,
+                session_id=session_id,
+                agent_draft=artifact_sync.read_draft_blueprint(output_dir),
+                extra_lane_ids=artifact_sync.user_lanes(session.session_metadata),
+            )
+        except bpmn_service.BpmnGenerationError:
+            logger.warning("session %s: no diagram for the review", session_id, exc_info=True)
+            return (
+                "The diagram could not be drawn from the current blueprint, so it cannot be "
+                "reviewed. Do not claim it was; tell the user the automatic review did not run.",
+                True,
+            )
+        digest = bpmn_review.source_digest(drawn_from)
+        try:
+            session_service.lock_fresh(db, session)
+            metadata = dict(session.session_metadata or {})
+            stored = metadata.get(bpmn_review.STATE_KEY)
+            state, refusal = bpmn_review.next_state(stored, purpose, turn_key, digest, turn_digest)
+            if refusal is not None:
+                db.rollback()
+                logger.info("session %s: review_bpmn %s refused", session_id, purpose)
+                return refusal, True
+            if state != stored:
+                # A new dict, so the JSON column sees the change.
+                session.session_metadata = {**metadata, bpmn_review.STATE_KEY: state}
+            db.commit()
+        except BaseException:
+            db.rollback()
+            raise
+    logger.info("session %s: review_bpmn %s, cycle %s", session_id, purpose, state.get("cycle"))
+    # The files the agent reads for the diagram follow the snapshot.
+    written = artifact_sync.write_ui_view(output_dir, xml, mapping, drawn_from)
+    blueprint_file = (
+        os.path.join(output_dir, artifact_sync.UI_VIEW_BLUEPRINT_FILE) if written else ""
+    )
+    named = bpmn_service.named_mapping(mapping, drawn_from)
+    text = bpmn_review.render(purpose, state, digest, xml, named, drawn_from, blueprint_file)
+    return text, False
+
+
+agent_service.set_bpmn_snapshotter(_bpmn_snapshot_for_agent)
+
+
 def _reopened_gate_note(session, lang: str = "en") -> str | None:
     """The line telling the agent that a gate it had passed is pending again, and why.
 
@@ -1647,13 +1712,18 @@ async def chat(
         user_changed = artifact_sync.user_changed_blueprint(db, session)
         if session.step >= artifact_sync.STEP_BPMN or user_changed:
             blueprint = session_service.session_detail(db, session).blueprint.model_dump()
-            view_written = await asyncio.to_thread(
+            view_digest = await asyncio.to_thread(
                 _write_ui_view,
                 blueprint,
                 str(session_id),
                 session.output_dir,
                 artifact_sync.user_lanes(session.session_metadata),
             )
+            view_written = view_digest is not None
+            # The workflow as the turn found it: the review tool's limit tells by
+            # it whether the workflow changed since the last review, also when the
+            # agent's corrections bring it back to that review's state.
+            turn.workflow_digest = view_digest or ""
             if view_written and session.step >= artifact_sync.STEP_BPMN:
                 view_note = _UI_VIEW_NOTE
             # A version that carries the agent's full draft was written to
@@ -2105,15 +2175,17 @@ def _write_ui_view(
     session_id: str,
     output_dir: str,
     extra_lane_ids: frozenset[str] = frozenset(),
-) -> bool:
-    """Write the diagram the user sees, and the blueprint behind it, for the agent.
+) -> str | None:
+    """Write the diagram the user sees, and the blueprint behind it, for the agent;
+    the digest of that blueprint (``bpmn_review.source_digest``), or None when
+    nothing was written.
 
     The Workflow tab renders BPMN generated from the session blueprint, and the
     agent only knew its own workflow.bpmn, so asked why a node or lane was there
     it explained a different diagram or found nothing. Best-effort: a chat turn
     must not fail because the diagram could not be generated or written.
     """
-    from wizard_api.services import bpmn_service
+    from wizard_api.services import bpmn_review, bpmn_service
 
     try:
         xml, mapping, v1 = bpmn_service.generate_bpmn_view(
@@ -2124,8 +2196,10 @@ def _write_ui_view(
         )
     except Exception:  # noqa: BLE001 - see the docstring
         logger.warning("UI diagram for the agent could not be generated", exc_info=True)
-        return False
-    return artifact_sync.write_ui_view(output_dir, xml, mapping, v1)
+        return None
+    if not artifact_sync.write_ui_view(output_dir, xml, mapping, v1):
+        return None
+    return bpmn_review.source_digest(v1)
 
 
 #: How long the list of the user's changes in ``_blueprint_edits_note`` may be.

@@ -281,13 +281,18 @@ test.describe("Blueprint form", () => {
     await goal.fill("Shorter handling time");
     await page.getByTestId("blueprint-field-name").focus();
     await expect.poll(() => reached).toBe(true);
+    await stopTimers(page);
     await goal.fill("Half the handling time");
 
+    // Dispatch the leave event while this document can still receive routed
+    // requests. A real reload may cancel its intercepted keepalive request;
+    // then sent[1] is the recovery save (200), not the refused leave save.
+    await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
+    await expect.poll(() => sent[1]).toEqual({ goal: "Half the handling time", status: 409 });
     await page.reload();
 
     // The replacement was refused, and the next load takes the draft back
     // (the form opens with it) and saves it on the version the first save wrote.
-    await expect.poll(() => sent[1]).toEqual({ goal: "Half the handling time", status: 409 });
     await expect(goal).toHaveValue("Half the handling time", { timeout: 15_000 });
     await expect(status(page)).toHaveText("Tallennettu", { timeout: 15_000 });
     await expect(page.getByTestId("blueprint-changed-elsewhere")).toHaveCount(0);
