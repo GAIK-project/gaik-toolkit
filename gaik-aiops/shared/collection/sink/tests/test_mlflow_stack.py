@@ -1,4 +1,7 @@
-"""Traces reach MLflow through the collector, pseudonymised, without content, in the right experiment and session.
+"""Traces reach MLflow through the collector, pseudonymised, in the right experiment and session.
+
+Content is dropped on the way, except the wizard API's span inputs and outputs: the text of a chat
+message and its reply, which it sends only for a session whose user allowed storing it.
 
 Sends one synthetic llm_call span to the collector's OTLP/HTTP endpoint and reads it back from MLflow.
 Skipped when the stack (collector and MLflow) is not reachable.
@@ -62,6 +65,8 @@ def _send_span(service: str, *extra: dict, environment: str | None = None) -> st
             _attr("client.address", "192.0.2.147"),
             _attr("gen_ai.input.messages", "prompt text that must not be stored"),
             _attr("gen_ai.output.messages", "response text that must not be stored"),
+            _attr("mlflow.spanInputs", "span input that must not be stored"),
+            _attr("mlflow.spanOutputs", "span output that must not be stored"),
             *extra,
         ],
     }
@@ -137,7 +142,74 @@ def test_client_address_is_masked(stored_span):
 def test_prompt_and_response_content_is_dropped(stored_span):
     assert "gen_ai.input.messages" not in stored_span
     assert "gen_ai.output.messages" not in stored_span
+    assert "mlflow.spanInputs" not in stored_span
+    assert "mlflow.spanOutputs" not in stored_span
     assert "must not be stored" not in json.dumps(stored_span)
+
+
+def test_content_is_dropped_from_the_trace_too(stored_trace):
+    # MLflow shows a trace's request and response in its list: neither is filled from dropped content.
+    assert "must not be stored" not in json.dumps(stored_trace)
+
+
+def _conversation(role: str, text: str) -> str:
+    """One chat message as the wizard API writes a span's input or output."""
+    return json.dumps({"messages": [{"role": role, "content": text}]}, ensure_ascii=False)
+
+
+def _wizard_chat_trace(*extra: dict) -> tuple[str, list[dict]]:
+    """A chat request as the wizard API sends it: the request's spans and its wizard.turn, with text."""
+    trace_id, spans = _request_trace("POST /sessions/{session_id}/chat", "/sessions/{session_id}/chat",
+                                     "wizard_api.routers.sessions.chat")
+    root = spans[0]
+    turn = {**root, "spanId": secrets.token_hex(8), "parentSpanId": root["spanId"], "name": "wizard.turn",
+            "kind": 1, "attributes": []}
+    for span in (root, turn):
+        span["attributes"] += [
+            _attr("mlflow.spanInputs", _conversation("user", "Mitä lasku sisältää?\nKiitos.")),
+            _attr("mlflow.spanOutputs", _conversation("assistant", "Lasku sisältää kolme riviä.")),
+            *extra,
+        ]
+    return trace_id, [*spans, turn]
+
+
+def _span_attributes(trace: dict, name: str) -> dict:
+    [span] = [s for s in trace["spans"] if s["name"] == name]
+    return {a["key"]: next(iter(a["value"].values())) for a in span["attributes"]}
+
+
+def test_the_wizard_apis_message_and_reply_text_reach_mlflow():
+    trace_id, spans = _wizard_chat_trace()
+    _post_spans("wizard-v2-api", spans)
+    trace = _find_trace(trace_id)
+    # The trace's request and response, which MLflow reads from the root span, as the text was written.
+    assert trace["trace_info"]["request_preview"] == "Mitä lasku sisältää?\nKiitos."
+    assert trace["trace_info"]["response_preview"] == "Lasku sisältää kolme riviä."
+    for name in ("POST /sessions/{session_id}/chat", "wizard.turn"):
+        # MLflow hands the conversation back as a structure, not as the string that was sent.
+        attributes = {key: json.dumps(value, ensure_ascii=False)
+                      for key, value in _span_attributes(trace, name).items()}
+        assert "Mitä lasku sisältää?" in attributes["mlflow.spanInputs"]
+        assert "Lasku sisältää kolme riviä." in attributes["mlflow.spanOutputs"]
+
+
+def test_the_same_text_from_another_producer_is_dropped():
+    trace_id, spans = _wizard_chat_trace()
+    _post_spans(f"synthetic-{secrets.token_hex(4)}", spans)
+    trace = _find_trace(trace_id)
+    assert "lasku" not in json.dumps(trace, ensure_ascii=False).lower()
+    assert "request_preview" not in trace["trace_info"]
+    assert "response_preview" not in trace["trace_info"]
+
+
+def test_the_wizard_apis_gen_ai_content_is_dropped_like_everyones():
+    # Only the span inputs and outputs are excepted, not the service as a whole.
+    trace_id, spans = _wizard_chat_trace(_attr("gen_ai.input.messages", "prompt text that must not be stored"),
+                                         _attr("gen_ai.prompt.0.content", "prompt text that must not be stored"))
+    _post_spans("wizard-v2-api", spans)
+    trace = _find_trace(trace_id)
+    assert "must not be stored" not in json.dumps(trace)
+    assert "gen_ai.input.messages" not in _span_attributes(trace, "wizard.turn")
 
 
 BLUEPRINT_VERSION = "gaik.config.blueprint_version"
