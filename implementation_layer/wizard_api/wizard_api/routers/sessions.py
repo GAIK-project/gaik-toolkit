@@ -1699,7 +1699,7 @@ async def chat(
         notice_text = agent_service.RESTART_NOTICE.get(lang, agent_service.RESTART_NOTICE["en"])
         output_dir = session.output_dir
         # One wizard.turn span per message, with the turn's model usage under it.
-        # Numbers, statuses and the session id only: no text and no user identity.
+        # Numbers, statuses and the session id, and never the user's identity.
         turn_attributes = {
             "gaik.session.id": str(session_id),
             "gaik.step": session.step,
@@ -1708,6 +1708,17 @@ async def chat(
             ),
             telemetry.BLUEPRINT_VERSION: session.active_version,
         }
+        # What the user wrote and the reply are recorded too, only where the
+        # deployment switched it on and this session's user allowed storing under
+        # the notice that names the text. What the user wrote, not what the agent
+        # is sent: the gate context and the server's notes are not the user's.
+        records_text = telemetry.text_recorded(
+            session.aiops_recording, session.aiops_notice_version
+        )
+        if records_text:
+            said = telemetry.message_attributes(user_message)
+            turn_attributes.update(said)
+            telemetry.record_on_request(said)
         # This request's own database session is not needed while the reply
         # streams: ending its transaction gives its connection back to the
         # pool. Before the turn's task exists, which opens a session of its own.
@@ -1828,6 +1839,12 @@ async def chat(
                 session_id,
                 "during a tool call" if stopped.get("tool") else "while writing",
             )
+        if records_text and assistant_text:
+            # The reply as the transcript keeps it. On the turn's span always; on
+            # the request's only while it is open (the user may have left).
+            answered = telemetry.reply_attributes(assistant_text)
+            turn_attributes.update(answered)
+            telemetry.record_on_request(answered)
         if assistant_text:
             stored.append(True)
             # Persist off the event loop (sync SQLAlchemy commit).
