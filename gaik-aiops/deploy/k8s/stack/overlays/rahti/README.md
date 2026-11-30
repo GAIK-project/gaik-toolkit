@@ -257,8 +257,10 @@ its earlier Secret and `OTEL_EXPORTER_OTLP_ENDPOINT=https://otlp-gaik-aiops.2.ra
 numbers and traces arrive as before; its message text is dropped again.
 
 A new instance of the wizard API starts at step 4. To change the token, replace
-`aiops-otlp-wizard-api`, restart the collector, and give each instance's Secret the new value; in
-between, the instances are refused (401) and their monitoring pauses, so do it in one go.
+`aiops-otlp-wizard-api` and restart the collector (`oc rollout restart deployment/otel-collector`),
+then give the Secret in the wizard's project the new value and restart every api deployment that
+reads it (`oc rollout restart deployment/<api> -n gaik`): a pod reads its Secret only when it
+starts. In between, the instances are refused (401) and their monitoring pauses, so do it in one go.
 
 ## Changing Secrets
 
