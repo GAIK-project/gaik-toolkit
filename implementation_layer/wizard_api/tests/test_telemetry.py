@@ -157,6 +157,75 @@ def test_the_traces_endpoint_alone_sets_up_an_exporter_with_a_short_timeout(
     telemetry.shutdown()
 
 
+def test_the_exporter_keeps_its_headers_and_the_environment_loses_them(monkeypatch):
+    # The agent's subprocess inherits this environment where it has no container of its own.
+    import os
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    from opentelemetry.exporter.otlp.proto.http import trace_exporter
+
+    received = []
+
+    class _Collector(BaseHTTPRequestHandler):
+        def do_POST(self):
+            received.append(self.headers.get("Authorization"))
+            self.rfile.read(int(self.headers.get("Content-Length", 0)))
+            self.send_response(200)
+            self.end_headers()
+
+        def log_message(self, *args):
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), _Collector)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    made = []
+
+    class _Recording(trace_exporter.OTLPSpanExporter):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            made.append(self)
+
+    monkeypatch.delenv("OTEL_EXPORTER_OTLP_ENDPOINT", raising=False)
+    monkeypatch.setenv(
+        "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", f"http://127.0.0.1:{server.server_port}/v1/traces"
+    )
+    for name in telemetry.HEADER_ENV:
+        monkeypatch.setenv(name, "Authorization=Bearer%20a-test-value")
+    monkeypatch.setattr(trace_exporter, "OTLPSpanExporter", _Recording)
+    monkeypatch.setattr(telemetry.trace, "set_tracer_provider", lambda provider: None)
+    monkeypatch.setattr(telemetry, "_provider", None)
+
+    try:
+        telemetry.setup()
+
+        assert not [name for name in telemetry.HEADER_ENV if name in os.environ]
+        assert not [name for name in telemetry.HEADER_ENV if name in agent_service._agent_env()]
+        # The exporter read the header when it was built, and still sends it.
+        [exporter] = made
+        sender = TracerProvider()
+        sender.add_span_processor(SimpleSpanProcessor(exporter))
+        sender.get_tracer("test").start_span("after setup").end()
+        assert received == ["Bearer a-test-value"]
+    finally:
+        telemetry.shutdown()
+        server.shutdown()
+
+
+def test_without_an_endpoint_the_headers_leave_the_environment_too(monkeypatch):
+    import os
+
+    for variable in ("OTEL_EXPORTER_OTLP_ENDPOINT", "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"):
+        monkeypatch.delenv(variable, raising=False)
+    monkeypatch.setenv("OTEL_EXPORTER_OTLP_HEADERS", "Authorization=Bearer%20a-test-value")
+    monkeypatch.setattr(telemetry, "_provider", None)
+
+    telemetry.setup()
+
+    assert telemetry._provider is None
+    assert "OTEL_EXPORTER_OTLP_HEADERS" not in os.environ
+
+
 def test_a_turns_model_usage_becomes_a_chat_span_under_the_turn(spans):
     turn = telemetry.tracer.start_span("wizard.turn")
     telemetry.record_turn_usage(turn, _result(), "claude-sonnet", cost=0.042)
