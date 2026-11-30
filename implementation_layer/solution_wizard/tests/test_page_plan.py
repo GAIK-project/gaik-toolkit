@@ -23,6 +23,7 @@ def _blueprint(
     output_types: list[str] | None = None,
     sections: bool = False,
     review: bool = False,
+    page: bool = True,
 ) -> Blueprint:
     data = json.loads((EXAMPLES / "document_extraction_blueprint.json").read_text(encoding="utf-8"))
     steps = [{"id": "upload", "name": "Upload", "type": "user_task", "outputs": ["doc"]}]
@@ -50,6 +51,9 @@ def _blueprint(
         )
     data["workflow"]["steps"] = steps
     spec = data.setdefault("technical_spec", {})
+    if page and (ui is None or "include" not in ui):
+        # The user said yes to the page unless a test says otherwise.
+        ui = {"include": True, **(ui or {})}
     if ui is not None:
         spec["ui"] = ui
     if output_types is not None:
@@ -62,7 +66,7 @@ def _blueprint(
 
 
 def test_a_blueprint_without_ui_settings_gets_defaults():
-    plan = page_plan(_blueprint(), "document_to_structured")
+    plan = page_plan(_blueprint(page=False), "document_to_structured")
     assert plan.include is False
     assert plan.settings == {}
     assert plan.out_of_scope == ""
@@ -99,6 +103,19 @@ def test_the_view_follows_the_deliverable_first(components, kwargs, view):
 )
 def test_components_decide_when_the_deliverable_does_not(components, pattern, view):
     assert page_plan(_blueprint(components), pattern).view == view
+
+
+@pytest.mark.parametrize("output_type", ["PDF report", "incident summary"])
+def test_an_extraction_with_a_report_output_stays_an_extraction(output_type):
+    # Review finding 4: the report view shows only report.md, which an extraction lacks.
+    plan = page_plan(_blueprint(["Extractor"], output_types=[output_type]), "_generic")
+    assert plan.view == "extraction"
+
+
+def test_a_no_ignores_stale_page_settings():
+    # Review finding 7: a "no" blueprint with an old ui.view still generates.
+    plan = page_plan(_blueprint(ui={"include": False, "view": "dashboard"}), "_generic")
+    assert plan.include is False
 
 
 def test_an_explicit_view_wins():

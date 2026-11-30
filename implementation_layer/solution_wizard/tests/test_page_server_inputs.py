@@ -98,6 +98,54 @@ def test_the_page_policy_allows_frames_from_itself_only(page):
     assert "frame-src 'self'" in headers["Content-Security-Policy"]
 
 
+def test_a_next_question_on_the_same_documents_needs_no_upload(tmp_path):
+    # Review finding 2: "again" with a question was refused as having no documents.
+    from solution_wizard.blueprint import Blueprint
+    from test_package_test_page import EXAMPLES
+
+    served = Page(
+        _scaffold(tmp_path, Blueprint.from_file(EXAMPLES / "rag_workflow_blueprint.json"))
+    )
+    (served.poc / "run_poc.py").write_text(FAKE_ECHO_RUN_POC, encoding="utf-8")
+    try:
+        status, first = served.run(files=[("a.pdf", b"%PDF-1")], question="first?")
+        assert status == 200, first
+        status, second = served.run(again=first["run_id"], question="second?")
+        assert status == 200, second
+        assert _seen(served, second) == [".uploaded", "a.pdf", "question.txt"]
+    finally:
+        served.close()
+
+
+def test_a_question_without_documents_runs_when_the_solution_takes_none(tmp_path):
+    # Review finding 3: a text-only solution shown as questions and answers.
+    from test_package_test_page import _hybrid_blueprint, _with_page
+
+    bp = _hybrid_blueprint()
+    bp.technical_spec["input_types"] = ["text"]
+    served = Page(_scaffold(tmp_path, _with_page(bp, view="access")))
+    (served.poc / "run_poc.py").write_text(FAKE_ECHO_RUN_POC, encoding="utf-8")
+    try:
+        status, answer = served.run(question="How many orders last week?")
+        assert status == 200, answer
+        assert _seen(served, answer) == [".uploaded", "question.txt"]
+    finally:
+        served.close()
+
+
+def test_an_output_file_in_a_folder_named_inputs_still_downloads(page):
+    # Review finding 5: the preview route took every path with "/inputs/" in it.
+    page.server.solution.package_dir.joinpath("run_poc.py").write_text(
+        FAKE_ECHO_RUN_POC
+        + "(out / 'inputs').mkdir(exist_ok=True)\n"
+        + "(out / 'inputs' / 'a.json').write_text('{}', encoding='utf-8')\n",
+        encoding="utf-8",
+    )
+    _, answer = page.run(files=[("a.pdf", b"%PDF-1")])
+    status, _, body = page.request("GET", f"/api/runs/{answer['run_id']}/files/inputs/a.json")
+    assert status == 200 and body == b"{}"
+
+
 def test_the_page_has_no_state_to_reset(page):
     status, _, _ = page.request("POST", "/api/state/reset", body=b"")
     assert status == 404

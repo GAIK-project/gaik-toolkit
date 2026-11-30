@@ -676,7 +676,15 @@
   // ---- what the solution takes in ----------------------------------------
 
   function inputs() { return Array.isArray(solution.inputs) ? solution.inputs.filter(isObject) : []; }
-  function takesText() { return inputs().some(function (i) { return i.kind === "text"; }); }
+  // A typed text field; where the page asks a question, the question box is it.
+  function takesText() {
+    return !solution.asks_question && inputs().some(function (i) { return i.kind === "text"; });
+  }
+  // Whether a question needs documents to be asked of (not when text is all it takes).
+  function takesDocuments() {
+    var list = inputs();
+    return list.length > 0 && !list.every(function (i) { return i.kind === "text"; });
+  }
   function takesMany() { return inputs().some(function (i) { return i.multiple; }) || inputs().length > 1; }
   function accepted() {
     // null: no restriction (an input that names no endings takes anything).
@@ -868,7 +876,10 @@
     // A next question is asked of the documents the conversation already has.
     var carried = carries();
     if (solution.asks_question && !question) { return t.errors.needQuestion; }
-    if (solution.asks_question && !picked.length && !samples().length && !carried) { return t.errors.no_documents; }
+    if (solution.asks_question && takesDocuments() && !picked.length && !samples().length && !carried) {
+      return t.errors.no_documents;
+    }
+    if (solution.asks_question && !takesDocuments()) { return ""; }
     if (!picked.length && !text && !samples().length && !carried) { return t.errors.needInput; }
     var max = limits().max_upload_bytes;
     var total = picked.reduce(function (sum, file) { return sum + file.size; }, 0);
@@ -1008,7 +1019,12 @@
       renderReport(body, answer, outputs);
     } else if (current === "access") {
       renderConversation(body, result, answer.ok);
-      if (answer.ok) { $("question").value = ""; }
+      if (answer.ok) {
+        $("question").value = "";
+        // The next question goes to the same documents (again): no new upload.
+        picked = [];
+        renderPicked();
+      }
     } else {
       if (result !== null && result !== undefined) {
         renderResult(body, result, traceIndex(answer.source_trace));

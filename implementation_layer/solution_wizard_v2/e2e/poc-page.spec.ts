@@ -7,8 +7,8 @@ import path from "node:path";
 
 /**
  * The PoC package's own page (solution_wizard/templates/poc/_common): its three
- * views (extraction with the original beside the record, synthesis, access) and
- * the review module, served by the package's app.py with a stand-in run_poc.py
+ * views (extraction with the original beside the record, synthesis with its
+ * conflicts and gaps, access), served by the package's app.py with a stand-in run_poc.py
  * (e2e/fixtures/poc-page). The page is the same in every package that has one,
  * so it is tested here once rather than in each Gate 3 run.
  */
@@ -177,8 +177,13 @@ test.describe("PoC page: access", () => {
     await expect(page.locator(".qa")).toHaveCount(1);
 
     // The second question works on the same documents without adding them again.
+    await expect(page.locator("#picked li")).toHaveCount(0);
     await page.locator("#question").fill("Who approves leave?");
+    const second = page.waitForRequest((r) => r.url().endsWith("/api/run") && r.method() === "POST");
     await page.locator("#run").click();
+    const body = (await second).postData() ?? "";
+    expect(body).toContain('name="again"');
+    expect(body).not.toContain("filename=");
     await expect(page.locator(".qa")).toHaveCount(2);
     await expect(page.locator(".qa").nth(0)).toContainText("Answer to: How many days of leave?");
     await expect(page.locator(".qa").nth(1)).toContainText("Answer to: Who approves leave?");
@@ -205,5 +210,22 @@ test.describe("PoC page: access, as an agent-wired pipeline answers", () => {
     await expect(qa).toContainText("What does it say?");
     await expect(qa).toContainText("Plain answer.");
     await expect(qa).toContainText("doc.pdf, p. 3");
+  });
+});
+
+test.describe("PoC page: access with no documents to add", () => {
+  let served: Served;
+  test.beforeEach(async () => {
+    served = await startPackage("access", "access-text.json");
+  });
+  test.afterEach(async () => stopPackage(served));
+
+  test("a question alone runs, and the question box is the only text field", async ({ page }) => {
+    await page.goto(served.url);
+    await expect(page.locator("#text-field")).toBeHidden();
+    await page.locator("#question").fill("How many orders last week?");
+    await page.locator("#run").click();
+    await expect(page.locator(".qa")).toHaveCount(1);
+    await expect(page.locator(".qa")).toContainText("Answer to: How many orders last week?");
   });
 });

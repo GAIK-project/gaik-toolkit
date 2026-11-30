@@ -1,5 +1,5 @@
-"""SKILL.md tells the agent how the PoC's page is chosen, adapted and refused, and the
-contract a review workflow's run_poc.py follows for the page's decisions."""
+"""SKILL.md tells the agent how the PoC's page is chosen, adapted and refused, what the
+run writes for it, and that a person's decisions stay on the command line."""
 
 from __future__ import annotations
 

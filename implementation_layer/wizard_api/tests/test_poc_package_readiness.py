@@ -490,6 +490,36 @@ def test_a_page_without_sources_or_without_a_page_needs_no_trace(tmp_path):
     assert package_problems(_package(tmp_path / "b")) == []
 
 
+def test_a_scaffolded_page_package_whose_run_writes_no_trace_is_reported(tmp_path):
+    # Review finding 1: app.py names the trace file itself, which hid every case.
+    import pytest
+
+    pytest.importorskip("solution_wizard.scaffolder")
+    from solution_wizard.blueprint import Blueprint
+    from solution_wizard.scaffolder import TEMPLATES_DIR, scaffold_poc
+
+    example = TEMPLATES_DIR.parent.parent / "examples" / "document_extraction_blueprint.json"
+    blueprint = Blueprint.from_file(example)
+    spec = {**blueprint.technical_spec, "ui": {"include": True, "evidence": True}}
+    poc = scaffold_poc(blueprint.model_copy(update={"technical_spec": spec}), tmp_path)["poc_dir"]
+    (poc / "run_poc.py").write_text(WIRED_ENTRYPOINT, encoding="utf-8")
+
+    problems = package_problems(str(poc))
+
+    assert any("_source_trace.json" in problem for problem in problems), problems
+
+
+def test_a_trace_written_by_a_module_in_a_subfolder_counts(tmp_path):
+    # Review finding 6: only the top level was read.
+    poc = _package(tmp_path)
+    (Path(poc) / "pipeline").mkdir()
+    (Path(poc) / "pipeline" / "trace.py").write_text(
+        "NAME = 'x_source_trace.json'\n", encoding="utf-8"
+    )
+    _page(poc, evidence=True)
+    assert package_problems(poc) == []
+
+
 def test_an_unreadable_page_description_is_no_trace_problem(tmp_path):
     poc = _package(tmp_path)
     (Path(poc) / "ui").mkdir()

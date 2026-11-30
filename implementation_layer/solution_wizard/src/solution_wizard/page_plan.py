@@ -31,6 +31,16 @@ DOWNLOAD_SUFFIXES: tuple[str, ...] = (".pdf", ".docx", ".md", ".csv", ".json", "
 SYNTHESIS_COMPONENTS = frozenset(
     {"ReportWriter", "MultiSourceReportGenerator", "ReportSynthesizer", "KnowledgeCurator"}
 )
+EXTRACTION_COMPONENTS = frozenset(
+    {
+        "Extractor",
+        "DataExtractor",
+        "VisionExtractor",
+        "DocumentsToStructuredData",
+        "AudioToStructuredData",
+        "FormUnderstander",
+    }
+)
 ACCESS_COMPONENTS = frozenset(
     {"RAGWorkflow", "AnswerGenerator", "Retriever", "PostgresAgent", "TabularAgent"}
 )
@@ -133,7 +143,11 @@ def _deliverable_view(blueprint: Blueprint) -> View | None:
         return "synthesis"
     output_types = blueprint.technical_spec.get("output_types")
     names = [str(t) for t in output_types] if isinstance(output_types, list) else []
-    if any(_REPORT_OUTPUT.search(name) for name in names):
+    components = _components(blueprint)
+    # An extraction that also renders its record as a PDF report is still an extraction:
+    # the report view would show only report.md, which it does not write.
+    extracts = bool(components & EXTRACTION_COMPONENTS) and not components & SYNTHESIS_COMPONENTS
+    if not extracts and any(_REPORT_OUTPUT.search(name) for name in names):
         return "synthesis"
     if any(_ANSWER_OUTPUT.search(name) for name in names):
         return "access"
@@ -166,6 +180,10 @@ def page_plan(blueprint: Blueprint, pattern: str) -> PagePlan:
         ui = {}
     if not isinstance(ui, dict):
         raise PagePlanError("technical_spec.ui must be an object")
+    if ui.get("include") is not True:
+        # No page: its settings, stale or not, have nothing to apply to.
+        view = _deliverable_view(blueprint) or _component_view(blueprint, pattern)
+        return PagePlan(include=False, view=view, evidence=False)
 
     view = ui.get("view", "auto")
     if view in (None, "auto"):

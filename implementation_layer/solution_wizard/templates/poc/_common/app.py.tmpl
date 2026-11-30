@@ -196,6 +196,8 @@ MAX_SOURCE_FILES = 2000
 MAX_SOURCE_BYTES = 20 * 1024 * 1024
 
 _RUN_ID_RE = re.compile(r"[0-9a-f]{16}")
+#: An uploaded file of a run, for the page's preview: one name, no folder.
+_INPUT_PATH_RE = re.compile(r"/api/runs/[0-9a-f]{16}/inputs/[^/]+")
 _LOOPBACK_NAMES = {"localhost", "127.0.0.1", "::1"}
 #: ``--host`` values that listen on every address of this computer.
 _EVERY_ADDRESS = {"", "0.0.0.0", "::"}
@@ -631,7 +633,7 @@ class Solution:
         )
         if not uploads and not examples:
             raise RefusalError(400, "no_input", "Add a file or a text first.")
-        if question_sent and not files and not self._has_documents(examples):
+        if question_sent and not files and not carried and not self._has_documents(examples):
             # A package as delivered has no sample_input/: a question alone has
             # nothing to be asked of, and the run would only fail.
             raise RefusalError(
@@ -682,8 +684,18 @@ class Solution:
         return found
 
     def _has_documents(self, examples: list[Path]) -> bool:
-        """Whether a solution that answers questions has an example document to search."""
-        if not self.description().get("asks_question"):
+        """Whether a solution that answers questions has an example document to search.
+
+        A solution that takes no document (text only, a database behind it) is asked
+        of nothing but its question.
+        """
+        described = self.description()
+        if not described.get("asks_question"):
+            return True
+        inputs = described.get("inputs")
+        if not isinstance(inputs, list) or not any(
+            isinstance(i, dict) and i.get("kind") != "text" for i in inputs
+        ):
             return True
         accepted = self.accepted_suffixes()
         return any(accepted is None or p.suffix.lower() in accepted for p in examples)
@@ -1193,7 +1205,7 @@ class Handler(BaseHTTPRequestHandler):
                 _PAGE_ASSET_TYPES[asset.suffix.lower()],
                 {"Content-Security-Policy": _ASSET_POLICY},
             )
-        elif path.startswith("/api/runs/") and "/inputs/" in path:
+        elif _INPUT_PATH_RE.fullmatch(path):
             run_id, _, name = path.removeprefix("/api/runs/").partition("/inputs/")
             self._send_input(self.solution.input_file(run_id, unquote(name)))
         elif path.startswith("/api/runs/"):
