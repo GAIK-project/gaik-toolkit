@@ -788,6 +788,99 @@ def test_a_session_answered_in_its_chat_under_the_first_notice_records_no_text(
 
 
 @requires_postgres
+def test_a_reply_that_ends_after_the_client_left_is_on_the_turn_and_not_on_the_request(
+    client, monkeypatch, spans
+):
+    import json
+
+    from wizard_api.main import app
+
+    monkeypatch.setenv("WIZARD_AIOPS_RECORD_TEXT", "1")
+    sid = client.post(
+        "/sessions",
+        json={
+            "user_id": "text-user",
+            "title": "T",
+            "aiops_recording": "stored",
+            "aiops_notice_version": 2,
+        },
+    ).json()["id"]
+
+    async def scenario() -> None:
+        release = asyncio.Event()
+        left = asyncio.Event()
+
+        async def fake_get_or_create_session(session_id, output_dir, locale=None, **kwargs):
+            return {"lock": asyncio.Lock()}
+
+        async def slow_stream(agent, message, parts):
+            yield agent_service.sse({"delta": "Katson"})
+            await release.wait()
+            parts.append("Valmista tuli.")
+            yield agent_service.sse({"delta": "Valmista tuli."})
+            yield agent_service.sse({"done": True})
+
+        monkeypatch.setattr(agent_service, "get_or_create_session", fake_get_or_create_session)
+        monkeypatch.setattr(agent_service, "stream_turn_for", slow_stream)
+
+        body = json.dumps({"message": "Tee tämä"}).encode()
+        delivered: list[bool] = []
+
+        async def receive() -> dict:
+            if not delivered:
+                delivered.append(True)
+                return {"type": "http.request", "body": body, "more_body": False}
+            # The page is closed once the first words of the reply have arrived.
+            await left.wait()
+            return {"type": "http.disconnect"}
+
+        async def send(message: dict) -> None:
+            if message["type"] == "http.response.body" and b"Katson" in message.get("body", b""):
+                left.set()
+
+        scope = {
+            "type": "http",
+            "asgi": {"version": "3.0", "spec_version": "2.3"},
+            "http_version": "1.1",
+            "method": "POST",
+            "scheme": "http",
+            "path": f"/sessions/{sid}/chat",
+            "raw_path": f"/sessions/{sid}/chat".encode(),
+            "query_string": b"",
+            "root_path": "",
+            "headers": [
+                (b"host", b"testserver"),
+                (b"content-type", b"application/json"),
+                (b"content-length", str(len(body)).encode()),
+                (b"x-wizard-user-id", b"text-user"),
+            ],
+            "client": ("testclient", 50000),
+            "server": ("testserver", 80),
+        }
+        await asyncio.wait_for(app(scope, receive, send), timeout=10)
+        # The request is over and its span has ended; the turn goes on without it.
+        assert left.is_set()
+        assert agent_service.running_turn(sid) is not None
+        release.set()
+        for _ in range(500):
+            if agent_service.running_turn(sid) is None:
+                return
+            await asyncio.sleep(0.01)
+        raise AssertionError("the turn did not end")
+
+    asyncio.run(scenario())
+
+    (turn,) = spans("wizard.turn")
+    assert "Tee tämä" in turn.attributes["mlflow.spanInputs"]
+    assert "Valmista tuli." in turn.attributes["mlflow.spanOutputs"]
+    # The message was known while the request was open; the reply came too late for it.
+    root = _request_root(spans, "POST /sessions/{session_id}/chat")
+    assert "Tee tämä" in root.attributes["mlflow.spanInputs"]
+    assert "mlflow.spanOutputs" not in root.attributes
+    assert "Valmista" not in _all_values(root)
+
+
+@requires_postgres
 def test_a_session_answered_in_its_chat_records_text_by_the_notice_it_answered(
     client, monkeypatch, spans
 ):
