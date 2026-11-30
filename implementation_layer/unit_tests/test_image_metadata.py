@@ -593,3 +593,82 @@ def test_a_webp_with_no_image_chunks_is_refused():
         assert strip_image_metadata(data) == (data, ())
         with pytest.raises(UnreadableImageError):
             strip_image_metadata(data, strict=True)
+
+
+# --- memory ------------------------------------------------------------------
+
+
+def _many_small_parts() -> dict[str, bytes]:
+    n = 20_000
+    png = b"\x89PNG\r\n\x1a\n" + (bytes(4) + b"IDAT" + bytes(4)) * n + bytes(4) + b"IEND" + bytes(4)
+    webp = b"WEBP" + b"VP8 \x00\x00\x00\x00" * n
+    frame = bytes(16) + b"ALPH\x00\x00\x00\x00" * n
+    animated = b"WEBPANMF" + len(frame).to_bytes(4, "little") + frame
+    return {
+        "jpeg": b"\xff\xd8" + b"\xff\xdd\x00\x02" * n + b"\xff\xd9",
+        "jpeg markers": b"\xff\xd8" + b"\xff\xd0" * n + b"\xff\xd9",
+        "png": png,
+        "webp": b"RIFF" + len(webp).to_bytes(4, "little") + webp,
+        "webp frame": b"RIFF" + len(animated).to_bytes(4, "little") + animated,
+        "gif": b"GIF89a\x01\x00\x01\x00"
+        + bytes(3)
+        + b"\x2c"
+        + bytes(4)
+        + b"\x01\x00\x01\x00\x00"
+        + _gif_image_data(b"\x00", (1, 1))
+        + b"\x21\xfe"
+        + b"\x02AB" * n
+        + b"\x00\x3b",
+    }
+
+
+@pytest.mark.parametrize("kind", list(_many_small_parts()))
+def test_a_file_of_many_small_parts_takes_memory_by_its_size(kind):
+    import tracemalloc
+
+    data = _many_small_parts()[kind]
+    strip_image_metadata(data, strict=True)  # imports are not counted
+    was_tracing = tracemalloc.is_tracing()
+    tracemalloc.start()
+    try:
+        before, _ = tracemalloc.get_traced_memory()
+        tracemalloc.reset_peak()
+        strip_image_metadata(data, strict=True)
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        if not was_tracing:
+            tracemalloc.stop()
+
+    times = (peak - before) / len(data)
+    assert times < 4
+
+
+def test_an_upright_image_is_saved_again_without_a_copy_of_its_pixels(monkeypatch):
+    saved = {}
+    for kind in ("BMP", "TIFF"):
+        out = io.BytesIO()
+        _picture().save(out, format=kind)
+        saved[kind] = out.getvalue()
+
+    def copy(self):
+        raise AssertionError("the pixels were copied")
+
+    monkeypatch.setattr(Image.Image, "copy", copy)
+    cleaned = {kind: strip_image_metadata(data, strict=True) for kind, data in saved.items()}
+    monkeypatch.undo()
+
+    for kind, (data, removed) in cleaned.items():
+        assert removed and _pixels(data) == _pixels(saved[kind])
+
+
+def test_tiff_pages_of_one_size_keep_their_own_pixels():
+    pages = [Image.new("RGB", (40, 30), colour) for colour in ("red", "green", "blue")]
+    out = io.BytesIO()
+    pages[0].save(out, format="TIFF", save_all=True, append_images=pages[1:])
+
+    cleaned, _ = strip_image_metadata(out.getvalue(), strict=True)
+
+    with Image.open(io.BytesIO(cleaned)) as image:
+        for n, page in enumerate(pages):
+            image.seek(n)
+            assert image.tobytes() == page.tobytes()
