@@ -68,6 +68,7 @@ export function ResultCard({
                 variant="ghost"
                 size="icon"
                 onClick={handleCopy}
+                aria-label={copied ? "Copied" : "Copy"}
                 className="h-8 w-8"
               >
                 {copied ? (

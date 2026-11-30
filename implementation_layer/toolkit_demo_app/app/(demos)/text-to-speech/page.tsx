@@ -258,7 +258,11 @@ export default function TextToSpeechPage() {
       );
       if (failed < chosen.length && !controller.signal.aborted)
         toast.success(
-          chosen.length === 1 ? "Audio generated" : "Takes generated",
+          failed > 0
+            ? `${chosen.length - failed} of ${chosen.length} takes generated`
+            : chosen.length === 1
+              ? "Audio generated"
+              : "Takes generated",
         );
     } finally {
       // A run that a newer one replaced leaves the newer one's state alone.

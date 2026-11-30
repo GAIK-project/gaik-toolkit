@@ -93,6 +93,11 @@ _USAGE_FIELDS = (
     "cost_usd",
 )
 
+NO_FIELDS_DETAIL = (
+    "The task names no fields to extract, so there is no schema to make. "
+    "Name the fields you need, for example: invoice number, due date and total."
+)
+
 
 def _requirements_type(requirements: Any) -> str:
     if getattr(requirements, "structure_type", None) == "parent_with_nested_list":
@@ -153,6 +158,10 @@ async def generate_schema(request: GenerateSchemaRequest) -> GenerateSchemaRespo
         schema = await run_in_threadpool(generator.generate_schema, user_requirements)
         elapsed_s = time.perf_counter() - started_at
         requirements = generator.item_requirements
+        schema_info = generator.get_schema_info()
+        field_count = int(schema_info.get("field_count", 0))
+        if field_count == 0:
+            raise HTTPException(status_code=422, detail=NO_FIELDS_DETAIL)
 
         schema_code = schema_to_python_source(schema)
         requirements_payload = _requirements_payload(
@@ -166,8 +175,6 @@ async def generate_schema(request: GenerateSchemaRequest) -> GenerateSchemaRespo
             schema_code,
             requirements_json,
         )
-        schema_info = generator.get_schema_info()
-
         logger.info(
             "Generated temporary schema-generator artifacts for %s",
             schema.__name__,
@@ -175,7 +182,7 @@ async def generate_schema(request: GenerateSchemaRequest) -> GenerateSchemaRespo
         return GenerateSchemaResponse(
             schema_name=schema.__name__,
             structure_type=generator.structure_analysis.structure_type,
-            field_count=int(schema_info.get("field_count", 0)),
+            field_count=field_count,
             schema_code=schema_code,
             requirements_json=requirements_json,
             archive_filename=archive_filename,

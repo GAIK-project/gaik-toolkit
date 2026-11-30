@@ -6,7 +6,7 @@ import {
   type Block,
 } from "@/app/(demos)/parser/parser-data";
 import { cn } from "@/lib/utils";
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 
 /** Text with the matches of the search marked. */
 function Marked({ text, query }: { text: string; query: string }) {
@@ -29,11 +29,19 @@ function Marked({ text, query }: { text: string; query: string }) {
   );
 }
 
+// The addresses a document's link may open; any other is shown as text.
+const SAFE_HREF = /^(https?:|mailto:)/i;
+
 function Inlines({ text, query }: { text: string; query: string }) {
   return (
     <>
       {parseInline(text).map((part, index) => {
-        const inner = <Marked text={part.text} query={query} />;
+        const inner = part.text.split("\n").map((line, lineIndex) => (
+          <Fragment key={lineIndex}>
+            {lineIndex > 0 && <br />}
+            <Marked text={line} query={query} />
+          </Fragment>
+        ));
         switch (part.t) {
           case "bold":
             return <strong key={index}>{inner}</strong>;
@@ -49,6 +57,8 @@ function Inlines({ text, query }: { text: string; query: string }) {
               </code>
             );
           case "link":
+            if (!SAFE_HREF.test(part.href))
+              return <span key={index}>{inner}</span>;
             return (
               <a
                 key={index}

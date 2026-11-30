@@ -228,9 +228,12 @@ function UploadDialogContent({
   onIndex,
 }: UploadDialogContentProps) {
   function handleInputChange(event: React.ChangeEvent<HTMLInputElement>): void {
-    const selected = Array.from(event.target.files || []).filter((file) =>
+    const chosen = Array.from(event.target.files || []);
+    const selected = chosen.filter((file) =>
       file.name.toLowerCase().endsWith(".pdf"),
     );
+    if (selected.length < chosen.length)
+      toast.error("Only PDF files can be indexed.");
     if (selected.length > 0) {
       onFilesSelect(selected);
     }
