@@ -261,8 +261,14 @@ describe("sessions.ts — wizard_api mode (WIZARD_API_URL set)", () => {
 
   it("answerSessionRecording says ok when the API took the answer", async () => {
     apiFns.apiAnswerRecording.mockResolvedValue(new Response("{}", { status: 200 }));
-    expect(await answerSessionRecording("s1", "stored")).toEqual({ status: "ok" });
-    expect(apiFns.apiAnswerRecording).toHaveBeenCalledWith("s1", "stored");
+    expect(await answerSessionRecording("s1", "stored", 2)).toEqual({ status: "ok" });
+    expect(apiFns.apiAnswerRecording).toHaveBeenCalledWith("s1", "stored", 2);
+  });
+
+  it("answerSessionRecording answers the first wording when no version is named", async () => {
+    apiFns.apiAnswerRecording.mockResolvedValue(new Response("{}", { status: 200 }));
+    await answerSessionRecording("s1", "stored");
+    expect(apiFns.apiAnswerRecording).toHaveBeenCalledWith("s1", "stored", 1);
   });
 
   it("answerSessionRecording names the answer that stands when the API refuses another", async () => {

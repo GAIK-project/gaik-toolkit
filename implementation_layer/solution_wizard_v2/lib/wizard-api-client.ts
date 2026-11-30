@@ -158,15 +158,20 @@ export async function stopAgentChat(id: string): Promise<Response> {
 }
 
 /**
- * Gives the session's recording answer, which wizard_api takes once. Raw
- * Response: the caller tells "already answered" (409) from a failure.
+ * Gives the session's recording answer, which wizard_api takes once, with the
+ * version of the wording it was given to. Raw Response: the caller tells
+ * "already answered" (409) from a failure.
  */
-export async function apiAnswerRecording(id: string, answer: SessionRecording): Promise<Response> {
+export async function apiAnswerRecording(
+  id: string,
+  answer: SessionRecording,
+  notice: number,
+): Promise<Response> {
   const base = getWizardApiUrl() ?? DEFAULT_API_URL;
   return fetch(`${base}/sessions/${encodeURIComponent(id)}/recording`, {
     method: "POST",
     headers: { ...(await outgoingHeaders()), "Content-Type": "application/json" },
-    body: JSON.stringify({ aiops_recording: answer }),
+    body: JSON.stringify({ aiops_recording: answer, notice_version: notice }),
     cache: "no-store",
   });
 }

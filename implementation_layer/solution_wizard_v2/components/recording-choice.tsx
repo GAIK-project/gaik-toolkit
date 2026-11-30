@@ -12,6 +12,8 @@ export type RecordingChoiceLabels = {
   /** The session already had the other answer: which one stands. */
   inForceStored: string;
   inForceNotStored: string;
+  /** The version of this wording (lib/recording-notice.ts), sent with the answer. */
+  noticeVersion: number;
 };
 
 /**

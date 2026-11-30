@@ -663,7 +663,8 @@ export function ChatPanel({
     const res = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}/recording`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ answer }),
+      // With the version of the wording on this page: the answer is to that wording.
+      body: JSON.stringify({ answer, notice: recordingAsk?.noticeVersion }),
     }).catch(() => null);
     // 409: the session already has the other answer, given elsewhere (another
     // tab). The chat goes on, and says which answer stands: this one was not taken.

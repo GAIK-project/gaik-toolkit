@@ -3,7 +3,9 @@
 //
 // A session starts without the answer: its chat asks before the wizard's
 // first reply, and the answer is given here, once. Until it is "stored",
-// wizard_api sends none of the session's traces anywhere.
+// wizard_api sends none of the session's traces anywhere. `notice` is the
+// version of the wording the page showed (lib/recording-notice.ts); it is kept
+// with the answer, and a request that names none answered the first wording.
 //
 // 200: taken. 409: the session already has the other answer, named in
 // `recording`. 400: not one of the two answers.
@@ -12,6 +14,7 @@ import { NextRequest } from "next/server";
 import { revalidatePath } from "next/cache";
 import { requireOwnedSession } from "@/lib/session-access";
 import { answerSessionRecording } from "@/lib/sessions";
+import { noticeVersion } from "@/lib/recording-notice";
 import { withLogging } from "@/lib/with-logging";
 import { setContextUserId, getTraceId } from "@/lib/request-context";
 import { logger } from "@/lib/logger";
@@ -30,14 +33,16 @@ export const POST = withLogging("session.recording", async (
   }
   setContextUserId(owned.user.email);
 
-  const body = (await req.json().catch(() => null)) as { answer?: unknown } | null;
+  const body = (await req.json().catch(() => null)) as { answer?: unknown; notice?: unknown } | null;
   const answer = body?.answer;
   if (answer !== "stored" && answer !== "not_stored") {
     return Response.json({ error: "invalid_answer" }, { status: 400 });
   }
 
-  const result = await answerSessionRecording(id, answer);
-  const record = { actor: owned.user.email, resource: { type: "session", id }, traceId: getTraceId() };
+  const notice = noticeVersion(body?.notice);
+  const result = await answerSessionRecording(id, answer, notice);
+  // With the wording's version: what the user was told is part of what they answered.
+  const record = { actor: owned.user.email, resource: { type: "session", id }, traceId: getTraceId(), notice };
   if (result.status === "ok") {
     // Who answered what, and when: the answer decides what leaves the service.
     audit("session.recording", { ...record, outcome: "success", answer });

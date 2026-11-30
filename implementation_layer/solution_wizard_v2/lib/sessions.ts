@@ -33,6 +33,7 @@ import {
   type WizardSession,
 } from "@/lib/mock-sessions";
 import * as mock from "@/lib/mock-sessions";
+import { FIRST_RECORDING_NOTICE } from "@/lib/recording-notice";
 
 export {
   GATE_STEPS,
@@ -301,11 +302,13 @@ function answerInForce(value: unknown): SessionRecording | null {
 /**
  * Gives the session's answer to whether its usage data may be stored. It is
  * taken once: when the session already has the other answer, that one stands
- * and is returned, so the page can say which.
+ * and is returned, so the page can say which. `notice` is the version of the
+ * wording the user answered (lib/recording-notice.ts), kept with the answer.
  */
 export async function answerSessionRecording(
   id: string,
   answer: SessionRecording,
+  notice: number = FIRST_RECORDING_NOTICE,
 ): Promise<RecordingAnswerResult> {
   if (!wizardApiEnabled()) {
     const result = mock.answerRecording(id, answer);
@@ -314,7 +317,7 @@ export async function answerSessionRecording(
     return { status: "answered", inForce: answerInForce(mock.getSession(id)?.recording) };
   }
   try {
-    const res = await apiAnswerRecording(id, answer);
+    const res = await apiAnswerRecording(id, answer, notice);
     if (res.ok) return { status: "ok" };
     if (res.status !== 409) return { status: "failed" };
     const body = (await res.json().catch(() => null)) as { detail?: { aiops_recording?: unknown } } | null;

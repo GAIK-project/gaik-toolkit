@@ -51,8 +51,28 @@ describe("POST /sessions/[id]/recording", () => {
 
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ recording: answer });
-    expect(answerSessionRecording).toHaveBeenCalledWith("s1", answer);
+    expect(answerSessionRecording).toHaveBeenCalledWith("s1", answer, 1);
   });
+
+  it("passes on the version of the wording the page showed", async () => {
+    await post({ answer: "stored", notice: 2 });
+
+    expect(answerSessionRecording).toHaveBeenCalledWith("s1", "stored", 2);
+    // What the user was told is part of what they answered.
+    expect(audit).toHaveBeenLastCalledWith(
+      "session.recording",
+      expect.objectContaining({ outcome: "success", answer: "stored", notice: 2 }),
+    );
+  });
+
+  it.each([undefined, null, "2", 0, -1, 1.5, true])(
+    "takes %j as an answer to the first wording",
+    async (notice) => {
+      await post({ answer: "stored", notice });
+
+      expect(answerSessionRecording).toHaveBeenCalledWith("s1", "stored", 1);
+    },
+  );
 
   it.each([{ answer: "not_asked" }, { answer: true }, {}, null])("refuses %j as an answer", async (body) => {
     const res = await post(body);
