@@ -89,6 +89,16 @@ test("parseInline reads bold, italic, code and links", () => {
   ]);
 });
 
+test("parseInline shows the characters behind HTML entities, except in code", () => {
+  expect(parseInline("Bakery &amp; **Caf&#39;e** `&lt;b&gt;`")).toEqual([
+    { t: "text", text: "Bakery & " },
+    { t: "bold", text: "Caf'e" },
+    { t: "text", text: " " },
+    { t: "code", text: "&lt;b&gt;" },
+  ]);
+  expect(parseInline("&amp;lt;")).toEqual([{ t: "text", text: "&lt;" }]);
+});
+
 test("outline and statistics of a document", () => {
   const blocks = parseBlocks(DOC);
   expect(outlineOf(blocks)).toEqual([

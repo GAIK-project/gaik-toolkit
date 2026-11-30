@@ -209,6 +209,20 @@ export function parseBlocks(markdown: string): Block[] {
 const INLINE =
   /(!?\[([^\]]*)\]\(([^)\s]*)[^)]*\))|(\*\*([^*]+)\*\*)|(__([^_]+)__)|(`([^`]+)`)|(\*([^*\s][^*]*)\*)/g;
 
+// The characters a parser writes as HTML entities in its markdown.
+const ENTITIES: Record<string, string> = {
+  "&amp;": "&",
+  "&lt;": "<",
+  "&gt;": ">",
+  "&quot;": '"',
+  "&#39;": "'",
+  "&nbsp;": " ",
+};
+
+function decodeEntities(text: string): string {
+  return text.replace(/&(?:amp|lt|gt|quot|#39|nbsp);/g, (e) => ENTITIES[e]);
+}
+
 /** The inline marks of one line of text: bold, italic, code and links. */
 export function parseInline(text: string): Inline[] {
   const out: Inline[] = [];
@@ -228,11 +242,14 @@ export function parseInline(text: string): Inline[] {
     last = start + match[0].length;
   }
   if (last < text.length) out.push({ t: "text", text: text.slice(last) });
-  return out;
+  // Code keeps its entities, as in markdown.
+  return out.map((part) =>
+    part.t === "code" ? part : { ...part, text: decodeEntities(part.text) },
+  );
 }
 
 // A table cell writes its line breaks as <br>: markup, not text.
-const BR_TAG = /<br\s*\/?>/gi;
+export const BR_TAG = /<br\s*\/?>/gi;
 
 /** The text without markdown marks, for the plain view. */
 export function toPlainText(markdown: string): string {
