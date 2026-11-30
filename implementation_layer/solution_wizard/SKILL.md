@@ -788,6 +788,36 @@ Does the workflow look correct?
 
 The BPMN is the **visual blueprint**, derived from the JSON and linked by `visualizations.bpmn_mapping`. If the user requests changes — including business-level changes to lanes, participants, hand-offs, or exception paths — apply them to the blueprint JSON first (the `workflow`/`artifacts`/`business_process` sections), re-validate, and regenerate **both** diagrams. **Never edit the Mermaid or BPMN files directly.**
 
+### Self-review before presenting Gate 2
+
+Before you present the workflow, review the generated BPMN once against the requirements the user confirmed at Gate 1. The review finds process errors; it never approves Gate 2: the user does.
+
+**The snapshot.** In the web app, call the `review_bpmn` tool with purpose `"review"`. It returns the diagram the user sees, drawn now from the current blueprint, its element mapping and that blueprint, under one digest. Elsewhere, review `workflow.bpmn` with `visualizations.bpmn_mapping` in `use_case.blueprint.json`, just after `run_wizard.py` wrote them. You have the XML, not a picture: claim nothing about layout or looks.
+
+**What counts.** Only consequential process errors, each checked against what the user agreed:
+
+- a required step is missing, or runs before the step whose output it needs;
+- an approval or rejection route leads to the wrong place (a rejection that still produces and delivers the result, an approval that ends the case without it);
+- a correction path does not return to the step that redoes the work, or loses the case;
+- a required output is not produced, or not delivered to its target;
+- a fork or join can deadlock (a parallel join waiting for a branch that may not run) or process the same case twice;
+- a step sits in the wrong role (a human decision in the system lane, an automated step given to a reviewer the user did not name).
+
+Respect the semantics already agreed: a branch to `"end"` stops the whole case and is no error when the user wants the case stopped; a loop the user described (resubmission, rework) is legitimate; where the user allowed automation, do not add a human review. An inclusive gateway, a loop or a repeatable step is no finding by itself.
+
+**What to do with a finding.**
+
+| Finding | Action |
+| --- | --- |
+| A clear error: you can name the violated requirement, the BPMN elements, a concrete path through them, and a correction in the blueprint | Correct it in the blueprint |
+| Uncertain: the requirements allow more than one reading | Explain it to the user; change nothing |
+| Cosmetic: names, layout, order of lanes | Leave it |
+| A defect of the generator: the blueprint is right but the diagram is not | Report it; do not restructure the blueprint around it |
+
+**The cycle.** Review once, make all clear corrections in one batch in `use_case.blueprint.json` (never in the BPMN), regenerate, then check once (`review_bpmn` with purpose `"verify"` in the web app). The check covers only the review's findings and any problem the corrections introduced, nothing new. Then stop. If something is still wrong, say so plainly, do not present the workflow as ready, and leave the decision to the user at Gate 2. Reaching the end of the cycle with an open finding is not a success. If the review finds nothing to correct, there is no verification. In the web app the server allows one review and one verification per cycle and refuses further rounds; a retry or a change to the files does not open a new one. A later request from the user to change the workflow does.
+
+**Telling the user.** In the Gate 2 message, give a few lines in plain words, with the steps' ordinary names, not element ids: what you checked, what you corrected and why, and what is open for the user to decide. Report only on the snapshot you checked last: if the workflow changed after it, do not say it passed.
+
 Once the user confirms:
 
 ```
