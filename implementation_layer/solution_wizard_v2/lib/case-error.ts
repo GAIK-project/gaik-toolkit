@@ -44,10 +44,17 @@ function detailMessage(detail: unknown): string {
 function unsafeText(message: string, s: CaseStrings): string {
   if (message.includes("macros")) return s.errors.macros;
   if (message.includes("encrypted") || message.includes("password")) return s.errors.encrypted;
-  if (message.includes("too complex") || message.includes("too large") || message.includes("damaged")) {
+  if (
+    message.includes("too complex") ||
+    message.includes("too large") ||
+    message.includes("damaged") ||
+    message.includes("cannot be checked")
+  ) {
     return s.errors.uncheckable;
   }
   if (message.startsWith("PDF files that contain")) return s.errors.activeContent;
+  // input_content.without_image_metadata: the file passed the malware check.
+  if (message.includes("image could not be read")) return s.errors.imageUnreadable;
   return s.errors.unsafe;
 }
 
