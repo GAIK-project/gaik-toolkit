@@ -300,6 +300,26 @@ describe("sessions.ts — wizard_api mode (WIZARD_API_URL set)", () => {
     });
   });
 
+  it.each([3, 7])(
+    "answerSessionRecording says so when the standing answer was given to a wording it does not know (%d)",
+    async (version) => {
+      // A newer API: version 1 here would say "the text of messages is not stored" of a wording nobody read.
+      apiFns.apiAnswerRecording.mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            detail: { error: "recording_answered", aiops_recording: "stored", aiops_notice_version: version },
+          }),
+          { status: 409 },
+        ),
+      );
+      expect(await answerSessionRecording("s1", "not_stored", 2)).toEqual({
+        status: "answered",
+        inForce: "stored",
+        notice: "unknown",
+      });
+    },
+  );
+
   it.each([404, 500])("answerSessionRecording fails on a %s, and when the API cannot be reached", async (status) => {
     apiFns.apiAnswerRecording.mockResolvedValue(new Response("", { status }));
     expect(await answerSessionRecording("s1", "stored")).toEqual({ status: "failed" });
