@@ -406,6 +406,24 @@ IMPORTANT INSTRUCTIONS FOR THIS WEB SESSION:
   generated tasks only when every normal completion passes them: a decision
   branch that should produce the result then targets your report step (or your
   first send step), or the generated tasks stay beside yours.
+- REVIEW THE DIAGRAM ONCE BEFORE YOU PRESENT GATE 2, as SKILL.md's Gate 2
+  section says: call the review_bpmn tool with purpose "review", look only for
+  consequential process errors (a required step missing or out of order, an
+  approval or rejection route that goes to the wrong place, a correction path
+  that does not return, a required output not produced or delivered, a fork or
+  join that deadlocks or processes a case twice, a step in the wrong role),
+  and correct only the clear ones, all at once, in use_case.blueprint.json.
+  Then call it once with purpose "verify" and check only those findings and
+  what your corrections broke. Change nothing that is uncertain or cosmetic:
+  say it to the user instead. Keep what the user agreed: a branch to "end", a
+  loop, a repeatable step, an inclusive gateway or an automated step is no
+  error by itself. A defect the blueprint cannot express is the generator's:
+  report it, do not restructure around it. The server allows one review and
+  one verification; when it refuses another round, stop and tell the user what
+  is still open, and do not call the workflow ready. In the Gate 2 message say
+  in a few lines, with the steps' ordinary names, what you checked, what you
+  fixed and what is open. You have no picture of the diagram, so claim nothing
+  about its look. The review never approves a gate; the user does.
 - THE USER EDITS THE SOLUTION TOO. The user can change the solution in the
   workspace; the server writes those changes into use_case.blueprint.json and
   tells you which. Read the file again before you edit it, and never undo a
@@ -979,8 +997,67 @@ async def offer_language_for_agent(session_id: str, args: dict) -> str:
     )
 
 
+#: The agent's name for the diagram review tool.
+REVIEW_BPMN_TOOL = "mcp__wizard__review_bpmn"
+
+#: (session id, purpose, turn id, the turn's starting workflow digest) -> (what
+#: the agent is told, whether it is a refusal). Set by the sessions router, which
+#: reads the session and draws the diagram; None where nothing is wired.
+_bpmn_snapshotter: Callable[[str, str, str, str], tuple[str, bool]] | None = None
+
+
+def set_bpmn_snapshotter(
+    snapshotter: Callable[[str, str, str, str], tuple[str, bool]] | None,
+) -> None:
+    global _bpmn_snapshotter
+    _bpmn_snapshotter = snapshotter
+
+
+async def review_bpmn_for_agent(session_id: str, args: dict) -> tuple[str, bool]:
+    """The review_bpmn tool: a fresh snapshot of this session's diagram, within the
+    host's limit of one review and one verification a cycle. Only ``purpose`` is
+    read from the call: the session is the one the tool was made for."""
+    purpose = args.get("purpose")
+    purpose = purpose.strip().lower() if isinstance(purpose, str) else purpose
+    if _bpmn_snapshotter is None:
+        return "The diagram cannot be reviewed in this environment.", True
+    turn = TURNS.get(session_id)
+    turn_key = turn.id if turn is not None else ""
+    turn_digest = turn.workflow_digest if turn is not None else ""
+    try:
+        return await asyncio.to_thread(
+            _bpmn_snapshotter, session_id, purpose, turn_key, turn_digest
+        )
+    except Exception:  # noqa: BLE001 - the agent is told; the cause is in the log
+        logger.exception("diagram snapshot failed for session %s", session_id)
+        return (
+            "The diagram could not be drawn for review right now. Do not claim it was "
+            "reviewed; present Gate 2 as usual and say the automatic review did not run.",
+            True,
+        )
+
+
 def _wizard_tools(session_id: str):
     """The in-process tools of one session's agent."""
+
+    @tool(
+        "review_bpmn",
+        "A fresh snapshot of the workflow diagram the user sees in the Workflow tab, "
+        "drawn now from the current blueprint: its BPMN XML, the element → blueprint "
+        'mapping and the blueprint itself, under one digest. purpose: "review" for the '
+        'review before Gate 2, "verify" once after correcting what the review found. '
+        "The server allows one review and one verification per cycle; it never approves "
+        "a gate or changes the blueprint.",
+        {"purpose": str},
+    )
+    async def review_bpmn(args):
+        text, refused = await review_bpmn_for_agent(
+            session_id, args if isinstance(args, dict) else {}
+        )
+        answer: dict = {"content": [{"type": "text", "text": text}]}
+        if refused:
+            answer["is_error"] = True
+        return answer
 
     @tool(
         "offer_language",
@@ -1006,7 +1083,7 @@ def _wizard_tools(session_id: str):
         text = await reopen_gate_for_agent(session_id, args if isinstance(args, dict) else {})
         return {"content": [{"type": "text", "text": text}]}
 
-    return create_sdk_mcp_server("wizard", tools=[reopen_gate, offer_language])
+    return create_sdk_mcp_server("wizard", tools=[reopen_gate, offer_language, review_bpmn])
 
 
 def _agent_budget(budget_usd: float | None) -> float | None:
@@ -1038,7 +1115,7 @@ def _build_options(
     tools = ["Read", "Grep", "Glob", "Write", "Edit", "Bash"]
     extra = {}
     if session_id and create_sdk_mcp_server is not None:
-        tools.extend([REOPEN_GATE_TOOL, OFFER_LANGUAGE_TOOL])
+        tools.extend([REOPEN_GATE_TOOL, OFFER_LANGUAGE_TOOL, REVIEW_BPMN_TOOL])
         extra["mcp_servers"] = {"wizard": _wizard_tools(session_id)}
     if config.agent_bridge_socket():
         # The agent runs in its own container; the SDK starts the bridge's client.
@@ -1505,6 +1582,12 @@ class Turn:
 
     def __init__(self, user_message: str) -> None:
         self.user_message = user_message
+        #: Tells one turn from the next (the review_bpmn tool's cycle limit).
+        self.id = uuid.uuid4().hex
+        #: The digest of the workflow the turn's diagram was drawn from when it
+        #: started ("" when none was drawn): the review_bpmn limit's other witness
+        #: of a change, besides the workflow at the time of the call.
+        self.workflow_digest = ""
         self.started_at = time.time()
         self.frames: list[str] = []
         self.finished = False
