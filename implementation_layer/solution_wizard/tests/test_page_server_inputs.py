@@ -6,7 +6,6 @@ from __future__ import annotations
 import json
 
 import pytest
-
 from test_package_test_page import Page, _scaffold  # noqa: E402
 
 #: Stands in for the entrypoint: echoes what the run was given.
@@ -64,6 +63,24 @@ def test_the_answer_names_the_inputs_that_can_be_previewed(page):
     assert answer["inputs"] == [
         {"name": "a.pdf", "url": f"/api/runs/{answer['run_id']}/inputs/a.pdf"}
     ]
+
+
+@pytest.mark.parametrize("other", ["z.pdf", "z.docx"])
+def test_multiple_documents_do_not_preview_an_unmatched_original(page, other):
+    # Output order need not match upload order. A Word file must count too,
+    # even though it cannot itself be previewed.
+    (page.poc / "run_poc.py").write_text(
+        "from pathlib import Path\n"
+        "import json\n"
+        "Path('output/a_result.json').write_text(json.dumps({'invoice': 'a'}))\n",
+        encoding="utf-8",
+    )
+
+    status, answer = page.run(files=[(other, b"other document"), ("a.pdf", b"%PDF-a")])
+
+    assert status == 200 and answer["ok"]
+    assert answer["result"] == {"invoice": "a"}
+    assert answer["inputs"] == []
 
 
 @pytest.mark.parametrize(

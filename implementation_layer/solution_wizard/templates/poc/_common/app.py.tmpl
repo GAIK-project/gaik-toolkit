@@ -804,11 +804,13 @@ class Solution:
             "source_trace": self._read_json(
                 run_dir, next((o["name"] for o in outputs if o["name"].endswith(_TRACE_ENDING)), "")
             ),
-            # The files the page can show beside the result.
+            # There is no result-to-input mapping for a batch. Only a single
+            # uploaded document can safely be shown beside the selected result;
+            # output order need not be the order the files were uploaded in.
             "inputs": [
                 {"name": name, "url": f"/api/runs/{run_id}/inputs/{quote(name)}"}
                 for name in sent
-                if Path(name).suffix.lower() in _PREVIEW_TYPES
+                if len(sent) == 1 and Path(name).suffix.lower() in _PREVIEW_TYPES
             ],
         }
         if timed_out:

@@ -1,6 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import { spawn, type ChildProcess } from "node:child_process";
-import { cpSync, copyFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -110,6 +110,24 @@ test.describe("PoC page: extraction", () => {
     await expect(page.locator("#result-body")).toContainText("Payment due");
     await expect(page.locator("#result-body")).not.toContainText("Reference");
     await expect(page.locator("#result-body")).not.toContainText("77810");
+  });
+
+  test("a batch does not show an unrelated original beside its record", async ({ page }, testInfo) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(served.url);
+    await page.setInputFiles("#files", [
+      { name: "z.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-other") },
+      { name: "invoice.pdf", mimeType: "application/pdf", buffer: readFileSync(INVOICE) },
+    ]);
+    await runWith(page, []);
+
+    await expect(page.locator("#result-body")).toContainText("LCS-7781");
+    await expect(page.locator("#preview")).toBeHidden();
+    await expect(page.locator("#preview")).not.toHaveAttribute("src");
+    await page.screenshot({ path: testInfo.outputPath("batch-desktop.png"), fullPage: true });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(page.locator("#preview")).toBeHidden();
+    await page.screenshot({ path: testInfo.outputPath("batch-mobile.png"), fullPage: true });
   });
 
   test("a pending-decision file is listed for download, with no controls on the page", async ({ page }) => {
