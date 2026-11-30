@@ -7,6 +7,7 @@ means, using the two checks the reviewer named plus the two files the report
 found missing.
 """
 
+import json
 from pathlib import Path
 
 from wizard_api.services.poc_service import package_is_ready, package_problems
@@ -439,3 +440,58 @@ def test_a_manifest_hash_does_not_make_a_changed_test_page_pass(tmp_path):
         "earlier version of it, or the file was changed afterwards. Generate the package "
         "again to update it",
     ]
+
+
+# ---------------------------------------------------------------------------
+# The page shows sources: the run must write them
+# ---------------------------------------------------------------------------
+
+
+def _page(poc: str, *, evidence: bool) -> None:
+    ui = Path(poc) / "ui"
+    ui.mkdir()
+    page = {"view": "extraction", "evidence": evidence, "out_of_scope": ""}
+    (ui / "solution.json").write_text(json.dumps({"page": page}), encoding="utf-8")
+
+
+TRACING_ENTRYPOINT = WIRED_ENTRYPOINT + (
+    "trace_path = output_dir / f'{input_file.stem}_source_trace.json'\n"
+)
+
+
+def test_a_page_that_shows_sources_needs_a_run_that_writes_them(tmp_path):
+    poc = _package(tmp_path)
+    _page(poc, evidence=True)
+
+    problems = package_problems(poc)
+
+    assert any("_source_trace.json" in problem for problem in problems), problems
+
+
+def test_a_run_that_writes_the_trace_file_is_no_problem(tmp_path):
+    poc = _package(tmp_path, entrypoint=TRACING_ENTRYPOINT)
+    _page(poc, evidence=True)
+    assert package_problems(poc) == []
+
+
+def test_the_trace_may_be_written_by_a_module_beside_the_entrypoint(tmp_path):
+    poc = _package(tmp_path)
+    (Path(poc) / "tracing.py").write_text("NAME = 'x_source_trace.json'\n", encoding="utf-8")
+    _page(poc, evidence=True)
+    assert package_problems(poc) == []
+
+
+def test_a_page_without_sources_or_without_a_page_needs_no_trace(tmp_path):
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    with_page = _package(tmp_path / "a")
+    _page(with_page, evidence=False)
+    assert package_problems(with_page) == []
+    assert package_problems(_package(tmp_path / "b")) == []
+
+
+def test_an_unreadable_page_description_is_no_trace_problem(tmp_path):
+    poc = _package(tmp_path)
+    (Path(poc) / "ui").mkdir()
+    (Path(poc) / "ui" / "solution.json").write_text("{not json", encoding="utf-8")
+    assert package_problems(poc) == []
