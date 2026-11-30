@@ -262,6 +262,17 @@ def test_the_wizard_apis_own_way_in_takes_all_it_sends(signal):
         assert resp.status == 200
 
 
+def test_the_collectors_mark_is_not_stored_with_the_trace():
+    trace_id, spans = _wizard_chat_trace()
+    _post_spans("wizard-v2-api", spans, environment="marked", own_way_in=True)
+    trace = _find_trace(trace_id)
+    # The mark did its work: the text is there. Resource attributes become the trace's tags, and the
+    # mark is not among them or anywhere else in what MLflow stored.
+    assert "mlflow.spanInputs" in _span_attributes(trace, "wizard.turn")
+    assert trace["trace_info"]["tags"]["deployment.environment.name"] == "marked"
+    assert MARK not in json.dumps(trace)
+
+
 def test_span_text_on_another_span_of_the_wizard_api_is_dropped():
     # The exception is for the chat turn and the chat request, not for the service's every span.
     trace_id, spans = _wizard_chat_trace()
