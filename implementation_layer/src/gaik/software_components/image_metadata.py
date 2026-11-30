@@ -42,6 +42,11 @@ from __future__ import annotations
 import io
 import logging
 import struct
+from collections.abc import Iterator
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from PIL import Image
 
 logger = logging.getLogger(__name__)
 
@@ -124,10 +129,12 @@ def _scan_end(data: bytes, i: int) -> int | None:
             return i
 
 
-def _jpeg(data: bytes) -> tuple[bytes, list[str]] | None:
-    out = [_SOI]
-    removed: list[str] = []
+def _jpeg(data: bytes) -> tuple[bytes, dict[str, None]] | None:
+    view = memoryview(data)
+    out = bytearray(_SOI)
+    removed: dict[str, None] = {}
     orientation: int | None = None
+    exif_at = len(out)
     n, i = len(data), 2
     while True:
         if i >= n or data[i] != 0xFF:
@@ -138,54 +145,56 @@ def _jpeg(data: bytes) -> tuple[bytes, list[str]] | None:
             return None
         marker, i = data[i], i + 1
         if marker == _EOI:
-            out.append(b"\xff\xd9")
+            out += b"\xff\xd9"
             if i < n:
-                removed.append(TRAILING)
+                removed[TRAILING] = None
             break
         if marker in _RST or marker == 0x01:
-            out.append(bytes([0xFF, marker]))
+            out += view[i - 2 : i]
             continue
         if i + 2 > n:
             return None
         (length,) = struct.unpack_from(">H", data, i)
-        end = i + length
+        start, end = i - 2, i + length  # with the marker, whose 0xFF can be a fill byte
         if length < 2 or end > n:
             return None
-        segment, payload, i = b"\xff" + data[i - 1 : end], data[i + 2 : end], end
+        payload, i = data[i + 2 : end], end
         if marker == _SOS:
             scan_end = _scan_end(data, i)
             if scan_end is None:
                 return None
-            out += [segment, data[i:scan_end]]
+            out += view[start:scan_end]
             i = scan_end
         elif marker == _APP0 and payload.startswith(b"JFIF\x00") and len(payload) >= 14:
             # The JFIF header alone: version, density; no thumbnail, nothing after.
-            out.append(_segment(_APP0, payload[:12] + b"\x00\x00"))
+            first = len(out) == len(_SOI)
+            out += _segment(_APP0, payload[:12] + b"\x00\x00")
+            if first:
+                exif_at = len(out)
             if len(payload) > 14:
-                removed.append(OTHER)
+                removed[OTHER] = None
         elif marker == _APP14 and payload.startswith(b"Adobe") and len(payload) >= 12:
             # Version, flags and colour transform: 12 bytes; nothing after.
-            out.append(_segment(_APP14, payload[:12]))
+            out += _segment(_APP14, payload[:12])
             if len(payload) > 12:
-                removed.append(OTHER)
+                removed[OTHER] = None
         elif marker in _JPEG_KEEP or (marker == _APP2 and payload.startswith(_ICC)):
-            out.append(segment)
+            out += view[start:end]
         elif marker == _APP1 and payload.startswith(_EXIF_HEADER):
             orientation = orientation or _tiff_orientation(payload)
-            removed.append(EXIF)
+            removed[EXIF] = None
         elif marker == _APP1:
-            removed.append(XMP)
+            removed[XMP] = None
         elif marker == _APP13:
-            removed.append(IPTC)
+            removed[IPTC] = None
         elif marker == _COM:
-            removed.append(COMMENT)
+            removed[COMMENT] = None
         else:
-            removed.append(OTHER)
+            removed[OTHER] = None
     if orientation and orientation != 1:
         # After SOI and a JFIF APP0, where readers look for it.
-        at = 2 if len(out) > 1 and out[1][1:2] == bytes([_APP0]) else 1
-        out.insert(at, _segment(_APP1, _EXIF_HEADER + _orientation_exif(orientation)))
-    return b"".join(out), removed
+        out[exif_at:exif_at] = _segment(_APP1, _EXIF_HEADER + _orientation_exif(orientation))
+    return bytes(out), removed
 
 
 # --- PNG ------------------------------------------------------------------
@@ -211,11 +220,12 @@ def _png_chunk(kind: bytes, payload: bytes) -> bytes:
     return struct.pack(">I", len(payload)) + kind + payload + struct.pack(">I", crc)
 
 
-def _png(data: bytes) -> tuple[bytes, list[str]] | None:
-    out = [_PNG]
-    removed: list[str] = []
+def _png(data: bytes) -> tuple[bytes, dict[str, None]] | None:
+    view = memoryview(data)
+    out = bytearray(_PNG)
+    removed: dict[str, None] = {}
     orientation: int | None = None
-    first_idat: int | None = None
+    exif_at: int | None = None
     i = len(_PNG)
     while True:
         if i + 12 > len(data):
@@ -229,27 +239,26 @@ def _png(data: bytes) -> tuple[bytes, list[str]] | None:
             name_end = data.find(b"\x00", i + 8, i + 8 + min(length, 80))
             if name_end < 0:
                 return None
-            out.append(_png_chunk(kind, b"ICC profile" + data[name_end : end - 4]))
-        elif kind == b"IDAT" and first_idat is None:
-            first_idat = len(out)
-            out.append(data[i:end])
+            out += _png_chunk(kind, b"ICC profile" + data[name_end : end - 4])
         elif kind in _PNG_KEEP and (_PNG_KEEP[kind] is None or length <= _PNG_KEEP[kind]):
-            out.append(data[i:end])
+            if kind == b"IDAT" and exif_at is None:
+                exif_at = len(out)
+            out += view[i:end]
         elif kind[:1].isupper():
             return None  # a critical chunk not known here: not walked, saved again
         else:
             if kind == b"eXIf":
                 orientation = orientation or _tiff_orientation(data[i + 8 : end - 4])
-            removed.append(_PNG_NAMES.get(kind, OTHER))
+            removed[_PNG_NAMES.get(kind, OTHER)] = None
         i = end
         if kind == b"IEND":
             if i < len(data):
-                removed.append(TRAILING)
+                removed[TRAILING] = None
             break
-    if orientation and orientation != 1 and first_idat is not None:
+    if orientation and orientation != 1 and exif_at is not None:
         # The orientation alone, before the image data, where readers look for it.
-        out.insert(first_idat, _png_chunk(b"eXIf", _orientation_exif(orientation)))
-    return b"".join(out), removed
+        out[exif_at:exif_at] = _png_chunk(b"eXIf", _orientation_exif(orientation))
+    return bytes(out), removed
 
 
 # --- WebP -----------------------------------------------------------------
@@ -261,31 +270,28 @@ _VP8X_EXIF, _VP8X_XMP, _VP8X_ALPHA = 0x08, 0x04, 0x10
 _VP8X_SIZE = 10
 
 
-def _riff_chunks(data: bytes, start: int, end: int) -> list[tuple[bytes, bytes]] | None:
-    """The (fourcc, payload) chunks between ``start`` and ``end``."""
-    chunks = []
+def _riff_chunks(data: bytes, start: int, end: int) -> Iterator[tuple[bytes, int, int]]:
+    """Each chunk between ``start`` and ``end``: its fourcc and where its payload is."""
     i = start
     while i < end:
         if i + 8 > end:
-            return None
+            raise ValueError("a RIFF chunk is cut short")
         kind, size = struct.unpack_from("<4sI", data, i)
         if i + 8 + size > end:
-            return None
-        chunks.append((kind, data[i + 8 : i + 8 + size]))
+            raise ValueError("a RIFF chunk is cut short")
+        yield kind, i + 8, i + 8 + size
         i += 8 + size + (size & 1)
-    return chunks
 
 
-def _riff_chunk(kind: bytes, payload: bytes) -> bytes:
-    return kind + struct.pack("<I", len(payload)) + payload + (b"\x00" if len(payload) & 1 else b"")
+def _add_riff_chunk(out: bytearray, kind: bytes, payload: bytes | bytearray | memoryview) -> None:
+    out += kind + struct.pack("<I", len(payload))
+    out += payload
+    if len(payload) & 1:
+        out.append(0)
 
 
-def _webp_vp8x(chunks: list[tuple[bytes, bytes]]) -> bytes | None:
-    """A VP8X chunk for a simple WebP (one VP8 or VP8L image), or None."""
-    images = [(kind, payload) for kind, payload in chunks if kind in _WEBP_KEEP]
-    if len(images) != 1 or images[0][0] not in (b"VP8 ", b"VP8L"):
-        return None
-    kind, image = images[0]
+def _webp_vp8x(kind: bytes, image: bytes) -> bytes | None:
+    """A VP8X payload for a simple WebP (one VP8 or VP8L image), or None."""
     flags = 0
     if kind == b"VP8L":  # signature, then 14 bits each of width-1 and height-1, alpha
         if len(image) < 5 or image[0] != 0x2F:
@@ -293,62 +299,76 @@ def _webp_vp8x(chunks: list[tuple[bytes, bytes]]) -> bytes | None:
         (bits,) = struct.unpack_from("<I", image, 1)
         width, height = (bits & 0x3FFF) + 1, ((bits >> 14) & 0x3FFF) + 1
         flags = _VP8X_ALPHA if bits & (1 << 28) else 0
-    else:  # a key frame: frame tag, start code, 14-bit width and height
+    elif kind == b"VP8 ":  # a key frame: frame tag, start code, 14-bit width and height
         if len(image) < 10 or image[3:6] != b"\x9d\x01\x2a":
             return None
         width = struct.unpack_from("<H", image, 6)[0] & 0x3FFF
         height = struct.unpack_from("<H", image, 8)[0] & 0x3FFF
+    else:
+        return None
     if not width or not height:
         return None
     size = (width - 1).to_bytes(3, "little") + (height - 1).to_bytes(3, "little")
-    return _riff_chunk(b"VP8X", bytes([flags, 0, 0, 0]) + size)
+    return bytes([flags, 0, 0, 0]) + size
 
 
-def _webp(data: bytes) -> tuple[bytes, list[str]] | None:
+def _webp(data: bytes) -> tuple[bytes, dict[str, None]] | None:
     if len(data) < 12 or data[8:12] != b"WEBP":
         return None
     (size,) = struct.unpack_from("<I", data, 4)
     riff_end = 8 + size
     if riff_end > len(data) or size < 4:
         return None
-    chunks = _riff_chunks(data, 12, riff_end)
-    if chunks is None:
-        return None
-    removed = [TRAILING] if len(data) > riff_end else []
-    kept: list[bytes] = []
+    view = memoryview(data)
+    removed: dict[str, None] = {TRAILING: None} if len(data) > riff_end else {}
+    out = bytearray(b"RIFF\x00\x00\x00\x00WEBP")
+    body = len(out)  # where the first kept chunk starts
+    kept = 0
+    first = (b"", b"")  # its kind and the start of its payload
     orientation: int | None = None
-    for kind, payload in chunks:
-        if kind not in _WEBP_KEEP:
-            if kind == b"EXIF":
-                orientation = orientation or _tiff_orientation(payload)
-            removed.append({b"EXIF": EXIF, b"XMP ": XMP}.get(kind, OTHER))
-            continue
-        if kind == b"VP8X":
-            if len(payload) != _VP8X_SIZE:
-                return None
-            payload = bytes([payload[0] & ~(_VP8X_EXIF | _VP8X_XMP)]) + payload[1:]
-        elif kind == b"ANMF":
-            frame = _riff_chunks(payload, _ANMF_HEADER, len(payload))
-            if frame is None or len(payload) < _ANMF_HEADER:
-                return None
-            parts = [_riff_chunk(k, p) for k, p in frame if k in _ANMF_KEEP]
-            if len(parts) < len(frame):
-                removed.append(OTHER)
-            payload = payload[:_ANMF_HEADER] + b"".join(parts)
-        kept.append(_riff_chunk(kind, payload))
+    try:
+        for kind, start, end in _riff_chunks(data, 12, riff_end):
+            if kind not in _WEBP_KEEP:
+                if kind == b"EXIF":
+                    orientation = orientation or _tiff_orientation(data[start:end])
+                removed[{b"EXIF": EXIF, b"XMP ": XMP}.get(kind, OTHER)] = None
+                continue
+            payload: bytes | bytearray | memoryview = view[start:end]
+            if kind == b"VP8X":
+                if len(payload) != _VP8X_SIZE:
+                    return None
+                payload = bytes([payload[0] & ~(_VP8X_EXIF | _VP8X_XMP)]) + payload[1:]
+            elif kind == b"ANMF":
+                if len(payload) < _ANMF_HEADER:
+                    return None
+                payload = bytearray(payload[:_ANMF_HEADER])
+                for part, part_start, part_end in _riff_chunks(data, start + _ANMF_HEADER, end):
+                    if part in _ANMF_KEEP:
+                        _add_riff_chunk(payload, part, view[part_start:part_end])
+                    else:
+                        removed[OTHER] = None
+            if not kept:
+                first = (kind, data[start : min(end, start + 10)])
+            kept += 1
+            _add_riff_chunk(out, kind, payload)
+            del payload  # a frame's is a copy
+    except ValueError:
+        return None
     if not kept:
         return None
     if orientation and orientation != 1:
         # The orientation alone, flagged in VP8X (added for a simple WebP).
-        if kept[0][:4] != b"VP8X":
-            vp8x = _webp_vp8x(chunks)
+        if first[0] != b"VP8X":
+            vp8x = _webp_vp8x(*first) if kept == 1 else None
             if vp8x is None:
                 return None
-            kept.insert(0, vp8x)
-        kept[0] = kept[0][:8] + bytes([kept[0][8] | _VP8X_EXIF]) + kept[0][9:]
-        kept.append(_riff_chunk(b"EXIF", _orientation_exif(orientation)))
-    body = b"WEBP" + b"".join(kept)
-    return b"RIFF" + struct.pack("<I", len(body)) + body, removed
+            chunk = bytearray()
+            _add_riff_chunk(chunk, b"VP8X", vp8x)
+            out[body:body] = chunk
+        out[body + 8] |= _VP8X_EXIF
+        _add_riff_chunk(out, b"EXIF", _orientation_exif(orientation))
+    struct.pack_into("<I", out, 4, len(out) - 8)
+    return bytes(out), removed
 
 
 # --- GIF ------------------------------------------------------------------
@@ -363,15 +383,16 @@ _GIF_LOOPING = (b"NETSCAPE2.0", b"ANIMEXTS1.0")
 
 
 def _sub_blocks(data: bytes, i: int) -> tuple[list[bytes], int]:
-    """The GIF data sub-blocks starting at ``i`` and the index after them."""
-    blocks = []
+    """The first three GIF data sub-blocks starting at ``i``, and the index after them all."""
+    blocks: list[bytes] = []
     while True:
         size = data[i]
         if i + 1 + size > len(data):
             raise IndexError
         if size == 0:
             return blocks, i + 1
-        blocks.append(data[i + 1 : i + 1 + size])
+        if len(blocks) < 3:
+            blocks.append(data[i + 1 : i + 1 + size])
         i += 1 + size
 
 
@@ -416,14 +437,14 @@ def _gif_lzw(indices, gif_module) -> bytes:
     return written[10:]
 
 
-def _gif(data: bytes) -> tuple[bytes, list[str]] | None:
+def _gif(data: bytes) -> tuple[bytes, dict[str, None]] | None:
     if len(data) < 13 or data[:6] not in (b"GIF87a", b"GIF89a"):
         return None
     try:
         from PIL import GifImagePlugin, Image
     except ImportError:
         return None
-    removed: list[str] = []
+    removed: dict[str, None] = {}
     frames: list[_GifFrame] = []
     loop: int | None = None
     control = None
@@ -436,7 +457,7 @@ def _gif(data: bytes) -> tuple[bytes, list[str]] | None:
             block = data[i]
             if block == 0x3B:  # trailer
                 if i + 1 < len(data):
-                    removed.append(TRAILING)
+                    removed[TRAILING] = None
                 break
             if block == 0x2C:  # image descriptor
                 left, top, w, h, packed = struct.unpack_from("<HHHHB", data, i + 1)
@@ -458,7 +479,7 @@ def _gif(data: bytes) -> tuple[bytes, list[str]] | None:
                     packed, delay, index = struct.unpack("<BHB", blocks[0])
                     control = (packed & 0x1D, delay, index if packed & 0x01 else 0)
                     if len(blocks) > 1 or packed & ~0x1D:
-                        removed.append(OTHER)
+                        removed[OTHER] = None
                 elif (
                     label == 0xFF
                     and blocks
@@ -470,11 +491,11 @@ def _gif(data: bytes) -> tuple[bytes, list[str]] | None:
                 ):
                     (loop,) = struct.unpack_from("<H", blocks[1], 1)
                     if len(blocks) > 2:
-                        removed.append(OTHER)
+                        removed[OTHER] = None
                 elif label == 0xF9:
                     return None  # a graphic control not read here
                 else:
-                    removed.append({0xFE: COMMENT}.get(label, OTHER))
+                    removed[{0xFE: COMMENT}.get(label, OTHER)] = None
             else:
                 return None
     except (IndexError, struct.error):
@@ -499,6 +520,7 @@ def _gif(data: bytes) -> tuple[bytes, list[str]] | None:
                 global_used |= used
             frame.used = used
             lzw.append(_gif_lzw(indices, GifImagePlugin))
+            del indices  # before the next frame is decoded
     except Exception:  # noqa: BLE001 - not readable here: the caller decides
         return None
 
@@ -507,7 +529,7 @@ def _gif(data: bytes) -> tuple[bytes, list[str]] | None:
         for n in used:
             kept[3 * n : 3 * n + 3] = table[3 * n : 3 * n + 3]
         if kept != table:
-            removed.append(OTHER)
+            removed[OTHER] = None
         return bytes(kept)
 
     out = [
@@ -542,10 +564,24 @@ _TIFF_COMPRESSIONS = frozenset(
 )
 
 
+def _upright(image: Image.Image) -> Image.Image:
+    """The decoded pixels turned upright, as an image with none of the file's tags.
+
+    The pixels are not copied, unless they have to be turned.
+    """
+    from PIL import ImageOps
+
+    ImageOps.exif_transpose(image, in_place=True)
+    image.load()
+    upright = image._new(image.im)  # what Image.copy() returns, around the same pixels
+    upright.info = {}  # Pillow writes some info entries back (a JPEG's comment, say)
+    return upright
+
+
 def _resave(data: bytes, tiff: bool) -> tuple[bytes, list[str]] | None:
     """The image saved again by Pillow without its tags, or None."""
     try:
-        from PIL import Image, ImageOps, ImageSequence, TiffImagePlugin
+        from PIL import Image, ImageSequence, TiffImagePlugin
     except ImportError:
         return None
     try:
@@ -572,15 +608,12 @@ def _resave(data: bytes, tiff: bool) -> tuple[bytes, list[str]] | None:
                             if frame.info.get(key):
                                 options[key] = frame.info[key]
                         # Turned upright here, so the page needs no orientation tag.
-                        page = ImageOps.exif_transpose(frame).copy()
-                        page.info = {}  # Pillow writes some info entries back
-                        page.save(writer, format="TIFF", **options)
+                        _upright(frame).save(writer, format="TIFF", **options)
                         writer.newFrame()
                 return out.getvalue(), [TIFF_TAGS]
             if frames > 1:
                 return None  # an animation the walk could not follow: not re-encoded here
-            upright = ImageOps.exif_transpose(image).copy()
-            upright.info = {}  # Pillow writes a JPEG's comment back from it
+            upright = _upright(image)
             options = {
                 key: image.info[key]
                 for key in ("icc_profile", "transparency")
