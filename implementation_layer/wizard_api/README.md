@@ -568,7 +568,9 @@ The text is two attributes, under MLflow's own names for a span's input and outp
 request's own span, which is where MLflow reads a trace's request and response. A reply
 that ends after the user left is on `wizard.turn` only, as the request's span has ended.
 The message is what the user sent, without the gate context and notes the agent gets
-with it; the reply is what the transcript keeps. Each is cut at 20 000 characters, with
+with it; the reply is what the transcript keeps when the turn ends, the server's own
+notes in it (a restart, a reopened gate, a stop) included. A usage-limit notice the
+server adds to the stored reply after the turn is not in it. Each is cut at 20 000 characters, with
 `gaik.content.message.truncated` or `gaik.content.reply.truncated` set when it was. Nothing else anyone wrote is on a span: not a
 tool's input or output, a file's content or the reason given for reopening a gate, and
 the `chat <model>` spans stay numbers only.
