@@ -48,8 +48,8 @@ processors:
         statements:
           - set(log.attributes["enduser.pseudo.id"], SHA256(Concat(["${env:PSEUDONYM_KEY}", log.attributes["enduser.id"]], ""))) where log.attributes["enduser.id"] != nil
           - delete_matching_keys(log.attributes, "^enduser\\.id$$")
-          # The masked or hashed value is worked out apart, the field is removed from the record wherever
-          # it stands, and the value is written back once.
+          # These rules act on the log record's own attributes. The masked or hashed value is worked out
+          # apart, the field is removed from among them, and the value is written back once.
           - set(log.cache["client.address"], log.attributes["client.address"])
           - replace_pattern(log.cache["client.address"], "^(\\d+\\.\\d+\\.\\d+)\\.\\d+$$", "$${1}.0")
           - replace_pattern(log.cache["client.address"], "^([0-9a-fA-F]*:[0-9a-fA-F]*:[0-9a-fA-F]*):.*$$", "$${1}::")
@@ -74,8 +74,8 @@ processors:
         statements:
           - set(span.attributes["enduser.pseudo.id"], SHA256(Concat(["${env:PSEUDONYM_KEY}", span.attributes["enduser.id"]], ""))) where span.attributes["enduser.id"] != nil
           - delete_matching_keys(span.attributes, "^enduser\\.id$$")
-          # The masked or hashed value is worked out apart, the field is removed from the record wherever
-          # it stands, and the value is written back once.
+          # These rules act on the span's own attributes. The masked or hashed value is worked out
+          # apart, the field is removed from among them, and the value is written back once.
           - set(span.cache["client.address"], span.attributes["client.address"])
           - replace_pattern(span.cache["client.address"], "^(\\d+\\.\\d+\\.\\d+)\\.\\d+$$", "$${1}.0")
           - replace_pattern(span.cache["client.address"], "^([0-9a-fA-F]*:[0-9a-fA-F]*:[0-9a-fA-F]*):.*$$", "$${1}::")
