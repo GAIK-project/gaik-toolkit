@@ -18,6 +18,9 @@ import urllib.request
 import pytest
 
 COLLECTOR = "http://127.0.0.1:4318"
+# The wizard API's own way in, and the token it asks for (the compose stack's local-only value).
+WIZARD_API_WAY_IN = "http://127.0.0.1:4321"
+WIZARD_API_TOKEN = os.environ.get("OTLP_WIZARD_API_TOKEN", "wizard-api-local-only")
 MLFLOW = "http://127.0.0.1:5000"
 PROM = "http://127.0.0.1:9090"
 EXPERIMENT = os.environ.get("MLFLOW_TRACES_EXPERIMENT_ID", "0")
@@ -74,18 +77,25 @@ def _send_span(service: str, *extra: dict, environment: str | None = None) -> st
     return f"tr-{trace_id}"
 
 
-def _post_spans(service: str, spans: list[dict], *more_resource: dict,
-                environment: str | None = None) -> None:
-    """Send the spans in one request: they reach MLflow, or are left out, together."""
-    resource = [_attr("service.name", service), *more_resource]
+def _post_spans(service: str | None, spans: list[dict], *more_resource: dict,
+                environment: str | None = None, own_way_in: bool = False) -> None:
+    """Send the spans in one request: they reach MLflow, or are left out, together.
+
+    own_way_in sends them as the wizard API does, to its own receiver with its token; otherwise they
+    go to the receiver every producer shares. A service of None names none.
+    """
+    resource = [*([_attr("service.name", service)] if service else []), *more_resource]
     if environment:
         resource.append(_attr("deployment.environment.name", environment))
     body = {"resourceSpans": [{
         "resource": {"attributes": resource},
         "scopeSpans": [{"scope": {"name": "test"}, "spans": spans}],
     }]}
-    req = urllib.request.Request(f"{COLLECTOR}/v1/traces", data=json.dumps(body).encode(),
-                                 headers={"Content-Type": "application/json"})
+    headers = {"Content-Type": "application/json"}
+    if own_way_in:
+        headers["Authorization"] = f"Bearer {WIZARD_API_TOKEN}"
+    req = urllib.request.Request(f"{WIZARD_API_WAY_IN if own_way_in else COLLECTOR}/v1/traces",
+                                 data=json.dumps(body).encode(), headers=headers)
     with urllib.request.urlopen(req, timeout=5) as resp:
         assert resp.status == 200
 
@@ -180,7 +190,7 @@ def _span_attributes(trace: dict, name: str) -> dict:
 
 def test_the_wizard_apis_message_and_reply_text_reach_mlflow():
     trace_id, spans = _wizard_chat_trace()
-    _post_spans("wizard-v2-api", spans)
+    _post_spans("wizard-v2-api", spans, own_way_in=True)
     trace = _find_trace(trace_id)
     # The trace's request and response, which MLflow reads from the root span, as the text was written.
     assert trace["trace_info"]["request_preview"] == "What is on the café’s invoice?\nThanks."
@@ -214,7 +224,7 @@ def test_span_text_on_another_span_of_the_wizard_api_is_dropped():
                   "name": "chat synthetic-model", "kind": 3, "attributes": list(elsewhere)}
     [endpoint] = [s for s in spans if s["name"] == "fastapi.endpoint"]
     endpoint["attributes"] += elsewhere
-    _post_spans("wizard-v2-api", [*spans, model_call])
+    _post_spans("wizard-v2-api", [*spans, model_call], own_way_in=True)
     trace = _find_trace(trace_id)
     assert "must not be stored" not in json.dumps(trace)
     for name in ("chat synthetic-model", "fastapi.endpoint"):
@@ -232,7 +242,7 @@ def test_span_text_on_a_span_event_is_dropped_also_from_the_wizard_api():
         "attributes": [_attr("mlflow.spanInputs", "event text that must not be stored"),
                        _attr("mlflow.spanOutputs", "event text that must not be stored")],
     }]
-    _post_spans("wizard-v2-api", spans)
+    _post_spans("wizard-v2-api", spans, own_way_in=True)
     trace = _find_trace(trace_id)
     assert "must not be stored" not in json.dumps(trace)
     # The span's own text, which is allowed, is still there.
@@ -240,16 +250,10 @@ def test_span_text_on_a_span_event_is_dropped_also_from_the_wizard_api():
 
 
 def test_span_text_from_a_producer_that_names_no_service_is_dropped():
-    # The exception is for one named service: a span that names none is not it.
+    # The exception is for one named service: a span that names none is not it, also when it comes
+    # in by the wizard API's own way in.
     trace_id, spans = _wizard_chat_trace()
-    body = {"resourceSpans": [{
-        "resource": {"attributes": [_attr("deployment.environment.name", "nameless")]},
-        "scopeSpans": [{"scope": {"name": "test"}, "spans": spans}],
-    }]}
-    req = urllib.request.Request(f"{COLLECTOR}/v1/traces", data=json.dumps(body).encode(),
-                                 headers={"Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=5) as resp:
-        assert resp.status == 200
+    _post_spans(None, spans, environment="nameless", own_way_in=True)
     trace = _find_trace(trace_id)
     assert "invoice" not in json.dumps(trace, ensure_ascii=False).lower()
     assert "mlflow.spanInputs" not in _span_attributes(trace, "wizard.turn")
@@ -259,7 +263,7 @@ def test_the_wizard_apis_gen_ai_content_is_dropped_like_everyones():
     # Only the span inputs and outputs are excepted, not the service as a whole.
     trace_id, spans = _wizard_chat_trace(_attr("gen_ai.input.messages", "prompt text that must not be stored"),
                                          _attr("gen_ai.prompt.0.content", "prompt text that must not be stored"))
-    _post_spans("wizard-v2-api", spans)
+    _post_spans("wizard-v2-api", spans, own_way_in=True)
     trace = _find_trace(trace_id)
     assert "must not be stored" not in json.dumps(trace)
     assert "gen_ai.input.messages" not in _span_attributes(trace, "wizard.turn")
