@@ -252,6 +252,53 @@ def test_an_audit_row_and_a_trace_share_the_pseudonym():
     assert identity not in audit
 
 
+@pytest.mark.skipif(not _up(), reason="compose stack not running")
+def test_an_identity_field_given_twice_is_hidden_twice():
+    # An OTLP attribute list can name a key more than once; none of the raw values may be stored.
+    trace_id = secrets.token_hex(16)
+    service = f"pseudonym-test-{secrets.token_hex(4)}"
+    resource = {"attributes": [_s("service.name", service)]}
+    raw = ("first@example.com", "second@example.com", "192.0.2.10", "192.0.2.77", "session-one", "session-two")
+    twice = [_s("enduser.id", raw[0]), _s("enduser.id", raw[1]),
+             _s("client.address", raw[2]), _s("client.address", raw[3]),
+             _s("gaik.session.id", raw[4]), _s("gaik.session.id", raw[5])]
+    _post("/v1/logs", {"resourceLogs": [{"resource": resource, "scopeLogs": [{"logRecords": [{
+        "traceId": trace_id,
+        "attributes": [_s("gaik.event.class", "audit"), _s("event.name", "auth.login"),
+                       _s("gaik.audit.outcome", "success"), *twice],
+    }]}]}]})
+    now = time.time_ns()
+    _post("/v1/traces", {"resourceSpans": [{"resource": resource, "scopeSpans": [{"spans": [{
+        "traceId": trace_id, "spanId": secrets.token_hex(8), "name": "chat", "kind": 3,
+        "startTimeUnixNano": str(now - 1_000_000), "endTimeUnixNano": str(now),
+        "attributes": [_s("gaik.event.class", "llm_call"), *twice],
+    }]}]}]})
+
+    deadline = time.monotonic() + 30
+    row = trace = None
+    while time.monotonic() < deadline and not (row and trace):
+        with psycopg.connect(READER) as conn:
+            row = conn.execute("SELECT actor_pseudo_id, client_address::text, attributes::text"
+                               " FROM collection.audit_events WHERE trace_id = %s", (trace_id,)).fetchone()
+        try:
+            trace = json.load(urllib.request.urlopen(f"{MLFLOW}/api/3.0/mlflow/traces/get?trace_id=tr-{trace_id}",
+                                                     timeout=5))["trace"]
+        except urllib.error.HTTPError as exc:
+            if exc.code != 404:
+                raise
+        time.sleep(1)
+
+    assert row and trace, f"row={row!r} trace={bool(trace)}"
+    stored = json.dumps(trace) + " ".join(str(value) for value in row)
+    assert [value for value in raw if value in stored] == []
+    # What is kept is the pseudonym and the masked address, once.
+    attributes = [a["key"] for a in trace["spans"][0]["attributes"]]
+    for key in ("enduser.pseudo.id", "client.address", "gaik.session.id"):
+        assert attributes.count(key) == 1, key
+    assert "enduser.id" not in attributes
+    assert "192.0.2.0" in stored and len(row[0]) == 64
+
+
 def _routes_module():
     """deploy/compose/mlflow/setup_experiments.py, without the mlflow package it imports."""
     import importlib.util
