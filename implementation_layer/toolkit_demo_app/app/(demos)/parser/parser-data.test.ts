@@ -97,6 +97,21 @@ test("parseInline shows the characters behind HTML entities, except in code", ()
     { t: "code", text: "&lt;b&gt;" },
   ]);
   expect(parseInline("&amp;lt;")).toEqual([{ t: "text", text: "&lt;" }]);
+  expect(parseInline("[docs](https://x.fi/?a=1&amp;b=2)")).toEqual([
+    { t: "link", text: "docs", href: "https://x.fi/?a=1&b=2" },
+  ]);
+});
+
+test("a <br> is a line break inside marks, but not in code or when written as text", () => {
+  expect(parseInline("**one<br>two** `<br>` &lt;br&gt;")).toEqual([
+    { t: "bold", text: "one\ntwo" },
+    { t: "text", text: " " },
+    { t: "code", text: "<br>" },
+    { t: "text", text: " <br>" },
+  ]);
+  expect(
+    outlineOf(parseBlocks("# Research &amp; *Development*<br/>2026"))[0].text,
+  ).toBe("Research & Development 2026");
 });
 
 test("outline and statistics of a document", () => {

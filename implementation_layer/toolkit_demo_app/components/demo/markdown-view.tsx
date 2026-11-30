@@ -1,7 +1,6 @@
 "use client";
 
 import {
-  BR_TAG,
   parseInline,
   splitByQuery,
   type Block,
@@ -30,21 +29,19 @@ function Marked({ text, query }: { text: string; query: string }) {
   );
 }
 
-/** One text of the document; its <br> tags are line breaks. */
-function Inlines({ text, query }: { text: string; query: string }) {
-  return text.split(BR_TAG).map((line, index) => (
-    <Fragment key={index}>
-      {index > 0 && <br />}
-      <InlineMarks text={line} query={query} />
-    </Fragment>
-  ));
-}
+// The addresses a document's link may open; any other is shown as text.
+const SAFE_HREF = /^(https?:|mailto:)/i;
 
-function InlineMarks({ text, query }: { text: string; query: string }) {
+function Inlines({ text, query }: { text: string; query: string }) {
   return (
     <>
       {parseInline(text).map((part, index) => {
-        const inner = <Marked text={part.text} query={query} />;
+        const inner = part.text.split("\n").map((line, lineIndex) => (
+          <Fragment key={lineIndex}>
+            {lineIndex > 0 && <br />}
+            <Marked text={line} query={query} />
+          </Fragment>
+        ));
         switch (part.t) {
           case "bold":
             return <strong key={index}>{inner}</strong>;
@@ -60,6 +57,8 @@ function InlineMarks({ text, query }: { text: string; query: string }) {
               </code>
             );
           case "link":
+            if (!SAFE_HREF.test(part.href))
+              return <span key={index}>{inner}</span>;
             return (
               <a
                 key={index}
