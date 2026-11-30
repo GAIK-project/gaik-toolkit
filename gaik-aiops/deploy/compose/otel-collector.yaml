@@ -62,6 +62,7 @@ processors:
         statements:
           - delete_matching_keys(spanevent.attributes, "^gen_ai\\.(input|output)\\.messages$$")
           - delete_matching_keys(spanevent.attributes, "^gen_ai\\.(prompt|completion)")
+          - delete_matching_keys(spanevent.attributes, "^mlflow\\.span(Inputs|Outputs)$$")
   # MLflow groups traces into a session by the OTel name session.id; the wizard sends its session
   # (one wizard case) as gaik.session.id. Both are pseudonymised above; a producer's own session.id wins.
   # Not a privacy rule, so not in transform/privacy, and the same with or without the OpenBao overlay.

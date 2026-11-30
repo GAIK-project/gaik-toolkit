@@ -55,6 +55,7 @@ processors:
         statements:
           - delete_matching_keys(spanevent.attributes, "^gen_ai\\.(input|output)\\.messages$$")
           - delete_matching_keys(spanevent.attributes, "^gen_ai\\.(prompt|completion)")
+          - delete_matching_keys(spanevent.attributes, "^mlflow\\.span(Inputs|Outputs)$$")
 
   # Keep one entry per request (the response entry carries the request and the outcome).
   filter/openbao:

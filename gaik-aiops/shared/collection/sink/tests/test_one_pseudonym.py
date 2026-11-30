@@ -44,6 +44,8 @@ def test_content_is_dropped_for_every_producer_but_the_wizard_apis_span_inputs_a
     for context in ("span", "spanevent"):
         for pattern in (r'"^gen_ai\\.(input|output)\\.messages$$"', r'"^gen_ai\\.(prompt|completion)"'):
             assert f"- delete_matching_keys({context}.attributes, {pattern})" in content, (context, pattern)
+    # On span events nothing is excepted, the wizard API's span inputs and outputs neither.
+    assert r'- delete_matching_keys(spanevent.attributes, "^mlflow\\.span(Inputs|Outputs)$$")' in content
     # The one rule with an exception names the one service it is for, and the two spans.
     excepted = [s for s in content if " where " in s]
     assert excepted == [
