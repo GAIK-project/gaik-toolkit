@@ -245,7 +245,7 @@ async function route(request: NextRequest): Promise<NextResponse> {
       const { userId } = await accessState();
       const refusal = userId ? await wizardMessageRefusal(userId) : null;
       if (refusal) {
-        console.warn(`[wizard-limit] ${refusal.status} user=${userId}`);
+        console.warn(`[wizard-limit] ${refusal.status}`);
         return reply(
           NextResponse.json(
             { error: refusal.error },

@@ -24,11 +24,10 @@ export function wizardMessagesPerDay(
 
 let limiter: Ratelimit | undefined;
 function getLimiter(): Ratelimit | null {
-  if (limiter) return limiter;
   const url = process.env.UPSTASH_REDIS_REST_URL;
   const token = process.env.UPSTASH_REDIS_REST_TOKEN;
   if (!url || !token) return null;
-  limiter = new Ratelimit({
+  limiter ??= new Ratelimit({
     redis: new Redis({ url, token, retry: LIMITER_RETRY }),
     limiter: Ratelimit.fixedWindow(wizardMessagesPerDay(), "1 d"),
     prefix: "gaik-demo:wizard-day",
@@ -38,8 +37,9 @@ function getLimiter(): Ratelimit | null {
 }
 
 /**
- * Count one message for the user. Null when it may be sent. Without the limit's
- * headers: with them the page counts down seconds instead of saying this text.
+ * Count one message for the user, also one the API then refuses. Null when it may
+ * be sent. Without the limit's headers: with them the page counts down seconds
+ * instead of saying this text.
  */
 export async function wizardMessageRefusal(
   userId: string,
@@ -48,7 +48,7 @@ export async function wizardMessageRefusal(
   const refusal = await checkRateLimit(
     store,
     userId,
-    "You've used today's messages in the first wizard. Wizard V2 is open to you meanwhile.",
+    "You've used today's messages in the first wizard. You can continue after midnight UTC.",
     "[wizard-limit]",
   );
   return refusal && { status: refusal.status, error: refusal.error };
