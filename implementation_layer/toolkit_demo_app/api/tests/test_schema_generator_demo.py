@@ -102,3 +102,26 @@ async def test_generate_schema_returns_preview_and_downloadable_artifacts(monkey
 async def test_generate_schema_rejects_whitespace_only_task() -> None:
     with pytest.raises(HTTPException, match="No extraction task provided"):
         await route.generate_schema(route.GenerateSchemaRequest(user_requirements="   "))
+
+
+@pytest.mark.asyncio
+async def test_a_task_that_names_no_fields_is_refused(monkeypatch) -> None:
+    class FakeSchemaGenerator:
+        item_requirements = None
+
+        def __init__(self, **kwargs):
+            pass
+
+        def generate_schema(self, user_requirements):
+            return create_extraction_model(ExtractionRequirements(use_case_name="x", fields=[]))
+
+        def get_schema_info(self):
+            return {"field_count": 0}
+
+    monkeypatch.setattr(route, "SchemaGenerator", FakeSchemaGenerator)
+    monkeypatch.setattr(route, "get_api_config", lambda: {"api_key": "test", "model": "m"})
+
+    with pytest.raises(HTTPException) as refused:
+        await route.generate_schema(route.GenerateSchemaRequest(user_requirements="hello world"))
+    assert refused.value.status_code == 422
+    assert refused.value.detail == route.NO_FIELDS_DETAIL

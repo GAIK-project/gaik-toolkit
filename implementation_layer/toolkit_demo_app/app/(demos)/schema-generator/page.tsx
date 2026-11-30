@@ -19,6 +19,7 @@ import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { apiFetch, RateLimitError } from "@/lib/api-client";
+import { modelLabel } from "@/lib/model-labels";
 import { useModelSettings } from "@/lib/model-settings-store";
 import { cn } from "@/lib/utils";
 import {
@@ -386,7 +387,7 @@ export default function SchemaGeneratorPage() {
           </div>
         </section>
 
-        <div className="grid gap-6 md:gap-8 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
+        <div className="grid grid-cols-1 gap-6 md:gap-8 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
           <Card className="self-start">
             <CardHeader>
               <CardTitle>The extraction task</CardTitle>
@@ -498,7 +499,7 @@ export default function SchemaGeneratorPage() {
                         {result.field_count} field
                         {result.field_count === 1 ? "" : "s"}
                       </Badge>
-                      <Badge variant="outline">{result.model}</Badge>
+                      <Badge variant="outline">{modelLabel(result.model)}</Badge>
                       <Badge variant="outline">
                         {result.duration_s.toFixed(2)} s
                       </Badge>

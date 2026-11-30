@@ -1,12 +1,13 @@
 "use client";
 
 import {
+  BR_TAG,
   parseInline,
   splitByQuery,
   type Block,
 } from "@/app/(demos)/parser/parser-data";
 import { cn } from "@/lib/utils";
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 
 /** Text with the matches of the search marked. */
 function Marked({ text, query }: { text: string; query: string }) {
@@ -29,7 +30,17 @@ function Marked({ text, query }: { text: string; query: string }) {
   );
 }
 
+/** One text of the document; its <br> tags are line breaks. */
 function Inlines({ text, query }: { text: string; query: string }) {
+  return text.split(BR_TAG).map((line, index) => (
+    <Fragment key={index}>
+      {index > 0 && <br />}
+      <InlineMarks text={line} query={query} />
+    </Fragment>
+  ));
+}
+
+function InlineMarks({ text, query }: { text: string; query: string }) {
   return (
     <>
       {parseInline(text).map((part, index) => {
