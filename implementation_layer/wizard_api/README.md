@@ -543,9 +543,11 @@ A chat turn's spans carry what the user wrote and what the wizard answered only 
 all three hold:
 
 - the session's answer is `stored`;
-- the answer was given to a notice that names the text: `aiops_notice_version` is 2 or
-  more. Version 1 is the first wording of the question, which said the text of messages
-  and replies is not stored; a session that answered it never has its text sent;
+- the answer was given to a notice that names the text: `aiops_notice_version` is 2.
+  Version 1 is the first wording of the question, which said the text of messages
+  and replies is not stored; a session that answered it never has its text sent. What
+  each version says is listed in `session_state.py`, so a later number is not by itself
+  a yes to text, and a version later than the newest one is refused with 422;
 - the deployment sets `WIZARD_AIOPS_RECORD_TEXT=1`. Unset, no session's text is sent.
 
 The web app sends the version of the wording it showed with the answer

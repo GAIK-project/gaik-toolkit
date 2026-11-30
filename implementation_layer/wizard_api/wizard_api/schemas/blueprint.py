@@ -101,7 +101,7 @@ class SessionDetailResponse(BaseModel):
     #: leave the API for the AIOps stack. Only ``stored`` does.
     aiops_recording: str = "not_asked"
     #: The version of the recording notice the answer was given to: 1 said message
-    #: text is not stored, 2 says it is. Text is stored only from version 2 on.
+    #: text is not stored, 2 says it is. Text is stored only for a version that says so.
     aiops_notice_version: int = 1
     versions: list[BlueprintVersionSummary]
     blueprint: BlueprintContent

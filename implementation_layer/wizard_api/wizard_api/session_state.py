@@ -20,11 +20,19 @@ RECORDING_NOT_ASKED = "not_asked"
 #: of its one answer, so text is stored only for a user who was told so.
 NOTICE_WITHOUT_TEXT = 1
 NOTICE_WITH_TEXT = 2
+#: The newest notice there is; an answer cannot name a later one.
+NOTICE_LATEST = NOTICE_WITH_TEXT
+#: Whether each notice told the user that the text is stored. A new notice is
+#: added here with what it says: a later number is not by itself a yes to text.
+_NOTICE_NAMES_TEXT = {NOTICE_WITHOUT_TEXT: False, NOTICE_WITH_TEXT: True}
 
 
 def text_may_be_stored(aiops_recording: str, notice_version: int) -> bool:
-    """Whether the user allowed storing and the notice they answered named the text."""
-    return aiops_recording == RECORDING_STORED and notice_version >= NOTICE_WITH_TEXT
+    """Whether the user allowed storing and the notice they answered named the text.
+
+    A version this code does not know named nothing it can vouch for: no text.
+    """
+    return aiops_recording == RECORDING_STORED and _NOTICE_NAMES_TEXT.get(notice_version, False)
 
 
 #: The step each gate sits on, mirroring the UI's GATE_STEP_TO_API. The browser

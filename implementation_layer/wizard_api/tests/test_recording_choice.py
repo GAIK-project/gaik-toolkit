@@ -485,14 +485,32 @@ def test_the_same_answer_to_a_later_notice_does_not_change_what_was_agreed(clien
 
 
 @requires_postgres
-def test_a_notice_version_below_the_first_is_refused(client):
+@pytest.mark.parametrize("version", [0, 3, 7])
+def test_a_notice_version_nobody_was_shown_is_refused(client, version):
+    # Below the first, or later than the newest notice there is.
+    headers = {"X-Wizard-User-Id": "rec-user"}
     sid = _create(client, None)
+
     refused = client.post(
         f"/sessions/{sid}/recording",
-        json={"aiops_recording": "stored", "notice_version": 0},
-        headers={"X-Wizard-User-Id": "rec-user"},
+        json={"aiops_recording": "stored", "notice_version": version},
+        headers=headers,
     )
+    created = client.post(
+        "/sessions",
+        json={
+            "user_id": "rec-user",
+            "title": "T",
+            "aiops_recording": "stored",
+            "aiops_notice_version": version,
+        },
+        headers=headers,
+    )
+
     assert refused.status_code == 422
+    assert created.status_code == 422
+    # The refused answer was not taken: the session is still to be asked.
+    assert client.get(f"/sessions/{sid}", headers=headers).json()["aiops_recording"] == "not_asked"
 
 
 @requires_postgres
@@ -512,8 +530,10 @@ def test_text_may_be_stored_only_for_a_stored_answer_to_a_notice_that_named_it()
     from wizard_api.session_state import text_may_be_stored
 
     assert text_may_be_stored("stored", 2)
-    assert text_may_be_stored("stored", 3)
     assert not text_may_be_stored("stored", 1)
+    # A later number is not by itself a yes to text: what a notice says is listed.
+    assert not text_may_be_stored("stored", 3)
+    assert not text_may_be_stored("stored", 0)
     assert not text_may_be_stored("not_stored", 2)
     assert not text_may_be_stored("not_asked", 2)
 
