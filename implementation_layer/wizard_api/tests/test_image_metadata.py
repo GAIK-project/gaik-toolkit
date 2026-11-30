@@ -111,6 +111,25 @@ def test_a_webp_loses_exif_and_xmp_and_its_header_says_so():
     assert struct.unpack_from("<I", cleaned, 4)[0] == len(cleaned) - 8
 
 
+@pytest.mark.parametrize(
+    "chunk",
+    [
+        b"EXIF" + struct.pack("<I", len(_exif(6)[6:])) + _exif(6)[6:],
+        b"XMP " + struct.pack("<I", len(HIDDEN_TEXT)) + HIDDEN_TEXT,
+    ],
+    ids=["an orientation only", "XMP only"],
+)
+def test_a_webp_with_no_image_chunks_is_refused(chunk):
+    from wizard_api.services.image_metadata import UnreadableImageError
+
+    body = b"WEBP" + chunk + b"\x00" * (len(chunk) & 1)
+    data = b"RIFF" + struct.pack("<I", len(body)) + body
+
+    assert strip_image_metadata(data) == (data, ())
+    with pytest.raises(UnreadableImageError):
+        strip_image_metadata(data, strict=True)
+
+
 def test_a_gif_loses_its_comment():
     header = b"GIF89a" + struct.pack("<HH", 1, 1) + b"\x80\x00\x00" + bytes(6)
     comment = b"\x21\xfe" + bytes([len(HIDDEN_TEXT)]) + HIDDEN_TEXT + b"\x00"
