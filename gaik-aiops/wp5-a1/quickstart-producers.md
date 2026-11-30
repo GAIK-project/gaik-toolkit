@@ -67,6 +67,12 @@ Before any destination sees it (`deploy/compose/otel-collector.yaml`, `transform
 So producers send the identity as it is and keep content off by default; the collector is the second
 line of defence, not the only one.
 
+One producer is excepted from one rule: `mlflow.spanInputs` and `mlflow.spanOutputs` pass from
+`wizard-v2-api`. The wizard API sends them, the text of a chat message and its reply, only for a
+session whose user allowed storing that text. Its `gen_ai.*` content attributes are dropped like
+everyone's. Another producer that is to store content needs the same decision by its users and its
+own exception in `transform/privacy`, in both collector files.
+
 ## Names
 
 - OTel GenAI semantic conventions where they exist: `gen_ai.operation.name`, `gen_ai.system`,

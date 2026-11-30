@@ -34,6 +34,11 @@ retention period. The periods are configuration, and their values are a customer
 Producers must not put secrets, tokens, cookies, message content or document bodies in any attribute.
 Collector processing is a backstop, not the primary control.
 
+The one exception is the wizard API (`wizard-v2-api`): on a chat turn's spans it sends the text of the
+user's message and of the reply as `mlflow.spanInputs` and `mlflow.spanOutputs`, and only for a session
+whose user allowed storing that text. The collector passes those two attributes from that service and
+deletes them from every other.
+
 ## Storage guarantees
 
 - Audit events are append-only: updates and truncation are refused, and a row can be deleted only after
