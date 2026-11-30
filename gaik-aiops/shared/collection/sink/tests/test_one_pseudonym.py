@@ -26,7 +26,8 @@ COMPOSE = Path(__file__).resolve().parents[4] / "deploy" / "compose"
 def _privacy_statements(path: Path, key_source: str) -> list[str]:
     text = path.read_text()
     block = text[text.index("  transform/privacy:"):]
-    block = block[: re.search(r"\n  [a-z][\w/]*:\n", block[1:]).start() + 1]
+    # Up to the next processor, whose name may hold a hyphen.
+    block = block[: re.search(r"\n  [a-z][\w/-]*:\n", block[1:]).start() + 1]
     lines = [line.strip() for line in block.splitlines() if line.strip().startswith(("- set", "- delete", "- replace"))]
     return [line.replace(key_source, "<key>") for line in lines]
 
