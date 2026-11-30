@@ -18,6 +18,7 @@ import re
 import shutil
 import sys
 import tempfile
+import unicodedata
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -1175,8 +1176,10 @@ def safe_input_name(filename: str) -> str:
     name = parts[-1].strip()
     if name in {"", ".", ".."} or name.startswith("."):
         raise InputRejectedError(f"'{filename}' is not a usable file name", reason="name")
-    if any(ord(char) < 32 or ord(char) == 127 for char in name):
-        raise InputRejectedError("the file name has a control character", reason="name")
+    if any(unicodedata.category(char) in {"Cc", "Zl", "Zp"} for char in name):
+        raise InputRejectedError(
+            "the file name has a control character or a line break", reason="name"
+        )
     if os.sep in name or (os.altsep and os.altsep in name):
         raise InputRejectedError(f"'{filename}' is not a usable file name", reason="name")
     if len(name) > 200:
