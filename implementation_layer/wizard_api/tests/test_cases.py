@@ -139,6 +139,15 @@ def test_the_pocs_test_data_holds_as_many_files_and_bytes_as_a_case(out, monkeyp
     assert sorted(e["name"] for e in poc_service.list_sample_inputs(poc)) == ["a.txt", "b.txt"]
 
 
+def test_a_space_before_the_name_does_not_take_a_file_out_of_the_count(out, monkeypatch):
+    monkeypatch.setattr(case_service, "MAX_INPUTS_PER_CASE", 1)
+    poc = os.path.join(out, "poc")
+    case_service.save_sample_input(out, poc, "folder/ a.txt", b"x")
+
+    with pytest.raises(poc_service.InputRejectedError, match="already has 1 files"):
+        case_service.save_sample_input(out, poc, "folder/ b.txt", b"x")
+
+
 def test_the_wizards_example_inputs_take_none_of_the_users_room(out, monkeypatch):
     """The wizard writes examples into sample_input/; only uploads fill the case's room."""
     monkeypatch.setattr(case_service, "MAX_INPUTS_PER_CASE", 1)
