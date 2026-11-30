@@ -46,7 +46,7 @@ import { ChatQuestions, type ChatQuestionLabels } from "./chat-questions";
 import { BackgroundChoice, ExampleChips, PaceChoice, startLines, useStartChips } from "./chat-start";
 import { ComposerCard } from "./composer-card";
 import { RecordingChoice, type RecordingChoiceLabels } from "./recording-choice";
-import { noticeNamesText } from "@/lib/recording-notice";
+import { standingNoticeSays } from "@/lib/recording-notice";
 import { FileMention } from "./file-icon";
 import { Icon } from "./icons";
 import { PendingSubmitButton } from "./pending-submit-button";
@@ -386,7 +386,7 @@ export function ChatPanel({
   // The session already had the other answer (another tab gave it): the one
   // that stands, said above the field so a refusal is never taken for a yes.
   const [answerInForce, setAnswerInForce] = useState<"stored" | "not_stored" | null>(null);
-  const [inForceCoversText, setInForceCoversText] = useState(false);
+  const [inForceSays, setInForceSays] = useState<"text" | "no_text" | "unknown">("no_text");
   const [streaming, setStreamingState] = useState(false);
   // Also in a ref: an effect that fires on new page data must know whether a
   // reply is on screen now, not when the effect was created.
@@ -683,8 +683,9 @@ export function ChatPanel({
       requestAnimationFrame(() => textareaRef.current?.focus());
     } else if (inForce === "stored" || inForce === "not_stored") {
       setAnswerInForce(inForce);
-      // Whether the answer that stands covers the text depends on the wording it was given to.
-      setInForceCoversText(typeof inForceNotice === "number" && noticeNamesText(inForceNotice));
+      // Whether the answer that stands covers the text depends on the wording it was given to;
+      // of a wording this app does not know, the line claims neither.
+      setInForceSays(standingNoticeSays(inForceNotice));
       setNeedsAnswer(false);
       requestAnimationFrame(() => textareaRef.current?.focus());
     } else {
@@ -1412,9 +1413,11 @@ export function ChatPanel({
           <p role="status" data-testid="recording-in-force" className="mb-2 px-1 text-xs text-warning-text">
             {answerInForce === "not_stored"
               ? recordingAsk.inForceNotStored
-              : inForceCoversText
+              : inForceSays === "text"
                 ? recordingAsk.inForceStoredText
-                : recordingAsk.inForceStored}
+                : inForceSays === "unknown"
+                  ? recordingAsk.inForceStoredUnknown
+                  : recordingAsk.inForceStored}
           </p>
         )}
         {busyNote && (
