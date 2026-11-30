@@ -83,10 +83,10 @@ async function noSideScroll(page: Page) {
   expect(sideways).toBeLessThanOrEqual(0);
 }
 
-test.describe("PoC page: extraction with review", () => {
+test.describe("PoC page: extraction", () => {
   let served: Served;
   test.beforeEach(async () => {
-    served = await startPackage("extraction", "extraction-review.json");
+    served = await startPackage("extraction", "extraction.json");
   });
   test.afterEach(async () => stopPackage(served));
 
@@ -112,34 +112,11 @@ test.describe("PoC page: extraction with review", () => {
     await expect(page.locator("#result-body")).not.toContainText("77810");
   });
 
-  test("a review decision goes through once and shows the new status", async ({ page }) => {
+  test("a pending-decision file is listed for download, with no controls on the page", async ({ page }) => {
     await page.goto(served.url);
     await runWith(page, [INVOICE]);
-    const card = page.locator(".decision");
-    await expect(card).toContainText("Ask the supplier for the due date?");
-    await expect(card).toContainText("Payment due");
-
-    let runs = 0;
-    page.on("request", (request) => {
-      if (request.url().endsWith("/api/run") && request.method() === "POST") runs += 1;
-    });
-    const confirm = card.getByRole("button", { name: "Confirm" });
-    await confirm.dblclick();
-    await expect(page.locator(".decision")).toHaveCount(0);
-    await expect(page.locator(".frow", { hasText: "Payment due" })).toContainText("2026-12-05");
-    expect(runs).toBe(1);
-  });
-
-  test("start over empties the state", async ({ page }) => {
-    await page.goto(served.url);
-    await runWith(page, [INVOICE]);
-    await page.locator(".decision").getByRole("button", { name: "Confirm" }).click();
-    await expect(page.locator(".decision")).toHaveCount(0);
-
-    await expect(page.locator("#review-note")).toContainText("kept while this page runs");
-    await page.getByRole("button", { name: "Start over" }).click();
-    await runWith(page, [INVOICE]);
-    await expect(page.locator(".decision")).toHaveCount(1);
+    await expect(page.locator("#outputs")).toContainText("LCS-7781_pending_decision.json");
+    await expect(page.locator("#result").getByRole("button")).toHaveCount(0);
   });
 
   test("the extraction view has no horizontal scroll at 375px", async ({ page }) => {
@@ -169,6 +146,19 @@ test.describe("PoC page: synthesis", () => {
     await expect(page.locator(".sources")).toContainText("policy-leave.pdf, p. 2");
     await expect(page.locator(".downloads").getByRole("link", { name: /report\.docx/ })).toBeVisible();
     await noSideScroll(page);
+  });
+
+  test("conflicts and gaps in the report stand out", async ({ page }) => {
+    await page.goto(served.url);
+    await runWith(page, [INVOICE]);
+
+    const report = page.locator(".report");
+    await expect(report.locator(".flag.conflict")).toContainText(
+      "Unresolved: the leave policy says 25 days, the handbook 20 days.",
+    );
+    await expect(report.locator(".flag.gap")).toContainText("(missing: approval route)");
+    // A plain line is not flagged.
+    await expect(report.locator(".flag")).toHaveCount(2);
   });
 });
 

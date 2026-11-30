@@ -116,11 +116,6 @@ def test_evidence_is_on_when_a_step_traces_sources():
     assert page_plan(_blueprint(["Extractor"]), "_generic").evidence is False
 
 
-def test_review_is_on_when_a_step_is_human_review():
-    assert page_plan(_blueprint(review=True), "_generic").review is True
-    assert page_plan(_blueprint(), "_generic").review is False
-
-
 def test_unknown_settings_keys_are_refused():
     with pytest.raises(PagePlanError, match="colour"):
         page_plan(_blueprint(ui={"settings": {"colour": "red"}}), "_generic")
@@ -153,11 +148,10 @@ def test_valid_settings_are_kept():
     assert page_plan(_blueprint(ui={"settings": settings}), "_generic").settings == settings
 
 
-def test_out_of_scope_keeps_the_view_and_its_review_module():
+def test_out_of_scope_keeps_the_view():
     plan = page_plan(
         _blueprint(review=True, ui={"out_of_scope": "multi-user dashboard"}),
         "document_to_structured",
     )
     assert plan.out_of_scope == "multi-user dashboard"
-    assert plan.review is True
     assert plan.view == "extraction"

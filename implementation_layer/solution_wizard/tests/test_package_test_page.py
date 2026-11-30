@@ -180,7 +180,6 @@ def test_solution_json_names_the_page_plan(tmp_path):
     assert data["page"] == {
         "view": "access",
         "evidence": False,
-        "review": False,
         "out_of_scope": "",
     }
     assert data["settings"] == {}

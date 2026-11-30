@@ -4,8 +4,8 @@ The package's page (``app.py`` and ``ui/``) is optional: the wizard asks the
 user and writes it only on a yes (``technical_spec.ui.include: true``). The
 page itself is the same code in every package; what differs is data in
 ``ui/solution.json``: which of three views shows the result (extraction,
-synthesis, access), whether each value shows its source, whether the review
-module answers pending decisions, and a few settings (labels, hidden fields).
+synthesis, access), whether each value shows its source, and a few settings
+(labels, hidden fields).
 
 The view follows what the solution delivers first (a report, answers to
 questions) and its components second, so a report workflow that retrieves
@@ -55,7 +55,6 @@ class PagePlan:
     include: bool
     view: View
     evidence: bool
-    review: bool
     settings: dict[str, Any] = field(default_factory=dict)
     out_of_scope: str = ""
 
@@ -177,7 +176,6 @@ def page_plan(blueprint: Blueprint, pattern: str) -> PagePlan:
         )
 
     components = _components(blueprint)
-    has_review = any(str(step.type) == "human_review" for step in blueprint.workflow.steps)
     reason = ui.get("out_of_scope") or ""
     if not isinstance(reason, str):
         raise PagePlanError("technical_spec.ui.out_of_scope must be text")
@@ -185,7 +183,6 @@ def page_plan(blueprint: Blueprint, pattern: str) -> PagePlan:
         include=ui.get("include") is True,
         view=view,
         evidence=_flag(ui.get("evidence"), "SourceTracing" in components, "evidence"),
-        review=_flag(ui.get("review"), has_review, "review"),
         settings=_settings(ui.get("settings")),
         out_of_scope=reason[:_MAX_REASON],
     )

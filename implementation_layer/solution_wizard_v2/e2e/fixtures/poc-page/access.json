@@ -5,11 +5,24 @@
   "language": "en",
   "content_language": "en",
   "pattern": "_generic",
-  "inputs": [{"kind": "document", "label": "Policies", "extensions": [".pdf"], "multiple": true}],
+  "inputs": [
+    {
+      "kind": "document",
+      "label": "Policies",
+      "extensions": [
+        ".pdf"
+      ],
+      "multiple": true
+    }
+  ],
   "asks_question": true,
   "question_label": "Your question",
   "output_fields": [],
   "steps": [],
-  "page": {"view": "access", "evidence": false, "review": false, "out_of_scope": ""},
+  "page": {
+    "view": "access",
+    "evidence": false,
+    "out_of_scope": ""
+  },
   "settings": {}
 }

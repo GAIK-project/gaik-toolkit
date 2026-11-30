@@ -56,17 +56,20 @@ def test_a_bigger_ui_is_refused_and_recorded():
     assert "`out_of_scope` is about the interface only" in paragraph
 
 
-def test_the_decision_contract_is_spelled_out():
+def test_human_decisions_stay_on_the_command_line():
     paragraph = _page_paragraph()
-    for name in (
-        "POC_STATE_DIR",
-        "_pending_decision.json",
-        "decision_id",
-        "decisions.json",
-    ):
-        assert name in paragraph, name
-    assert "exits 0" in paragraph and "pending decision" in paragraph
-    assert "never repeats" in paragraph
+    # The page shows results; it takes no decisions and keeps no state between runs.
+    assert "takes no decisions" in paragraph
+    assert "command line" in paragraph
+    assert "exits 0" in paragraph
+    for gone in ("POC_STATE_DIR", "decision_id", "review module"):
+        assert gone not in paragraph, gone
+
+
+def test_the_trace_file_is_required_when_the_page_shows_sources():
+    paragraph = _page_paragraph()
+    assert "_source_trace.json" in paragraph
+    assert "package check" in paragraph
 
 
 def test_the_output_names_the_views_read_are_named():

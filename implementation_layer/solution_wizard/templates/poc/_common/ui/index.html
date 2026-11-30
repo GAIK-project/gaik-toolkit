@@ -352,27 +352,14 @@
   .report h4 { margin: 16px 0 6px; }
   .report h3:first-child, .report h4:first-child { margin-top: 0; }
   .report p { white-space: pre-wrap; line-height: 1.7; max-width: 72ch; margin-bottom: 10px; overflow-wrap: anywhere; }
+  .report p.flag { padding: 8px 12px; border-left: 3px solid var(--warn); background: var(--surface-2, #161d36); border-radius: 0 var(--radius-control) var(--radius-control) 0; }
+  .report p.flag.conflict { border-left-color: var(--danger); }
   ul.sources { list-style: none; margin: 8px 0 0; padding: 0; }
   ul.sources li { padding: 6px 0; overflow-wrap: anywhere; }
   ul.sources .where, .citations .where { color: var(--muted); font-size: 0.8125rem; margin-left: 8px; }
   .citations { margin-top: 10px; color: var(--muted); font-size: 0.8125rem; }
   .citations li { margin-top: 4px; overflow-wrap: anywhere; }
   .citations q { color: var(--fg); }
-
-  .review h3 { margin-bottom: 4px; }
-  .decision { padding: 16px 0; border-top: 1px solid var(--line); }
-  .decision:first-of-type { border-top: 0; }
-  .decision h4 { font-size: 0.9375rem; font-weight: 500; overflow-wrap: anywhere; }
-  .decision .q { margin-top: 12px; }
-  .decision .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
-  .decision select, .decision input, .decision textarea {
-    font: inherit; color: var(--fg); background: var(--bg);
-    border: 1px solid var(--line); border-radius: var(--radius-control); padding: 8px 10px;
-    min-width: 0; max-width: 100%;
-  }
-  .decision textarea { width: 100%; }
-  .state-line { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
-  .state-line .note { margin-top: 0; }
 
   @media (max-width: 720px) {
     .wrap { padding: 0 16px 32px; }
@@ -462,17 +449,9 @@
         <p id="result-status"></p>
       </div>
       <div id="result-alert"></div>
-      <div id="review" class="review" hidden>
-        <h3 id="review-heading">Waiting for you</h3>
-        <div id="review-cards"></div>
-      </div>
       <div id="layout" class="layout">
         <div id="result-body"></div>
         <div id="preview-block" hidden><iframe id="preview" title="Original document"></iframe></div>
-      </div>
-      <div id="state-block" class="block state-line" hidden>
-        <p id="review-note" class="note"></p>
-        <button type="button" id="start-over" class="btn">Start over</button>
       </div>
       <div id="outputs-block" class="block" hidden>
         <h3 id="outputs-heading">Files</h3>
@@ -546,19 +525,9 @@
       stepKinds: { input: "Input", ai: "AI", auto: "Automated", review: "Human review", decision: "Decision", step: "Step" },
       sourceHeading: "Take the source code with you",
       sourceText: "The pipeline, its configuration, prompts and schemas, and this page, as one zip. Your keys and the files you add are not in it.",
-      review: "Waiting for you",
-      confirm: "Confirm",
-      send: "Send",
-      save: "Save",
-      field: "Field",
-      newValue: "New value",
-      missing: "Missing: {list}",
       original: "Original document",
       downloads: "Downloads",
       sources: "Sources",
-      startOver: "Start over",
-      stateNote: "Decisions are kept while this page runs. Start over empties them.",
-      startedOver: "Started over: nothing is kept any more.",
       sourceLabel: "Download source code",
       madeWith: "Made with",
       footer: "The result is produced by an AI model. Check it before you use it. Files you add stay on this computer; the solution sends their content to the model it is configured to use.",
@@ -580,7 +549,6 @@
         timeout: "The run took too long and was stopped.",
         network: "The test page's server is not answering. Is “python app.py” still running?",
         load: "The solution's description could not be read. Is “python app.py” still running?",
-        bad_decisions: "The decision could not be sent. Run again and answer the new question.",
         unknown_run: "That run is no longer here. Add the files again.",
         other: "Something went wrong on the test page. Its terminal window says more."
       }
@@ -619,19 +587,9 @@
       stepKinds: { input: "Syöte", ai: "Tekoäly", auto: "Automaattinen", review: "Ihmisen tarkistus", decision: "Päätös", step: "Vaihe" },
       sourceHeading: "Ota lähdekoodi mukaasi",
       sourceText: "Putki, sen asetukset, kehotteet ja skeemat sekä tämä sivu yhtenä zip-tiedostona. Avaimesi ja lisäämäsi tiedostot eivät ole mukana.",
-      review: "Odottaa sinua",
-      confirm: "Vahvista",
-      send: "Lähetä",
-      save: "Tallenna",
-      field: "Kenttä",
-      newValue: "Uusi arvo",
-      missing: "Puuttuu: {list}",
       original: "Alkuperäinen asiakirja",
       downloads: "Ladattavat",
       sources: "Lähteet",
-      startOver: "Aloita alusta",
-      stateNote: "Päätökset säilyvät niin kauan kuin tämä sivu on käynnissä. Aloita alusta tyhjentää ne.",
-      startedOver: "Aloitettu alusta: mitään ei ole enää tallessa.",
       sourceLabel: "Lataa lähdekoodi",
       madeWith: "Tehty työkalulla",
       footer: "Tuloksen on tuottanut tekoälymalli. Tarkista se ennen käyttöä. Lisäämäsi tiedostot pysyvät tällä koneella; ratkaisu lähettää niiden sisällön mallille, jota se on määritetty käyttämään.",
@@ -653,7 +611,6 @@
         timeout: "Ajo kesti liian kauan ja se pysäytettiin.",
         network: "Testisivun palvelin ei vastaa. Onko ”python app.py” vielä käynnissä?",
         load: "Ratkaisun kuvausta ei saatu luettua. Onko ”python app.py” vielä käynnissä?",
-        bad_decisions: "Päätöstä ei voitu lähettää. Aja uudelleen ja vastaa uuteen kysymykseen.",
         unknown_run: "Tätä ajoa ei enää ole. Lisää tiedostot uudelleen.",
         other: "Testisivulla meni jokin vikaan. Sen pääteikkuna kertoo lisää."
       }
@@ -665,7 +622,7 @@
   var t = TEXTS.en;
   var picked = [];
   var running = false;
-  // The last run, whose files a decision or a next question works on again, and
+  // The last run, whose files a next question works on again, and
   // the questions asked and answered so far (the access view).
   var lastRunId = "";
   var conversation = [];
@@ -738,7 +695,6 @@
   function pagePlan() { return isObject(solution.page) ? solution.page : {}; }
   function settings() { return isObject(solution.settings) ? solution.settings : {}; }
   function view() { return VIEWS.indexOf(pagePlan().view) === -1 ? "extraction" : pagePlan().view; }
-  function reviews() { return pagePlan().review === true; }
   function stringList(value) { return Array.isArray(value) ? value.filter(function (v) { return typeof v === "string"; }) : []; }
   // The package's example files a run without an added file works on. Where the
   // solution answers questions these are the documents only: the examples' own
@@ -765,9 +721,6 @@
     var intro = typeof settings().intro === "string" && settings().intro ? settings().intro : solution.purpose;
     $("purpose").textContent = intro ? String(intro) : "";
     show($("purpose"), Boolean(intro));
-    $("review-heading").textContent = t.review;
-    $("review-note").textContent = t.stateNote;
-    $("start-over").textContent = t.startOver;
     $("preview").title = t.original;
     $("skip").textContent = t.skip;
     $("input-heading").textContent = t.input;
@@ -1064,8 +1017,6 @@
       }
       showPreview(Array.isArray(answer.inputs) ? answer.inputs : []);
     }
-    renderReview(Array.isArray(answer.pending) ? answer.pending : []);
-    show($("state-block"), reviews());
 
     var list = $("outputs");
     list.replaceChildren();
@@ -1173,7 +1124,14 @@
     var lines = String(text).replace(/\r\n/g, "\n").split("\n");
     var paragraph = [];
     var flush = function () {
-      if (paragraph.length) { parent.appendChild(el("p", null, paragraph.join("\n"))); }
+      if (paragraph.length) {
+        var text = paragraph.join("\n");
+        // What gaik's report writer marks for a person to settle: a conflict between
+        // sources it could not resolve, and a required item no source covers.
+        var flag = /(^|\n)\s*Unresolved:/.test(text) ? "flag conflict"
+          : /\(missing:[^)]*\)/.test(text) ? "flag gap" : null;
+        parent.appendChild(el("p", flag, text));
+      }
       paragraph = [];
     };
     lines.forEach(function (line) {
@@ -1214,120 +1172,6 @@
     }
     conversation.forEach(function (item) { body.appendChild(answerNode(item)); });
     if (!conversation.length && ok) { body.appendChild(el("p", "muted", t.noResult)); }
-  }
-
-  // ---- the review: decisions that wait for the user ------------------------
-
-  function renderReview(pending) {
-    var cards = $("review-cards");
-    cards.replaceChildren();
-    var shown = reviews() ? pending.filter(isObject) : [];
-    shown.forEach(function (decision) { cards.appendChild(decisionCard(decision)); });
-    show($("review"), shown.length > 0);
-  }
-
-  function decisionCard(decision) {
-    var card = el("div", "decision");
-    card.appendChild(el("h4", null, String(decision.item || decision.case_id || "")));
-    if (decision.status) { card.appendChild(el("p", "muted", humanize(decision.status))); }
-    var missing = stringList(decision.missing_fields);
-    if (missing.length) { card.appendChild(el("p", "note", fill(t.missing, { list: missing.map(labelOf).join(", ") }))); }
-    (Array.isArray(decision.questions) ? decision.questions.filter(isObject) : []).forEach(function (question) {
-      card.appendChild(questionNode(decision, question, card));
-    });
-    return card;
-  }
-
-  function questionNode(decision, question, card) {
-    var node = el("div", "q");
-    var key = String(question.answer_key || "");
-    if (question.question) { node.appendChild(el("p", null, String(question.question))); }
-    var controls = el("div", "controls");
-    node.appendChild(controls);
-    var answer = function (answers) { decide(decision, answers, card); };
-    var button = function (label, onClick, primary) {
-      var b = el("button", primary ? "btn primary" : "btn", label);
-      b.type = "button";
-      b.addEventListener("click", onClick);
-      controls.appendChild(b);
-      return b;
-    };
-    if (question.kind === "confirm") {
-      button(t.confirm, function () { var a = {}; a[key] = true; answer(a); }, true);
-    } else if (question.kind === "choice") {
-      stringList(question.answers).forEach(function (choice) {
-        button(humanize(choice), function () { var a = {}; a[key] = choice; answer(a); });
-      });
-    } else if (question.kind === "text") {
-      var area = el("textarea");
-      area.rows = 3;
-      area.maxLength = 4000;
-      area.setAttribute("aria-label", String(question.question || key));
-      controls.appendChild(area);
-      button(t.send, function () {
-        if (!area.value.trim()) { area.focus(); return; }
-        var a = {}; a[key] = area.value.trim(); answer(a);
-      }, true);
-    } else if (question.kind === "field") {
-      var select = el("select");
-      select.setAttribute("aria-label", t.field);
-      var keys = stringList(decision.missing_fields).concat(
-        (Array.isArray(solution.output_fields) ? solution.output_fields : [])
-          .map(function (f) { return isObject(f) ? f.key : null; })
-          .filter(function (k) { return typeof k === "string"; })
-      ).filter(function (k, i, all) { return all.indexOf(k) === i; });
-      keys.forEach(function (k) {
-        var option = el("option", null, labelOf(k));
-        option.value = k;
-        select.appendChild(option);
-      });
-      var value = el("input");
-      value.type = "text";
-      value.maxLength = 1000;
-      value.setAttribute("aria-label", t.newValue);
-      controls.appendChild(select);
-      controls.appendChild(value);
-      button(t.save, function () {
-        if (!value.value.trim() || !select.value) { value.focus(); return; }
-        var corrections = {};
-        corrections[select.value] = value.value.trim();
-        answer({ corrections: corrections });
-      }, true);
-    }
-    return node;
-  }
-
-  // An answer goes once: its card stops taking input until the run's answer replaces it.
-  function decide(decision, answers, card) {
-    if (running || card.getAttribute("data-sent") || !lastRunId) { return; }
-    card.setAttribute("data-sent", "1");
-    card.querySelectorAll("button, input, select, textarea").forEach(function (control) { control.disabled = true; });
-    var data = new FormData();
-    data.append("again", lastRunId);
-    data.append("decisions", JSON.stringify({
-      decision_id: String(decision.decision_id || ""),
-      item: String(decision.item || ""),
-      case_id: String(decision.case_id || ""),
-      answers: answers
-    }));
-    send(data);
-  }
-
-  function startOver() {
-    if (running) { return; }
-    fetch("/api/state/reset", { method: "POST" })
-      .then(function (response) { return response.json(); })
-      .then(function (answer) {
-        if (!isObject(answer) || !answer.ok) {
-          formError(errorText(isObject(answer) ? answer.error : null));
-          return;
-        }
-        lastRunId = "";
-        conversation = [];
-        renderReview([]);
-        $("review-note").textContent = t.startedOver;
-      })
-      .catch(function () { formError(t.errors.network); });
   }
 
   function isAnswer(item) {
@@ -1526,7 +1370,6 @@
     event.target.value = "";
   });
   $("form").addEventListener("submit", submit);
-  $("start-over").addEventListener("click", startOver);
   $("question").addEventListener("keydown", function (event) {
     if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) { $("form").requestSubmit(); }
   });

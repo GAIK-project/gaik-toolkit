@@ -1870,7 +1870,6 @@ def _solution_description(
         "page": {
             "view": plan.view,
             "evidence": plan.evidence,
-            "review": plan.review,
             "out_of_scope": _short(plan.out_of_scope, 1000),
         },
         "settings": settings,

@@ -218,13 +218,11 @@ def _browser_page_line(blueprint: Blueprint) -> str:
         return "The package has no browser page: its page settings are not valid."
     if not plan.include:
         return "The package has no browser page: it was not asked for. The command above runs it."
-    line = (
+    return (
         "To try it in a browser, run `python poc/app.py` and open http://127.0.0.1:8000. "
-        f"The page shows {_VIEW_WORDS[plan.view]}"
+        f"The page shows {_VIEW_WORDS[plan.view]}. Decisions that wait for a person are "
+        "answered with the command above, as the decision steps say."
     )
-    if plan.review:
-        line += ", and the decisions that wait for you"
-    return line + "."
 
 
 def _build_doc_variables(blueprint: Blueprint) -> Dict[str, str]:

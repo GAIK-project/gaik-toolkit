@@ -953,38 +953,36 @@ The page is the same fixed code in every package that has one:
 2. The page shows the result in one of three views, chosen from what the solution delivers
    first and its components second: extraction (the record beside the original, with each
    value's source when the solution traces sources), synthesis (a report with its sources and
-   downloads) or access (questions and answers with their citations). A review module shows
-   the decisions that wait for the user when the workflow has `human_review` steps. Set
-   `technical_spec.ui.view` only when that choice is wrong.
+   downloads; the report's `Unresolved:` conflicts and `(missing: ...)` gaps stand out) or
+   access (questions and answers with their citations). Set `technical_spec.ui.view` only
+   when that choice is wrong.
 3. Adapt the page with `technical_spec.ui.settings` only: `title` (at most 200 characters),
    `intro` (1000), `labels` (field key to label, each 200), `field_order` and `hidden_fields`
    (at most 200 field keys each), `question_label` (200) and `downloads` (a subset of `.pdf`,
    `.docx`, `.md`, `.csv`, `.json`, `.txt`, `.xlsx`). Any other key stops generation.
-4. When the user wants a user interface beyond what the views and the review module give
+4. When the user wants a user interface beyond what the views give
    (sign-in, roles or several users, a dashboard, full case management, bulk editing of many
    records), say so plainly, set `technical_spec.ui.out_of_scope` to that interface and why,
    and add an `Assumption` that names what is delivered instead: the page (if they want it),
    the CLI, and the run contract (`POST /api/run`, `GET /api/solution`) a real front end can
    call. `out_of_scope` is about the interface only; other things the PoC leaves out (a real
    CRM, an ERP submission) go in the assumptions, not there.
-5. When the workflow has `human_review` steps, `run_poc.py` follows the decision contract.
-   It keeps its cases in `POC_STATE_DIR` (the page sets it; its own `state/` folder when
-   unset). Where a decision waits, it writes `output/<item>_pending_decision.json` with
-   `decision_id` (made from the case, the question and a hash of the record as shown;
-   letters, digits, `_` and `-`, at most 64), `item`, `case_id`, `status`, `missing_fields`
-   and `questions` (each with `id`, `question`, `answer_key` and `kind`: `confirm`, `choice`
-   with `answers`, `text`, or `field`, whose answer comes as `corrections: {field: value}`).
-   It reads the answer from `sample_input/decisions.json` (`decision_id`, `item`, `case_id`,
-   `answers`) and applies it only while that `decision_id` is still open, so an answer to an
-   older version of a record or to another case changes nothing. It never repeats a
-   completion, an export or a submission on a rerun or a repeated answer. A run that stops at
-   a pending decision exits 0: it is a successful run, which Gate 3's test run needs.
+5. The page shows results; it takes no decisions and keeps no state between runs (each run
+   works in a new folder). When the workflow has `human_review` steps, the person decides on
+   the command line as before: the run writes what is pending to `output/` (the page lists
+   the file for download) and stops, the answer comes in a file or an argument the next
+   command-line run reads, and a run that stops at a pending decision exits 0, a successful
+   run for Gate 3's test run. Say so in the README and in `settings.intro`.
 6. The views read these outputs: synthesis `output/report.md` and `output/sources.json` (a
    list of `{"title", "document", "page"}`) beside any `.pdf` or `.docx`; access
    `query_result.json` or `session_results.json` items with `query`, `answer` and
    `citations` (`{"document", "page", "quote"}`), its question arriving as
    `sample_input/question.txt` beside the documents; extraction `<input>_result.json` with
-   `<input>_source_trace.json`, as the templates write them.
+   `<input>_source_trace.json` (`{"sources": [{"record", "field", "quote", "document",
+   "page", "verdict"}]}`), as the templates write them. When the page shows sources
+   (`evidence`, on when a step uses SourceTracing), a `run_poc.py` that writes no
+   `_source_trace.json` is reported by the package check, and the package cannot be
+   downloaded until it does.
 
 **PDF report (when `technical_spec.output_types` includes `"pdf"`):** the scaffolder
 automatically copies `poc/pdf_report.py` (a ReportLab renderer), adds `reportlab` to
