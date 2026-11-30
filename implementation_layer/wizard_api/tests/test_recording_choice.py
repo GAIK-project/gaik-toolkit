@@ -433,6 +433,89 @@ def test_the_session_export_says_what_was_answered(client, db_session):
     sid = uuid.UUID(_create(client, "not_stored"))
     record = session_export.session_record(session_service.get_session(db_session, sid))
     assert record["aiops_recording"] == "not_stored"
+    assert record["aiops_notice_version"] == 1
+
+
+@requires_postgres
+def test_the_answer_keeps_the_version_of_the_notice_it_was_given_to(client):
+    sid = _create(client, None)
+    headers = {"X-Wizard-User-Id": "rec-user"}
+    assert client.get(f"/sessions/{sid}", headers=headers).json()["aiops_notice_version"] == 1
+
+    given = client.post(
+        f"/sessions/{sid}/recording",
+        json={"aiops_recording": "stored", "notice_version": 2},
+        headers=headers,
+    )
+
+    assert given.status_code == 200
+    assert given.json()["aiops_notice_version"] == 2
+    assert client.get(f"/sessions/{sid}", headers=headers).json()["aiops_notice_version"] == 2
+
+
+@requires_postgres
+def test_an_answer_that_names_no_notice_was_given_to_the_first_one(client):
+    # A page rendered before the notice changed sends no version: its user read
+    # that message text is not stored.
+    sid = _create(client, None)
+    headers = {"X-Wizard-User-Id": "rec-user"}
+
+    given = client.post(
+        f"/sessions/{sid}/recording", json={"aiops_recording": "stored"}, headers=headers
+    )
+
+    assert given.json()["aiops_notice_version"] == 1
+
+
+@requires_postgres
+def test_the_same_answer_to_a_later_notice_does_not_change_what_was_agreed(client):
+    sid = _create(client, None)
+    headers = {"X-Wizard-User-Id": "rec-user"}
+    client.post(f"/sessions/{sid}/recording", json={"aiops_recording": "stored"}, headers=headers)
+
+    again = client.post(
+        f"/sessions/{sid}/recording",
+        json={"aiops_recording": "stored", "notice_version": 2},
+        headers=headers,
+    )
+
+    # The same answer is accepted as before, and the first notice still stands.
+    assert again.status_code == 200
+    assert again.json()["aiops_notice_version"] == 1
+
+
+@requires_postgres
+def test_a_notice_version_below_the_first_is_refused(client):
+    sid = _create(client, None)
+    refused = client.post(
+        f"/sessions/{sid}/recording",
+        json={"aiops_recording": "stored", "notice_version": 0},
+        headers={"X-Wizard-User-Id": "rec-user"},
+    )
+    assert refused.status_code == 422
+
+
+@requires_postgres
+def test_a_session_created_with_its_answer_keeps_the_notice_version_given(client):
+    headers = {"X-Wizard-User-Id": "rec-user"}
+    body = {"user_id": "rec-user", "title": "T", "aiops_notice_version": 2}
+
+    answered = client.post("/sessions", json={**body, "aiops_recording": "stored"}, headers=headers)
+    # Without an answer the chat still asks, and that answer names its own notice.
+    not_asked = client.post("/sessions", json=body, headers=headers)
+
+    assert answered.json()["aiops_notice_version"] == 2
+    assert not_asked.json()["aiops_notice_version"] == 1
+
+
+def test_text_may_be_stored_only_for_a_stored_answer_to_a_notice_that_named_it():
+    from wizard_api.session_state import text_may_be_stored
+
+    assert text_may_be_stored("stored", 2)
+    assert text_may_be_stored("stored", 3)
+    assert not text_may_be_stored("stored", 1)
+    assert not text_may_be_stored("not_stored", 2)
+    assert not text_may_be_stored("not_asked", 2)
 
 
 def test_fastapi_adds_no_exporters_of_its_own_from_the_environment():
