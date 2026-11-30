@@ -166,8 +166,8 @@ def _wizard_chat_trace(*extra: dict) -> tuple[str, list[dict]]:
             "kind": 1, "attributes": []}
     for span in (root, turn):
         span["attributes"] += [
-            _attr("mlflow.spanInputs", _conversation("user", "Mitä lasku sisältää?\nKiitos.")),
-            _attr("mlflow.spanOutputs", _conversation("assistant", "Lasku sisältää kolme riviä.")),
+            _attr("mlflow.spanInputs", _conversation("user", "What is on the café’s invoice?\nThanks.")),
+            _attr("mlflow.spanOutputs", _conversation("assistant", "Three lines, 12,50 € in all.")),
             *extra,
         ]
     return trace_id, [*spans, turn]
@@ -183,21 +183,21 @@ def test_the_wizard_apis_message_and_reply_text_reach_mlflow():
     _post_spans("wizard-v2-api", spans)
     trace = _find_trace(trace_id)
     # The trace's request and response, which MLflow reads from the root span, as the text was written.
-    assert trace["trace_info"]["request_preview"] == "Mitä lasku sisältää?\nKiitos."
-    assert trace["trace_info"]["response_preview"] == "Lasku sisältää kolme riviä."
+    assert trace["trace_info"]["request_preview"] == "What is on the café’s invoice?\nThanks."
+    assert trace["trace_info"]["response_preview"] == "Three lines, 12,50 € in all."
     for name in ("POST /sessions/{session_id}/chat", "wizard.turn"):
         # MLflow hands the conversation back as a structure, not as the string that was sent.
         attributes = {key: json.dumps(value, ensure_ascii=False)
                       for key, value in _span_attributes(trace, name).items()}
-        assert "Mitä lasku sisältää?" in attributes["mlflow.spanInputs"]
-        assert "Lasku sisältää kolme riviä." in attributes["mlflow.spanOutputs"]
+        assert "What is on the café’s invoice?" in attributes["mlflow.spanInputs"]
+        assert "Three lines, 12,50 € in all." in attributes["mlflow.spanOutputs"]
 
 
 def test_the_same_text_from_another_producer_is_dropped():
     trace_id, spans = _wizard_chat_trace()
     _post_spans(f"synthetic-{secrets.token_hex(4)}", spans)
     trace = _find_trace(trace_id)
-    assert "lasku" not in json.dumps(trace, ensure_ascii=False).lower()
+    assert "invoice" not in json.dumps(trace, ensure_ascii=False).lower()
     assert "request_preview" not in trace["trace_info"]
     assert "response_preview" not in trace["trace_info"]
 
