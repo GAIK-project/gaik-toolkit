@@ -41,6 +41,13 @@ def test_the_page_is_fixed_and_adapted_by_settings_only():
     assert "technical_spec.ui.view" in paragraph
 
 
+def test_a_value_besides_the_files_comes_from_the_text_field():
+    paragraph = _page_paragraph()
+    # A client account, a period: typed on the page, read by the run from input.txt.
+    assert "sample_input/input.txt" in paragraph
+    assert "`text` in `technical_spec.input_types`" in paragraph
+
+
 def test_a_bigger_ui_is_refused_and_recorded():
     paragraph = _page_paragraph()
     assert "technical_spec.ui.out_of_scope" in paragraph

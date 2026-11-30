@@ -944,7 +944,12 @@ The page is the same fixed code in every package that has one:
    with the user's files in `sample_input/` (and a typed question as a text file there), so
    the entrypoint keeps reading its inputs from `sample_input/` and writing its results to
    `output/`. If you change what the solution takes in or the steps it runs, generate the
-   package again so `ui/solution.json` matches.
+   package again so `ui/solution.json` matches. A value the run needs besides the files (a
+   client account, a period, a reference) comes from the page's text field, which the page
+   writes as `sample_input/input.txt`: put `text` in `technical_spec.input_types` so the
+   field is there, read the value from that file (one `name: value` a line), and keep a
+   command-line argument for the same value. The page has no other fields; say in
+   `settings.intro` what to type there.
 2. The page shows the result in one of three views, chosen from what the solution delivers
    first and its components second: extraction (the record beside the original, with each
    value's source when the solution traces sources), synthesis (a report with its sources and
