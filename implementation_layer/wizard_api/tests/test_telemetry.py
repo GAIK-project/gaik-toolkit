@@ -601,10 +601,13 @@ def _fake_reply(monkeypatch, reply: str = "Tässä on vastaukseni.") -> None:
 
 def _chat(client, user: str, message: str, **session) -> str:
     """Create a session for ``user`` and send it one chat message; the session's id."""
-    sid = client.post("/sessions", json={"user_id": user, "title": "T", **session}).json()["id"]
-    sent = client.post(
-        f"/sessions/{sid}/chat", json={"message": message}, headers={"X-Wizard-User-Id": user}
+    headers = {"X-Wizard-User-Id": user}
+    created = client.post(
+        "/sessions", json={"user_id": user, "title": "T", **session}, headers=headers
     )
+    assert created.status_code == 201
+    sid = created.json()["id"]
+    sent = client.post(f"/sessions/{sid}/chat", json={"message": message}, headers=headers)
     assert sent.status_code == 200
     return sid
 
@@ -699,6 +702,7 @@ def test_a_chat_request_that_names_no_user_records_no_text(client, monkeypatch, 
             "aiops_recording": "stored",
             "aiops_notice_version": 2,
         },
+        headers={"X-Wizard-User-Id": "text-user"},
     )
 
     sent = client.post(
@@ -742,6 +746,7 @@ def test_the_recorded_reply_is_the_one_the_transcript_keeps_with_its_stopped_not
             "aiops_recording": "stored",
             "aiops_notice_version": 2,
         },
+        headers={"X-Wizard-User-Id": "text-user"},
     ).json()["id"]
 
     client.post(
@@ -804,6 +809,7 @@ def test_a_reply_that_ends_after_the_client_left_is_on_the_turn_and_not_on_the_r
             "aiops_recording": "stored",
             "aiops_notice_version": 2,
         },
+        headers={"X-Wizard-User-Id": "text-user"},
     ).json()["id"]
 
     async def scenario() -> None:

@@ -554,7 +554,9 @@ all of these hold:
 
 The web app sends the version of the wording it showed with the answer
 (`{"aiops_recording": "stored", "notice_version": 2}`); a request that names none
-answered version 1. The version is set by the same conditional update as the answer, so
+answered version 1. An answer to a version later than 1 is taken only from a request
+that names its user (`X-Wizard-User-Id`), here and in `POST /sessions`; one with the
+service token alone is refused with 400 `notice_needs_user`. The version is set by the same conditional update as the answer, so
 the same answer given again to a later notice changes nothing. The session detail, the
 session list and the user's export return it. `POST /sessions` takes
 `aiops_notice_version` with `aiops_recording`, for a test driver.

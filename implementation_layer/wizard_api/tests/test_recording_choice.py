@@ -526,6 +526,57 @@ def test_a_session_created_with_its_answer_keeps_the_notice_version_given(client
     assert not_asked.json()["aiops_notice_version"] == 1
 
 
+@requires_postgres
+def test_an_answer_to_a_later_notice_is_taken_only_from_a_request_that_names_its_user(client):
+    # The service token alone: nobody checked the caller against the session's
+    # owner, so it cannot say the owner agreed to more than the first notice.
+    sid = _create(client, None)
+
+    answered = client.post(
+        f"/sessions/{sid}/recording", json={"aiops_recording": "stored", "notice_version": 2}
+    )
+    created = client.post(
+        "/sessions",
+        json={
+            "user_id": "rec-user",
+            "title": "T",
+            "aiops_recording": "stored",
+            "aiops_notice_version": 2,
+        },
+    )
+
+    for refused in (answered, created):
+        assert refused.status_code == 400
+        assert refused.json()["detail"]["error"] == "notice_needs_user"
+    # The session is still to be asked, and its owner's own answer is taken.
+    headers = {"X-Wizard-User-Id": "rec-user"}
+    assert client.get(f"/sessions/{sid}", headers=headers).json()["aiops_recording"] == "not_asked"
+    own = client.post(
+        f"/sessions/{sid}/recording",
+        json={"aiops_recording": "stored", "notice_version": 2},
+        headers=headers,
+    )
+    assert own.status_code == 200
+    assert own.json()["aiops_notice_version"] == 2
+
+
+@requires_postgres
+@pytest.mark.parametrize("answer", ["stored", "not_stored"])
+def test_an_answer_to_the_first_notice_is_still_taken_without_a_named_user(client, answer):
+    # A test driver or an older caller with the service token alone: as before.
+    sid = _create(client, None)
+
+    answered = client.post(f"/sessions/{sid}/recording", json={"aiops_recording": answer})
+    created = client.post(
+        "/sessions", json={"user_id": "rec-user", "title": "T", "aiops_recording": answer}
+    )
+
+    assert answered.status_code == 200
+    assert answered.json()["aiops_notice_version"] == 1
+    assert created.status_code == 201
+    assert created.json()["aiops_notice_version"] == 1
+
+
 def test_text_may_be_stored_only_for_a_stored_answer_to_a_notice_that_named_it():
     from wizard_api.session_state import text_may_be_stored
 

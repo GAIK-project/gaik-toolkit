@@ -62,6 +62,7 @@ from wizard_api.services import (
 from wizard_api.services import blueprint_edit_service as edits
 from wizard_api.session_state import (
     GATE_KEYS,
+    NOTICE_WITHOUT_TEXT,
     RECORDING_STORED,
     GateNotApprovedError,
     furthest_step_before_pending_gate,
@@ -1079,6 +1080,21 @@ def generate_poc(
         ) from exc
 
 
+def _a_later_notice_needs_a_named_user(requester: str | None, notice_version: int) -> None:
+    """Refuse an answer to a notice later than the first from a caller that names no user.
+
+    A later notice can allow more to be stored (the text of messages and
+    replies). With the service token alone nobody was checked against the
+    session's owner, so such an answer cannot be the owner's own.
+    """
+    if requester is None and notice_version != NOTICE_WITHOUT_TEXT:
+        raise api_error(
+            400,
+            "notice_needs_user",
+            "An answer to this recording notice must name the user it is given for.",
+        )
+
+
 @router.post("", response_model=SessionDetailResponse, status_code=201)
 def create_session(
     payload: SessionCreate,
@@ -1086,6 +1102,8 @@ def create_session(
     db: Session = Depends(get_db),
 ) -> SessionDetailResponse:
     require_same_user(user_id, payload.user_id, "user_id")
+    if payload.aiops_recording is not None:
+        _a_later_notice_needs_a_named_user(user_id, payload.aiops_notice_version)
     try:
         session_service.check_metadata_patch(payload.metadata)
     except session_service.ServerOwnedMetadataError as exc:
@@ -1130,7 +1148,10 @@ def get_session(session_id: uuid.UUID, db: Session = Depends(get_db)) -> Session
 
 @router.post("/{session_id}/recording", response_model=SessionDetailResponse)
 def answer_recording(
-    session_id: uuid.UUID, payload: RecordingAnswer, db: Session = Depends(get_db)
+    session_id: uuid.UUID,
+    payload: RecordingAnswer,
+    requester: str | None = Depends(requesting_user),
+    db: Session = Depends(get_db),
 ) -> SessionDetailResponse:
     """The user's answer to whether the session's data may be stored for AIOps.
 
@@ -1141,11 +1162,13 @@ def answer_recording(
     ``notice_version`` says which notice the user was shown; it is kept with the
     first answer and decides whether the session's message text may be stored.
     Until a session is answered ``stored``, none of its spans leave the pod
-    (``telemetry.Recording``), this request's included.
+    (``telemetry.Recording``), this request's included. An answer to a notice
+    later than the first is taken only from a request that names its user.
     """
     session = session_service.get_session(db, session_id)
     if session is None:
         raise HTTPException(status_code=404, detail="session not found")
+    _a_later_notice_needs_a_named_user(requester, payload.notice_version)
     in_force = session_service.answer_recording(
         db, session, payload.aiops_recording, payload.notice_version
     )
