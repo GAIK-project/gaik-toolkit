@@ -158,7 +158,18 @@ def test_a_name_is_stored_as_the_list_of_uploads_reads_it(poc):
     assert list_sample_inputs(poc) == [{"name": "invoice.pdf", "bytes": 1, "uploaded": True}]
 
 
-@pytest.mark.parametrize("name", ["a\nb.pdf", "a\rb.pdf", "a\x00b.pdf", "uploads/ .hidden.pdf"])
+@pytest.mark.parametrize(
+    "name",
+    [
+        "a\nb.pdf",
+        "a\rb.pdf",
+        "a\x00b.pdf",
+        "a\x85b.pdf",
+        "a\u2028b.pdf",
+        "a\u2029b.pdf",
+        "uploads/ .hidden.pdf",
+    ],
+)
 def test_a_name_with_a_control_character_or_hidden_after_a_space_is_refused(name):
     with pytest.raises(InputRejectedError):
         safe_input_name(name)
