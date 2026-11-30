@@ -224,6 +224,21 @@ def test_span_text_on_another_span_of_the_wizard_api_is_dropped():
     assert "mlflow.spanInputs" in _span_attributes(trace, "wizard.turn")
 
 
+def test_span_text_on_a_span_event_is_dropped_also_from_the_wizard_api():
+    trace_id, spans = _wizard_chat_trace()
+    [turn] = [s for s in spans if s["name"] == "wizard.turn"]
+    turn["events"] = [{
+        "timeUnixNano": turn["endTimeUnixNano"], "name": "note",
+        "attributes": [_attr("mlflow.spanInputs", "event text that must not be stored"),
+                       _attr("mlflow.spanOutputs", "event text that must not be stored")],
+    }]
+    _post_spans("wizard-v2-api", spans)
+    trace = _find_trace(trace_id)
+    assert "must not be stored" not in json.dumps(trace)
+    # The span's own text, which is allowed, is still there.
+    assert "mlflow.spanInputs" in _span_attributes(trace, "wizard.turn")
+
+
 def test_the_wizard_apis_gen_ai_content_is_dropped_like_everyones():
     # Only the span inputs and outputs are excepted, not the service as a whole.
     trace_id, spans = _wizard_chat_trace(_attr("gen_ai.input.messages", "prompt text that must not be stored"),
