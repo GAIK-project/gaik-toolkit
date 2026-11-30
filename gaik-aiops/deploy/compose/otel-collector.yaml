@@ -48,9 +48,8 @@ processors:
         statements:
           - set(log.attributes["enduser.pseudo.id"], SHA256(Concat(["${env:PSEUDONYM_KEY}", log.attributes["enduser.id"]], ""))) where log.attributes["enduser.id"] != nil
           - delete_matching_keys(log.attributes, "^enduser\\.id$$")
-          # A list can carry a key more than once, and a statement reads and writes the first one only. So
-          # the masked or hashed value is worked out apart, every occurrence is removed, and the value is
-          # written back once.
+          # The masked or hashed value is worked out apart, the field is removed from the record wherever
+          # it stands, and the value is written back once.
           - set(log.cache["client.address"], log.attributes["client.address"])
           - replace_pattern(log.cache["client.address"], "^(\\d+\\.\\d+\\.\\d+)\\.\\d+$$", "$${1}.0")
           - replace_pattern(log.cache["client.address"], "^([0-9a-fA-F]*:[0-9a-fA-F]*:[0-9a-fA-F]*):.*$$", "$${1}::")
@@ -75,9 +74,8 @@ processors:
         statements:
           - set(span.attributes["enduser.pseudo.id"], SHA256(Concat(["${env:PSEUDONYM_KEY}", span.attributes["enduser.id"]], ""))) where span.attributes["enduser.id"] != nil
           - delete_matching_keys(span.attributes, "^enduser\\.id$$")
-          # A list can carry a key more than once, and a statement reads and writes the first one only. So
-          # the masked or hashed value is worked out apart, every occurrence is removed, and the value is
-          # written back once.
+          # The masked or hashed value is worked out apart, the field is removed from the record wherever
+          # it stands, and the value is written back once.
           - set(span.cache["client.address"], span.attributes["client.address"])
           - replace_pattern(span.cache["client.address"], "^(\\d+\\.\\d+\\.\\d+)\\.\\d+$$", "$${1}.0")
           - replace_pattern(span.cache["client.address"], "^([0-9a-fA-F]*:[0-9a-fA-F]*:[0-9a-fA-F]*):.*$$", "$${1}::")
@@ -107,8 +105,8 @@ processors:
   # the sender's own word. From the wizard API's own way in, which asks for a token no other producer
   # is given, it is kept on the two spans the wizard API puts it on, a chat turn and the chat request,
   # and dropped on any other span and under any other service name. The wizard API sends it only for a
-  # session whose user allowed storing it. Every occurrence of the attribute goes (a list can carry a
-  # key more than once), and a failed statement refuses the data instead of passing it on unchecked.
+  # session whose user allowed storing it. Every occurrence of the attribute goes, and a failed
+  # statement refuses the data instead of passing it on unchecked.
   transform/text-drop:
     error_mode: propagate
     trace_statements:

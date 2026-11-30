@@ -253,8 +253,8 @@ def test_an_audit_row_and_a_trace_share_the_pseudonym():
 
 
 @pytest.mark.skipif(not _up(), reason="compose stack not running")
-def test_an_identity_field_given_twice_is_hidden_twice():
-    # An OTLP attribute list can name a key more than once; none of the raw values may be stored.
+def test_no_raw_identity_field_is_stored_however_a_record_lists_it():
+    # None of the raw values may be stored, in whatever way a record lists its fields.
     trace_id = secrets.token_hex(16)
     service = f"pseudonym-test-{secrets.token_hex(4)}"
     resource = {"attributes": [_s("service.name", service)]}

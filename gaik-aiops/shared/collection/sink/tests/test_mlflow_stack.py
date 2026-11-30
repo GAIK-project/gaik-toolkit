@@ -240,7 +240,7 @@ def test_the_wizard_apis_own_way_in_refuses_a_request_without_its_token(signal, 
 
 
 # What the shared way in does with text must not depend on what else a request carries, or on how its
-# attribute lists are written: OTLP lets a list name a key more than once.
+# attribute lists are written.
 EXTRAS = {
     "resource-1": ([("service.name", "wizard-v2-api")] * 2, []),
     "resource-2": ([("gaik.collector.sender", "wizard-v2-api")], []),
