@@ -605,8 +605,9 @@ REPLY_TEXT = "mlflow.spanOutputs"
 #: The longest text recorded, in characters: the default limit of one chat message
 #: (``WIZARD_MAX_CHAT_MESSAGE_CHARS``), so a message is normally whole.
 TEXT_MAX_CHARS = 20_000
-#: Set when a recorded text was cut at ``TEXT_MAX_CHARS``.
-TEXT_TRUNCATED = "gaik.content.truncated"
+#: Set when the recorded message, or the recorded reply, was cut at ``TEXT_MAX_CHARS``.
+MESSAGE_TRUNCATED = "gaik.content.message.truncated"
+REPLY_TRUNCATED = "gaik.content.reply.truncated"
 
 
 def text_recorded(aiops_recording: str, notice_version: int) -> bool:
@@ -622,26 +623,27 @@ def text_recorded(aiops_recording: str, notice_version: int) -> bool:
     return config.trace_text_enabled() and text_may_be_stored(aiops_recording, notice_version)
 
 
-def _text_attributes(name: str, role: str, text: str) -> dict:
+def _text_attributes(name: str, role: str, text: str, truncated: str) -> dict:
     """``text`` as one chat message under ``name``, in the shape MLflow reads as
-    a conversation. Cut before it is encoded, so the JSON stays whole."""
+    a conversation. Cut before it is encoded, so the JSON stays whole; a cut text
+    sets ``truncated``."""
     kept = text[:TEXT_MAX_CHARS]
     attributes: dict = {
         name: json.dumps({"messages": [{"role": role, "content": kept}]}, ensure_ascii=False)
     }
     if len(kept) < len(text):
-        attributes[TEXT_TRUNCATED] = True
+        attributes[truncated] = True
     return attributes
 
 
 def message_attributes(text: str) -> dict:
     """The span attributes for what the user wrote in a turn."""
-    return _text_attributes(MESSAGE_TEXT, "user", text)
+    return _text_attributes(MESSAGE_TEXT, "user", text, MESSAGE_TRUNCATED)
 
 
 def reply_attributes(text: str) -> dict:
     """The span attributes for what the wizard answered in a turn."""
-    return _text_attributes(REPLY_TEXT, "assistant", text)
+    return _text_attributes(REPLY_TEXT, "assistant", text, REPLY_TRUNCATED)
 
 
 def record_on_request(attributes: dict) -> None:

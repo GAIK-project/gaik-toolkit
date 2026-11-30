@@ -638,7 +638,8 @@ def test_a_turn_records_its_message_and_reply_for_a_session_that_allowed_the_tex
         assert json.loads(span.attributes["mlflow.spanOutputs"]) == {
             "messages": [{"role": "assistant", "content": "Tässä on vastaukseni."}]
         }
-        assert "gaik.content.truncated" not in span.attributes
+        assert "gaik.content.message.truncated" not in span.attributes
+        assert "gaik.content.reply.truncated" not in span.attributes
         assert email not in _all_values(span)
     # The model-usage spans stay numbers only.
     for chat in spans(f"chat {agent_service._model()}"):
@@ -1152,7 +1153,7 @@ def test_a_message_and_a_reply_are_recorded_in_the_shape_mlflow_reads_as_a_conve
     }
     # Letters are kept as written, so MLflow's preview reads as the text did.
     assert "päivää" in said["mlflow.spanInputs"]
-    assert "gaik.content.truncated" not in said | answered
+    assert not [name for name in said | answered if "truncated" in name]
 
 
 def test_a_text_longer_than_the_limit_is_cut_and_said_to_be_cut():
@@ -1163,10 +1164,21 @@ def test_a_text_longer_than_the_limit_is_cut_and_said_to_be_cut():
     whole = telemetry.message_attributes("a" * limit)
     cut = telemetry.message_attributes("a" * limit + "loppu")
 
-    assert "gaik.content.truncated" not in whole
-    assert cut["gaik.content.truncated"] is True
+    assert "gaik.content.message.truncated" not in whole
+    assert cut["gaik.content.message.truncated"] is True
     # Cut before encoding: what is recorded is still JSON, with the text's start.
     assert json.loads(cut["mlflow.spanInputs"])["messages"][0]["content"] == "a" * limit
+
+
+def test_a_cut_message_and_a_cut_reply_are_told_apart():
+    long = "a" * (telemetry.TEXT_MAX_CHARS + 1)
+
+    # One span has both texts: a cut message must not say the reply was cut too.
+    turn = telemetry.message_attributes(long) | telemetry.reply_attributes("Lyhyt vastaus.")
+
+    assert turn["gaik.content.message.truncated"] is True
+    assert "gaik.content.reply.truncated" not in turn
+    assert telemetry.reply_attributes(long)["gaik.content.reply.truncated"] is True
 
 
 @pytest.mark.parametrize(
