@@ -69,8 +69,16 @@ def test_the_session_id_is_pseudonymised_before_it_names_the_mlflow_session():
     # Every name MLflow reads a session from, on spans and on logs.
     for context in ("span", "log"):
         for name in ("gaik.session.id", "session.id", "gen_ai.conversation.id"):
-            hashed = f'set({context}.attributes["{name}"], SHA256(Concat(["<key>", "session:"'
-            assert any(hashed in s for s in statements), (context, name)
+            # Hashed apart, every occurrence of the raw value removed, the hash written back once.
+            pattern = name.replace(".", r"\\.")
+            steps = [
+                f'- set({context}.cache["{name}"], SHA256(Concat(["<key>", "session:", {context}.attributes["{name}"]], "")))'
+                f' where {context}.attributes["{name}"] != nil',
+                f'- delete_matching_keys({context}.attributes, "^{pattern}$$")',
+                f'- set({context}.attributes["{name}"], {context}.cache["{name}"]) where {context}.cache["{name}"] != nil',
+            ]
+            first = statements.index(steps[0])
+            assert statements[first:first + 3] == steps, (context, name)
     # The copy to session.id runs after the privacy processor, so it copies the pseudonym.
     assert "processors: [transform/privacy, transform/session, batch]" in base
     # The overlay overrides transform/privacy only; the session rule lives in the base config.

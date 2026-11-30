@@ -29,27 +29,45 @@ processors:
       - context: log
         statements:
           - set(log.attributes["enduser.pseudo.id"], SHA256(Concat(["${file:/run/bao/pseudonym_key}", log.attributes["enduser.id"]], ""))) where log.attributes["enduser.id"] != nil
-          - delete_key(log.attributes, "enduser.id")
-          - set(log.attributes["gaik.session.id"], SHA256(Concat(["${file:/run/bao/pseudonym_key}", "session:", log.attributes["gaik.session.id"]], ""))) where log.attributes["gaik.session.id"] != nil
-          - set(log.attributes["session.id"], SHA256(Concat(["${file:/run/bao/pseudonym_key}", "session:", log.attributes["session.id"]], ""))) where log.attributes["session.id"] != nil
-          - set(log.attributes["gen_ai.conversation.id"], SHA256(Concat(["${file:/run/bao/pseudonym_key}", "session:", log.attributes["gen_ai.conversation.id"]], ""))) where log.attributes["gen_ai.conversation.id"] != nil
-          - replace_pattern(log.attributes["client.address"], "^(\\d+\\.\\d+\\.\\d+)\\.\\d+$$", "$${1}.0")
-          - replace_pattern(log.attributes["client.address"], "^([0-9a-fA-F]*:[0-9a-fA-F]*:[0-9a-fA-F]*):.*$$", "$${1}::")
+          - delete_matching_keys(log.attributes, "^enduser\\.id$$")
+          - set(log.cache["client.address"], log.attributes["client.address"])
+          - replace_pattern(log.cache["client.address"], "^(\\d+\\.\\d+\\.\\d+)\\.\\d+$$", "$${1}.0")
+          - replace_pattern(log.cache["client.address"], "^([0-9a-fA-F]*:[0-9a-fA-F]*:[0-9a-fA-F]*):.*$$", "$${1}::")
+          - delete_matching_keys(log.attributes, "^client\\.address$$")
+          - set(log.attributes["client.address"], log.cache["client.address"]) where log.cache["client.address"] != nil
+          - set(log.cache["gaik.session.id"], SHA256(Concat(["${file:/run/bao/pseudonym_key}", "session:", log.attributes["gaik.session.id"]], ""))) where log.attributes["gaik.session.id"] != nil
+          - delete_matching_keys(log.attributes, "^gaik\\.session\\.id$$")
+          - set(log.attributes["gaik.session.id"], log.cache["gaik.session.id"]) where log.cache["gaik.session.id"] != nil
+          - set(log.cache["session.id"], SHA256(Concat(["${file:/run/bao/pseudonym_key}", "session:", log.attributes["session.id"]], ""))) where log.attributes["session.id"] != nil
+          - delete_matching_keys(log.attributes, "^session\\.id$$")
+          - set(log.attributes["session.id"], log.cache["session.id"]) where log.cache["session.id"] != nil
+          - set(log.cache["gen_ai.conversation.id"], SHA256(Concat(["${file:/run/bao/pseudonym_key}", "session:", log.attributes["gen_ai.conversation.id"]], ""))) where log.attributes["gen_ai.conversation.id"] != nil
+          - delete_matching_keys(log.attributes, "^gen_ai\\.conversation\\.id$$")
+          - set(log.attributes["gen_ai.conversation.id"], log.cache["gen_ai.conversation.id"]) where log.cache["gen_ai.conversation.id"] != nil
     trace_statements:
       - context: span
         statements:
           - set(span.attributes["enduser.pseudo.id"], SHA256(Concat(["${file:/run/bao/pseudonym_key}", span.attributes["enduser.id"]], ""))) where span.attributes["enduser.id"] != nil
-          - delete_key(span.attributes, "enduser.id")
-          - replace_pattern(span.attributes["client.address"], "^(\\d+\\.\\d+\\.\\d+)\\.\\d+$$", "$${1}.0")
-          - replace_pattern(span.attributes["client.address"], "^([0-9a-fA-F]*:[0-9a-fA-F]*:[0-9a-fA-F]*):.*$$", "$${1}::")
+          - delete_matching_keys(span.attributes, "^enduser\\.id$$")
+          - set(span.cache["client.address"], span.attributes["client.address"])
+          - replace_pattern(span.cache["client.address"], "^(\\d+\\.\\d+\\.\\d+)\\.\\d+$$", "$${1}.0")
+          - replace_pattern(span.cache["client.address"], "^([0-9a-fA-F]*:[0-9a-fA-F]*:[0-9a-fA-F]*):.*$$", "$${1}::")
+          - delete_matching_keys(span.attributes, "^client\\.address$$")
+          - set(span.attributes["client.address"], span.cache["client.address"]) where span.cache["client.address"] != nil
           - delete_matching_keys(span.attributes, "^gen_ai\\.(input|output)\\.messages$$")
           - delete_matching_keys(span.attributes, "^gen_ai\\.(prompt|completion)")
           # A session id leads to its owner (the wizard's to a row in its database), so it is
           # pseudonymised too: same key, its own "session:" prefix. Once a session is deleted, its
           # traces lead nowhere. MLflow names sessions by session.id, else gen_ai.conversation.id.
-          - set(span.attributes["gaik.session.id"], SHA256(Concat(["${file:/run/bao/pseudonym_key}", "session:", span.attributes["gaik.session.id"]], ""))) where span.attributes["gaik.session.id"] != nil
-          - set(span.attributes["session.id"], SHA256(Concat(["${file:/run/bao/pseudonym_key}", "session:", span.attributes["session.id"]], ""))) where span.attributes["session.id"] != nil
-          - set(span.attributes["gen_ai.conversation.id"], SHA256(Concat(["${file:/run/bao/pseudonym_key}", "session:", span.attributes["gen_ai.conversation.id"]], ""))) where span.attributes["gen_ai.conversation.id"] != nil
+          - set(span.cache["gaik.session.id"], SHA256(Concat(["${file:/run/bao/pseudonym_key}", "session:", span.attributes["gaik.session.id"]], ""))) where span.attributes["gaik.session.id"] != nil
+          - delete_matching_keys(span.attributes, "^gaik\\.session\\.id$$")
+          - set(span.attributes["gaik.session.id"], span.cache["gaik.session.id"]) where span.cache["gaik.session.id"] != nil
+          - set(span.cache["session.id"], SHA256(Concat(["${file:/run/bao/pseudonym_key}", "session:", span.attributes["session.id"]], ""))) where span.attributes["session.id"] != nil
+          - delete_matching_keys(span.attributes, "^session\\.id$$")
+          - set(span.attributes["session.id"], span.cache["session.id"]) where span.cache["session.id"] != nil
+          - set(span.cache["gen_ai.conversation.id"], SHA256(Concat(["${file:/run/bao/pseudonym_key}", "session:", span.attributes["gen_ai.conversation.id"]], ""))) where span.attributes["gen_ai.conversation.id"] != nil
+          - delete_matching_keys(span.attributes, "^gen_ai\\.conversation\\.id$$")
+          - set(span.attributes["gen_ai.conversation.id"], span.cache["gen_ai.conversation.id"]) where span.cache["gen_ai.conversation.id"] != nil
       - context: spanevent
         statements:
           - delete_matching_keys(spanevent.attributes, "^gen_ai\\.(input|output)\\.messages$$")
