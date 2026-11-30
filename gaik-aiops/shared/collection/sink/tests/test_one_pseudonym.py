@@ -142,10 +142,35 @@ def test_the_wizard_apis_own_way_in_asks_for_its_own_token(name, config):
     authenticator = receiver["http"]["auth"]["authenticator"]
     assert config["extensions"][authenticator] == {"scheme": "Bearer", "token": "${env:OTLP_WIZARD_API_TOKEN}"}
     assert authenticator in config["service"]["extensions"]
-    # No other receiver shares that token.
+    # No other receiver is behind that authenticator, and nothing else in the configuration reads the
+    # variable its token comes from.
     others = [key for key, r in config["receivers"].items() if key != "otlp/wizard-api"
               and authenticator in json.dumps(r)]
     assert others == []
+    rest = {**config, "extensions": {k: v for k, v in config["extensions"].items() if k != authenticator}}
+    assert "OTLP_WIZARD_API_TOKEN" not in json.dumps(rest)
+    # Every token-checked receiver has a token source of its own.
+    tokens = [e["token"] for k, e in config["extensions"].items() if k.startswith("bearertokenauth")]
+    assert len(tokens) == len(set(tokens))
+
+
+def test_the_two_tokens_on_rahti_come_from_two_secrets():
+    # The variables are filled from Secrets by the manifests: the wizard API's in the base, the shared
+    # way in's in the Rahti overlay. One Secret behind both would make them one token again.
+    stack = COMPOSE.parent / "k8s" / "stack"
+    manifests = [*yaml.safe_load_all((stack / "base" / "otel-collector.yaml").read_text()),
+                 *yaml.safe_load_all((stack / "overlays" / "rahti" / "patch-otlp-ingress.yaml").read_text())]
+    sources = {}
+    for manifest in manifests:
+        if manifest["kind"] != "Deployment":
+            continue
+        for container in manifest["spec"]["template"]["spec"]["containers"]:
+            for variable in container.get("env", []):
+                if variable["name"].startswith("OTLP_") and variable["name"].endswith("_TOKEN"):
+                    ref = variable["valueFrom"]["secretKeyRef"]
+                    sources[variable["name"]] = (ref["name"], ref["key"])
+    assert set(sources) == {"OTLP_WIZARD_API_TOKEN", "OTLP_INGRESS_TOKEN"}
+    assert sources["OTLP_WIZARD_API_TOKEN"][0] != sources["OTLP_INGRESS_TOKEN"][0]
 
 
 def test_a_file_merged_over_the_base_keeps_its_receivers_and_extensions():
