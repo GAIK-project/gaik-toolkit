@@ -570,9 +570,16 @@ with it; the reply is what the transcript keeps. Each is cut at 20 000 character
 tool's input or output, a file's content or the reason given for reopening a gate, and
 the `chat <model>` spans stay numbers only.
 
-The WP5 collector deletes these two attributes from every other producer and lets them
-through from `wizard-v2-api`, so the text reaches MLflow only with the collector
-configuration that has that exception.
+The web app shows the wording that names the text wherever it is deployed, also where
+the switch is off: a user is then told more is stored than is. Switching it on later
+starts recording text from the next turn on, also for a session already in progress
+whose user answered that wording while the switch was off. That is what they agreed
+to; switch an environment on with that in mind.
+
+The WP5 collector deletes these two attributes from every other producer, and from any
+other span, and lets them through from `wizard-v2-api` on the chat turn and the chat
+request. So the text reaches MLflow only with the collector configuration that has
+that exception.
 
 ### The pod's own log
 
