@@ -353,7 +353,7 @@ async def validate_pdf(
             tmp_path = Path(tmp.name)
 
         try:
-            pages = _render_pdf_pages(content)
+            pages = await run_in_threadpool(_render_pdf_pages, content)
         except Exception as e:
             logger.warning("Cannot render the PDF: %s", type(e).__name__)
             raise HTTPException(
