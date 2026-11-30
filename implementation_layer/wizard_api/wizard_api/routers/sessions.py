@@ -102,6 +102,22 @@ class MessageAppend(BaseModel):
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=config.max_chat_message_chars())
     locale: str | None = Field(default=None, max_length=16)
+    #: What the user wrote, when the web app put lines of its own in front of it
+    #: in ``message``. It decides one thing: the text recorded on the turn's spans.
+    written: str | None = Field(default=None, max_length=config.max_chat_message_chars())
+
+
+def _written_by_user(message: str, written: str | None) -> str:
+    """The text recorded as the user's message in a turn.
+
+    The web app starts a session's first message with lines of its own (who the
+    user is, how much to ask) and names the user's own words in ``written``.
+    Those are recorded when they are what ``message`` ends with; otherwise the
+    whole message is, so nothing is recorded that was not sent.
+    """
+    if written and written.strip() and message.endswith(written):
+        return written
+    return message
 
 
 class GateReopen(BaseModel):
@@ -1746,7 +1762,8 @@ async def chat(
             session.aiops_recording, session.aiops_notice_version
         )
         if records_text:
-            said = telemetry.message_attributes(user_message)
+            # Without the lines the web app put in front of the user's words.
+            said = telemetry.message_attributes(_written_by_user(user_message, payload.written))
             turn_attributes.update(said)
             telemetry.record_on_request(said)
         # This request's own database session is not needed while the reply
