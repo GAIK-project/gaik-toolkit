@@ -182,9 +182,9 @@ same token, so the collector goes by neither: the wizard API has a way in of its
   router NetworkPolicy for that port.
 - The receiver is in the shared configuration (`deploy/compose/otel-collector.yaml`,
   `otlp/wizard-api`), so the compose stack has it too. It takes a request only with its own token.
-  The collector marks what comes in there (`gaik.collector.sender`), removes that mark from everything
-  that comes in elsewhere, and keeps span inputs and outputs only with the mark, the service name
-  `wizard-v2-api` and one of the two chat span names. The mark is dropped before anything is stored.
+  Traces from it go through a pipeline of their own, which keeps span inputs and outputs on the two
+  chat spans of the service `wizard-v2-api`; the pipeline of every other way in drops them from
+  every span. Nothing in the data decides which pipeline a trace takes.
 - The token is in the Secret `aiops-otlp-wizard-api` (`create-secrets.sh`). s4 and staging share it.
 
 Only the wizard's api container gets this token: not its agent container, the web app, a sandbox

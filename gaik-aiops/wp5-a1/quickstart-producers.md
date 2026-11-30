@@ -58,7 +58,8 @@ export OTEL_RESOURCE_ATTRIBUTES=deployment.environment.name=staging
 
 ## What the collector does to every span
 
-Before any destination sees it (`deploy/compose/otel-collector.yaml`, `transform/privacy`):
+Before any destination sees it (`deploy/compose/otel-collector.yaml`, `transform/privacy` and, for
+the last two names, `transform/text-drop`):
 
 - `enduser.id` becomes `enduser.pseudo.id` (keyed hash); the raw value is deleted
 - `client.address` is masked to /24 (IPv4) or /48 (IPv6)
@@ -75,19 +76,19 @@ everyone's.
 
 The collector does not take a producer's word for being the wizard API: `service.name` is whatever
 the sender writes. The wizard API has a way in of its own, port 4321, which asks for a token no
-other producer is given. The collector marks what comes in there (the resource attribute
-`gaik.collector.sender`), removes that mark from everything that comes in elsewhere, keeps the two
-attributes only with the mark, and drops the mark before anything is stored. So the same spans sent
-to port 4318 under the name `wizard-v2-api` lose their text. A wizard API run against the compose
-stack sends to its own way in with the stack's local-only token:
+other producer is given. What comes in there goes through a pipeline of its own, the only one that
+keeps the two attributes; what comes in anywhere else has them dropped from every span, whatever the
+data says about itself (`transform/text-wizard-api` and `transform/text-drop`). So the same spans
+sent to port 4318 under the name `wizard-v2-api` lose their text. A wizard API run against the
+compose stack sends to its own way in with the stack's local-only token:
 
 ```bash
 export OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4321
 export OTEL_EXPORTER_OTLP_HEADERS=Authorization=Bearer%20wizard-api-local-only
 ```
 
-Another producer that is to store content needs the same decision by its users, a way in and a
-token of its own, and its own exception in `transform/privacy`, in both collector files.
+Another producer that is to store content needs the same decision by its users, and a way in, a
+token and an entry pipeline of its own, like the wizard API's.
 
 ## Names
 
