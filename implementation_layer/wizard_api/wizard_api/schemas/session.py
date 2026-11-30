@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from wizard_api.session_state import (
     MAX_STEP,
     MIN_STEP,
+    NOTICE_WITHOUT_TEXT,
     RECORDING_NOT_ASKED,
     validate_gate_statuses,
     validate_step,
@@ -23,6 +24,9 @@ class SessionCreate(BaseModel):
     #: The user's answer to whether the session's data may be stored for AIOps.
     #: Left out, the session was not asked, and nothing of it is stored.
     aiops_recording: Literal["stored", "not_stored"] | None = None
+    #: The version of the recording notice that answer was given to
+    #: (``session_state.NOTICE_*``); it counts only with an answer.
+    aiops_notice_version: int = Field(default=NOTICE_WITHOUT_TEXT, ge=1)
 
     @field_validator("user_id")
     @classmethod
@@ -38,6 +42,10 @@ class RecordingAnswer(BaseModel):
     """The user's answer to whether the session's data may be stored for AIOps."""
 
     aiops_recording: Literal["stored", "not_stored"]
+    #: The version of the notice the user was shown when answering
+    #: (``session_state.NOTICE_*``). A caller that names none answered the first
+    #: notice, which said message text is not stored.
+    notice_version: int = Field(default=NOTICE_WITHOUT_TEXT, ge=1)
 
 
 class SessionUpdate(BaseModel):
@@ -71,6 +79,7 @@ class SessionResponse(BaseModel):
     output_dir: str
     active_version: int = Field(ge=1)
     aiops_recording: str = RECORDING_NOT_ASKED
+    aiops_notice_version: int = NOTICE_WITHOUT_TEXT
     created_at: datetime
     updated_at: datetime
 

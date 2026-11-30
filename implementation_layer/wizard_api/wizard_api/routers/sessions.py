@@ -1138,13 +1138,17 @@ def answer_recording(
     first reply, and the answer is given here, once. The same answer again is
     accepted; another one is refused with the answer that stands
     (``aiops_recording`` in the 409's detail), as it is not changed afterwards.
+    ``notice_version`` says which notice the user was shown; it is kept with the
+    first answer and decides whether the session's message text may be stored.
     Until a session is answered ``stored``, none of its spans leave the pod
     (``telemetry.Recording``), this request's included.
     """
     session = session_service.get_session(db, session_id)
     if session is None:
         raise HTTPException(status_code=404, detail="session not found")
-    in_force = session_service.answer_recording(db, session, payload.aiops_recording)
+    in_force = session_service.answer_recording(
+        db, session, payload.aiops_recording, payload.notice_version
+    )
     if in_force != payload.aiops_recording:
         # The refusal says which answer stands, so the page can tell the user.
         raise api_error(
