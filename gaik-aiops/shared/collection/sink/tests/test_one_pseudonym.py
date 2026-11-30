@@ -72,6 +72,53 @@ def test_the_session_id_is_pseudonymised_before_it_names_the_mlflow_session():
     assert "transform/session" not in (COMPOSE / "openbao" / "otel-collector.openbao.yaml").read_text()
 
 
+RAHTI_INGRESS = COMPOSE.parent / "k8s" / "stack" / "overlays" / "rahti" / "otlp-ingress-collector.yaml"
+OVERLAYS = (COMPOSE / "openbao" / "otel-collector.openbao.yaml", RAHTI_INGRESS)
+MARK = "gaik.collector.sender"
+
+
+def _merged(*paths: Path) -> dict:
+    """The files as the collector reads them one after another: maps merge, lists are replaced."""
+    def merge(under: dict, over: dict) -> dict:
+        out = dict(under)
+        for key, value in over.items():
+            out[key] = merge(out[key], value) if isinstance(value, dict) and isinstance(out.get(key), dict) else value
+        return out
+
+    config: dict = {}
+    for path in paths:
+        config = merge(config, yaml.safe_load(path.read_text()))
+    return config
+
+
+def _configs() -> list[tuple[str, dict]]:
+    base = COMPOSE / "otel-collector.yaml"
+    return [("base", _merged(base)), *((overlay.name, _merged(base, overlay)) for overlay in OVERLAYS)]
+
+@pytest.mark.parametrize("name,config", _configs(), ids=[name for name, _ in _configs()])
+def test_only_the_wizard_apis_own_way_in_leaves_the_mark(name, config):
+    pipelines = config["service"]["pipelines"]
+    statements = {
+        key: [s for group in processor.get("trace_statements", []) for s in group["statements"]]
+        for key, processor in config["processors"].items() if key.startswith("transform/sender-")
+    }
+    sets = [key for key, lines in statements.items() if any(s.startswith("set(") and MARK in s for s in lines)]
+    assert sets == ["transform/sender-wizard-api"]
+    removes = f'delete_key(resource.attributes, "{MARK}")'
+    assert statements["transform/sender-unknown"] == [removes]
+    # The traces pipeline takes only what an entry pipeline has been through.
+    assert pipelines["traces"]["receivers"] == ["forward/traces"]
+    entries = {key: p for key, p in pipelines.items() if "forward/traces" in p.get("exporters", [])}
+    assert set(entries) == {"traces/in", "traces/in-wizard-api"}
+    # The marking pipeline has the token-checked receiver alone; every other entry removes the mark.
+    assert entries["traces/in-wizard-api"]["receivers"] == ["otlp/wizard-api"]
+    assert "transform/sender-wizard-api" in entries["traces/in-wizard-api"]["processors"]
+    assert "otlp/wizard-api" not in entries["traces/in"]["receivers"]
+    assert "transform/sender-unknown" in entries["traces/in"]["processors"]
+    assert not [key for key, p in pipelines.items()
+                if key != "traces/in-wizard-api" and "transform/sender-wizard-api" in p.get("processors", [])]
+
+
 def _post(path: str, body: dict) -> None:
     req = urllib.request.Request(f"{OTLP}{path}", data=json.dumps(body).encode(),
                                  headers={"Content-Type": "application/json"})
