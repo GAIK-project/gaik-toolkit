@@ -428,13 +428,15 @@ class _Info:
 
 
 def test_only_the_wizards_own_attributes_of_a_span_are_read():
-    read = job._facts_only({
-        "gaik.turn.cost.eur": 0.12,
-        "gaik.gate_statuses": "gate_1=approved",
-        "mlflow.spanInputs": '{"messages": [{"role": "user", "content": "what the user wrote"}]}',
-        "mlflow.spanOutputs": '{"messages": [{"role": "assistant", "content": "the reply"}]}',
-        "http.route": "/sessions/{session_id}/chat",
-    })
+    read = job._facts_only(
+        {
+            "gaik.turn.cost.eur": 0.12,
+            "gaik.gate_statuses": "gate_1=approved",
+            "mlflow.spanInputs": '{"messages": [{"role": "user", "content": "what the user wrote"}]}',
+            "mlflow.spanOutputs": '{"messages": [{"role": "assistant", "content": "the reply"}]}',
+            "http.route": "/sessions/{session_id}/chat",
+        }
+    )
     assert read == {"gaik.turn.cost.eur": 0.12, "gaik.gate_statuses": "gate_1=approved"}
 
 
