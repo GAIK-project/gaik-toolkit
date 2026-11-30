@@ -688,6 +688,28 @@ def test_a_stored_turn_keeps_its_text_out_without_the_switch_or_the_notice_that_
 
 
 @requires_postgres
+def test_a_turn_with_a_reply_longer_than_the_limit_says_the_reply_was_cut(
+    client, monkeypatch, spans
+):
+    import json
+
+    limit = telemetry.TEXT_MAX_CHARS
+    _fake_reply(monkeypatch, reply="v" * (limit + 5))
+    monkeypatch.setenv("WIZARD_AIOPS_RECORD_TEXT", "1")
+
+    _chat(client, "text-user", "Lyhyt kysymys", aiops_recording="stored", aiops_notice_version=2)
+
+    (turn,) = spans("wizard.turn")
+    root = _request_root(spans, "POST /sessions/{session_id}/chat")
+    for span in (turn, root):
+        (answered,) = json.loads(span.attributes["mlflow.spanOutputs"])["messages"]
+        assert answered["content"] == "v" * limit
+        assert span.attributes["gaik.content.reply.truncated"] is True
+        # The message was whole, and is not said to be cut.
+        assert "gaik.content.message.truncated" not in span.attributes
+
+
+@requires_postgres
 def test_a_chat_request_that_names_no_user_records_no_text(client, monkeypatch, spans):
     # The service token alone (the header is optional until a deployment requires
     # it): nobody checked whose request this is, and its span names no session.
