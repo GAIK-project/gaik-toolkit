@@ -20,7 +20,7 @@ import httpx
 from fastapi import HTTPException
 from starlette.responses import JSONResponse
 
-from .errors import public_error
+from .errors import UNREADABLE_PDF, is_unreadable_pdf, public_error
 
 HEADER = b"x-gaik-model-settings"
 _AZURE_HOST = re.compile(
@@ -635,6 +635,8 @@ def provider_error_detail(exc: Exception, what: str = "The request") -> str:
         return detail
     if isinstance(exc, HTTPException):
         return str(exc.detail)
+    if is_unreadable_pdf(exc):
+        return UNREADABLE_PDF
     if getattr(exc, "status_code", None) == 413:
         # CSC Aitta answers a large scanned page this way.
         return (

@@ -130,7 +130,7 @@ export function screeningToMarkdown(s: Screening, name: string): string {
     lines.push("## What would change the result", "");
     for (const t of s.triggers)
       lines.push(
-        `- If ${t.change}, the use case would become ${TIERS[t.would_become].label}.`,
+        `- If ${conditionText(t.change)}, the use case would become ${TIERS[t.would_become].label}.`,
       );
     lines.push("");
   }

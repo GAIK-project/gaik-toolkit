@@ -70,9 +70,11 @@ interface StatusInfo {
   embedding_model: string;
 }
 
+/** A result's score against the best one: it ranks, it is no measure of relevance. */
 function formatMatchScore(score: number, topScore: number): string {
-  if (score <= 0 || topScore <= 0) return "0%";
-  return `${Math.max(1, Math.round((score / topScore) * 100))}%`;
+  if (score <= 0 || topScore <= 0) return "";
+  const percent = Math.max(1, Math.round((score / topScore) * 100));
+  return percent === 100 ? "Best match" : `${percent}% of the best match`;
 }
 
 const SEARCH_TYPE_INFO: Record<
@@ -573,7 +575,7 @@ export default function VideoSearchPage() {
                               {result.timestamp}
                             </span>
                             <span className="text-muted-foreground shrink-0 text-xs">
-                              {formatMatchScore(result.score, topScore)} match
+                              {formatMatchScore(result.score, topScore)}
                             </span>
                           </div>
                           <p className="text-muted-foreground line-clamp-2 text-sm leading-relaxed">
