@@ -1090,6 +1090,9 @@ export function WorkspacePanel({
   const [sampleBusySlot, setSampleBusySlot] = useState<number | null>(null);
   // Whether the list above has been read: before that, an empty list says nothing.
   const [pocInputsRead, setPocInputsRead] = useState(false);
+  // The package version the list, its slots and the accepted types were read
+  // for: a package the wizard rewrites can need other inputs.
+  const [inputsVersion, setInputsVersion] = useState<string | null>(null);
   const [inputBusy, setInputBusy] = useState(false);
   const [inputError, setInputError] = useState<string | null>(null);
   // What the API removed from an image's file as it stored it (EXIF, XMP, ...).
@@ -1586,6 +1589,7 @@ export function WorkspacePanel({
         setAcceptedInputs(normalizeAcceptedInputs(d.accepted_inputs));
         setInputsLoadError(false);
         setPocInputsRead(true);
+        setInputsVersion(pocVersion);
       })
       .catch(() => {
         // Keep the last known list so a transient failure does not look like
@@ -1597,7 +1601,7 @@ export function WorkspacePanel({
     return () => {
       cancelled = true;
     };
-  }, [pocActive, sessionId, pocStatus, pocGenerated, inputsReload]);
+  }, [pocActive, sessionId, pocStatus, pocGenerated, pocVersion, inputsReload]);
 
   const tabLabels: Record<Tab, string> = {
     json: t.wsTabJson,
@@ -1946,6 +1950,8 @@ export function WorkspacePanel({
       }
       if (errors.length > 0) setInputError(errors.join(" "));
       if (notices.length > 0) setInputNotice(notices.join(" "));
+      // The list could not be read before: without it the required inputs are unknown.
+      if (!pocInputsRead) setInputsReload((n) => n + 1);
     } finally {
       setInputBusy(false);
       if (fileInputRef.current) fileInputRef.current.value = "";
@@ -2052,7 +2058,13 @@ export function WorkspacePanel({
     wizardReplying: wizardReplying || packageStale,
     packageStatus: packageState,
     version: pocVersion,
-    hasInput: ownInputs.length > 0 && inputReadiness.allRequiredPresent,
+    // As this package's own list says: one not read yet (or not read at all)
+    // cannot say that every required input is there.
+    hasInput:
+      pocInputsRead &&
+      inputsVersion === pocVersion &&
+      ownInputs.length > 0 &&
+      inputReadiness.allRequiredPresent,
     busy: runActive || pocStatus === "running" || inputBusy,
     ranVersion: ranVersionRef.current,
     hasEarlierRun,

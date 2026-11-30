@@ -1,7 +1,9 @@
 import { test, expect, type Page } from "@playwright/test";
-import { DEV_USERS, loginAsDev } from "./helpers/auth";
+import { DEV_USERS, loginAsDev, openAccountMenu } from "./helpers/auth";
+import { setMockSessionStep } from "./helpers/dev-step";
 import { resetMockSessions } from "./helpers/mock";
 import { hydrated } from "./helpers/session";
+import { setChatOpen } from "./helpers/workspace";
 import { PACE_SENTENCES } from "../lib/chat-background";
 import { CHAT_SEND_EVENT } from "../lib/chat-events";
 
@@ -388,3 +390,53 @@ for (const [name, viewport] of [
     });
   });
 }
+
+test.describe("the recording question in a chat beside the workspace", () => {
+  test.use({ viewport: { width: 1440, height: 900 } });
+
+  test.beforeEach(async ({ page, request }) => {
+    await resetMockSessions(request);
+    await loginAsDev(page, DEV_USERS.secondary);
+    await hydrated(page);
+  });
+
+  test("an answer stays given when the chat is folded and opened again", async ({ page, request, baseURL }) => {
+    const given = answerPosts(page);
+    const sid = await startUnanswered(page);
+    // An older session: past the schema, where the chat is beside the workspace and
+    // can be folded, and with no message waiting whose reply would read the page again.
+    await setMockSessionStep(request, baseURL as string, sid, 8);
+    await page.evaluate(() => window.sessionStorage.clear());
+    await page.reload();
+    await hydrated(page);
+    await setChatOpen(page, true);
+    await expect(question(page)).toBeVisible();
+
+    await decline(page).click();
+    await expect(question(page)).toHaveCount(0);
+    await setChatOpen(page, false);
+    await setChatOpen(page, true);
+
+    await expect(field(page)).toBeVisible();
+    await expect(question(page)).toHaveCount(0);
+    await expect(field(page)).not.toHaveAttribute("readonly", "");
+    expect(given()).toEqual(["not_stored"]);
+  });
+
+  test("a page that stops asking, answered in another tab, opens the field", async ({ page }) => {
+    const sid = await startUnanswered(page);
+    const other = await page.context().newPage();
+    await other.goto(`/sessions/${sid}`);
+    await hydrated(other);
+    await expect(question(other)).toBeVisible();
+
+    await decline(page).click();
+    await expect(question(page)).toHaveCount(0);
+    // The other tab's page is read again, in the same document.
+    await (await openAccountMenu(other)).locator('button[name="locale"][value="en"]').click();
+
+    await expect(question(other)).toHaveCount(0);
+    await expect(field(other)).not.toHaveAttribute("readonly", "");
+    await other.close();
+  });
+});

@@ -101,6 +101,11 @@ describe("refusals from the malware check and a document's own content", () => {
     ["PDF files that contain JavaScript are not accepted", fi.errors.activeContent],
     ["password-protected or encrypted files are not accepted; upload an unprotected copy", fi.errors.encrypted],
     ["the PDF is too complex to be checked", fi.errors.uncheckable],
+    // Not the malware check: the file passed it.
+    [
+      "the TIFF image could not be read to remove the text its file carries besides the picture. Save it again as PNG or JPEG and upload it.",
+      fi.errors.imageUnreadable,
+    ],
   ])("says %s in the page's language", (message, expected) => {
     expect(caseErrorText(422, refusal("input_unsafe", message), fi, BUSY)).toBe(expected);
   });

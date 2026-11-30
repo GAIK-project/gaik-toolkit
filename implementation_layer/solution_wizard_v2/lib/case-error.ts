@@ -48,6 +48,8 @@ function unsafeText(message: string, s: CaseStrings): string {
     return s.errors.uncheckable;
   }
   if (message.startsWith("PDF files that contain")) return s.errors.activeContent;
+  // input_content.without_image_metadata: the file passed the malware check.
+  if (message.includes("image could not be read")) return s.errors.imageUnreadable;
   return s.errors.unsafe;
 }
 

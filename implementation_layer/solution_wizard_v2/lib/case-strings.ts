@@ -48,6 +48,8 @@ const fi = {
     activeContent: "PDF-tiedostoja, joissa on skriptejä tai toimintoja, ei hyväksytä.",
     encrypted: "Salasanalla suojattuja tai salattuja tiedostoja ei hyväksytä. Lataa suojaamaton kopio.",
     uncheckable: "Tiedosto on liian suuri tai monimutkainen tarkistettavaksi.",
+    imageUnreadable:
+      "Kuvaa ei voitu lukea, joten tiedoston mukana kulkevaa tekstiä ei voitu poistaa. Tallenna kuva uudelleen PNG- tai JPEG-muodossa ja lisää se sitten.",
     scanUnavailable: "Tiedostoja ei voi juuri nyt tarkistaa, joten tiedostoa ei tallennettu. Yritä muutaman minuutin päästä.",
   },
   recordingFailed: "Nauhoitusta ei saatu tallennettua. Lataa äänitiedosto.",
@@ -210,6 +212,8 @@ const en: CaseStrings = {
     activeContent: "PDF files with scripts or actions are not accepted.",
     encrypted: "Password-protected or encrypted files are not accepted. Upload an unprotected copy.",
     uncheckable: "The file is too large or too complex to be checked.",
+    imageUnreadable:
+      "The image could not be read, so the text its file carries could not be removed. Save it again as PNG or JPEG, then add it.",
     scanUnavailable: "Files cannot be checked right now, so the file was not stored. Try again in a few minutes.",
   },
   recordingFailed: "The recording could not be saved. Upload an audio file instead.",

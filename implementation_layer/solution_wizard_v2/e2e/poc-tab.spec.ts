@@ -518,6 +518,71 @@ test.describe("PoC tab", () => {
     expect(fake.runs).toBe(0);
   });
 
+  test("the inputs follow a package the wizard rewrites, and its run waits for the input it now needs", async ({
+    page,
+  }) => {
+    const fake = await fakePoc(page, { inputs: false });
+    const pdf = { kind: "document", label: "Asiakirja", extensions: [".pdf"], required: true };
+    const mp3 = { kind: "audio", label: "Äänite", extensions: [".mp3"], required: true };
+    let expected_inputs = [pdf];
+    let accepted_inputs = [{ kind: "pdf", label: "PDF", extensions: [".pdf"] }];
+    const files = [{ name: "invoice_001.pdf", bytes: 184320, uploaded: true }];
+    await page.route(`${API}/poc/input`, (route) =>
+      route.fulfill({ json: { files, expected_inputs, accepted_inputs } }),
+    );
+    await openCheckedPoc(page);
+    await expect(page.getByTestId("poc-run-output")).toBeVisible({ timeout: 20_000 });
+    expect(fake.runs).toBe(1);
+
+    // The new package needs a recording as well.
+    expected_inputs = [mp3, pdf];
+    accepted_inputs = [{ kind: "mp3", label: "MP3", extensions: [".mp3"] }, ...accepted_inputs];
+    fake.version = "v2";
+
+    await expect(page.getByTestId("poc-expected-slot-audio-0")).toHaveAttribute("data-satisfied", "false", {
+      timeout: 30_000,
+    });
+    await expect(page.getByTestId("poc-input-file")).toHaveAttribute("accept", ".mp3,.pdf");
+    await expect(checkPassed(page)).toBeVisible();
+    await page.waitForTimeout(1_000);
+    expect(fake.runs).toBe(1);
+  });
+
+  test("an input list that could not be read holds the automatic run, and an upload reads it again", async ({
+    page,
+  }) => {
+    const fake = await fakePoc(page, { inputs: false });
+    let readable = false;
+    const agenda = { name: "agenda.pdf", bytes: 4096, uploaded: true };
+    await page.route(`${API}/poc/input`, (route) => {
+      if (route.request().method() === "POST") return route.fulfill({ status: 201, json: agenda });
+      if (!readable) return route.fulfill({ status: 502, json: { detail: "upstream" } });
+      return route.fulfill({
+        json: {
+          files: [agenda],
+          expected_inputs: [
+            { kind: "audio", label: "Äänite", extensions: [".mp3"], required: true },
+            { kind: "document", label: "Asiakirja", extensions: [".pdf"] },
+          ],
+        },
+      });
+    });
+    await openCheckedPoc(page);
+    await expect(page.getByTestId("poc-inputs-load-error")).toBeVisible();
+
+    const upload = { name: "agenda.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4") };
+    await page.getByTestId("poc-input-file").setInputFiles(upload);
+    await expect(page.getByTestId("poc-inputs")).toContainText("agenda.pdf");
+    await page.waitForTimeout(1_000);
+    expect(fake.runs).toBe(0);
+
+    readable = true;
+    await page.getByTestId("poc-input-file").setInputFiles(upload);
+    await expect(page.getByTestId("poc-expected-slot-audio-0")).toHaveAttribute("data-satisfied", "false");
+    await expect(page.getByTestId("poc-inputs-load-error")).toHaveCount(0);
+    expect(fake.runs).toBe(0);
+  });
+
   test("an audio run shows live plain-language progress, keeps technical log closed, and avoids red false positives (#252)", async ({
     page,
   }) => {
