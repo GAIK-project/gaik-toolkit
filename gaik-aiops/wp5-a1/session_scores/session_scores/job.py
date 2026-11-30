@@ -83,6 +83,15 @@ class Summary:
     groups: int = 0
 
 
+def _facts_only(attributes) -> dict:
+    """The wizard's own ``gaik.*`` attributes of a span, which is all the scores read.
+
+    A span may also carry the text of a message and its reply (a session whose
+    user allowed storing it). The job never takes that into memory.
+    """
+    return {key: value for key, value in attributes.items() if key.startswith("gaik.")}
+
+
 class Store:
     """The MLflow calls the job makes, so tests can stand in for the server."""
 
@@ -136,7 +145,7 @@ class Store:
                 start_ns=span.start_time_ns,
                 end_ns=span.end_time_ns or span.start_time_ns,
                 ok=span.status.status_code != SpanStatusCode.ERROR,
-                attributes=dict(span.attributes),
+                attributes=_facts_only(span.attributes),
             )
             for span in trace.data.spans
         ]
