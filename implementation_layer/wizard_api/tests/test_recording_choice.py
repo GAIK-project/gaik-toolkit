@@ -485,10 +485,18 @@ def test_an_answer_that_lost_the_race_is_not_taken(client, db_session):
 def test_the_session_export_says_what_was_answered(client, db_session):
     from wizard_api.services import session_export, session_service
 
-    sid = uuid.UUID(_create(client, "not_stored"))
-    record = session_export.session_record(session_service.get_session(db_session, sid))
+    # Answered under the second notice: the column's default (1) would not pass.
+    sid = _create(client, None)
+    given = client.post(
+        f"/sessions/{sid}/recording",
+        json={"aiops_recording": "not_stored", "notice_version": 2},
+        headers={"X-Wizard-User-Id": "rec-user"},
+    )
+    assert given.status_code == 200
+    db_session.expire_all()
+    record = session_export.session_record(session_service.get_session(db_session, uuid.UUID(sid)))
     assert record["aiops_recording"] == "not_stored"
-    assert record["aiops_notice_version"] == 1
+    assert record["aiops_notice_version"] == 2
 
 
 @requires_postgres
