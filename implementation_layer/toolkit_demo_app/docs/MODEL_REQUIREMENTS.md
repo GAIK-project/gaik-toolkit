@@ -41,8 +41,8 @@ from the model menu; see the README for the list and who may use the team-only m
 | RAG | Embeddings `text-embedding-3-large` (the bundled example index is built with it) and plain chat |
 | Video search | Embeddings `text-embedding-3-small`, 1536 dimensions, stored in pgvector. No chat |
 | Postgres agent, Table agent | Structured output. They use Azure or OpenAI directly |
-| LLM judge | Structured output. The panel uses `gpt-6-luna`, `gpt-6-sol`, `gpt-5.6-terra`. Page validation uses vision |
-| Report Writer v1 | Speech to text, vision, chat, structured review. UI defaults: `gpt-4o-transcribe`, `gpt-6-luna`, review model `gpt-5.5-deployment` |
+| LLM judge | Structured output. The panel uses `gpt-6-luna`, `gpt-6-sol`, `gpt-6.2-sol`. Page validation uses vision |
+| Report Writer v1 | Speech to text, vision, chat, structured review. UI defaults: `gpt-4o-transcribe`, `gpt-6-luna`; the writer model also reviews unless a review model is set |
 | Source normalizer | Speech to text and vision |
 | Knowledge curator / synthesis | Structured output (curator, reviewer) and plain chat (writer) |
 | Report Writer v2 | Five steps, each with its own model setting: vision, transcription, curator, writer, reviewer. All default to the server model |
