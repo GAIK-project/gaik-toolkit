@@ -883,7 +883,9 @@ def test_a_reply_that_ends_after_the_client_left_is_on_the_turn_and_not_on_the_r
     root = _request_root(spans, "POST /sessions/{session_id}/chat")
     assert "Tee tämä" in root.attributes["mlflow.spanInputs"]
     assert "mlflow.spanOutputs" not in root.attributes
-    assert "Valmista" not in _all_values(root)
+    # And it went nowhere else: the turn's span is the only one with the reply.
+    with_reply = [s.name for s in _EXPORTER.get_finished_spans() if "Valmista" in _all_values(s)]
+    assert with_reply == ["wizard.turn"]
 
 
 @requires_postgres
