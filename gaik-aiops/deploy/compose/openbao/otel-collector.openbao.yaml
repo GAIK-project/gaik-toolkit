@@ -44,7 +44,6 @@ processors:
           - replace_pattern(span.attributes["client.address"], "^([0-9a-fA-F]*:[0-9a-fA-F]*:[0-9a-fA-F]*):.*$$", "$${1}::")
           - delete_matching_keys(span.attributes, "^gen_ai\\.(input|output)\\.messages$$")
           - delete_matching_keys(span.attributes, "^gen_ai\\.(prompt|completion)")
-          - delete_matching_keys(span.attributes, "^mlflow\\.span(Inputs|Outputs)$$") where resource.attributes["gaik.collector.sender"] != "wizard-v2-api" or resource.attributes["service.name"] != "wizard-v2-api" or (span.name != "wizard.turn" and span.name != "POST /sessions/{session_id}/chat")
           # A session id leads to its owner (the wizard's to a row in its database), so it is
           # pseudonymised too: same key, its own "session:" prefix. Once a session is deleted, its
           # traces lead nowhere. MLflow names sessions by session.id, else gen_ai.conversation.id.

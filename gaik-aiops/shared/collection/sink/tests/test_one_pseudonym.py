@@ -38,6 +38,11 @@ def test_the_openbao_overlay_differs_from_the_base_only_in_the_key_source():
     assert base and base == vault
 
 
+TEXT = r'delete_matching_keys(span.attributes, "^mlflow\\.span(Inputs|Outputs)$$")'
+WIZARD_API_SPANS = (' where resource.attributes["service.name"] != "wizard-v2-api"'
+                    ' or (span.name != "wizard.turn" and span.name != "POST /sessions/{session_id}/chat")')
+
+
 def test_content_is_dropped_for_every_producer_but_the_wizard_apis_span_inputs_and_outputs():
     statements = _privacy_statements(COMPOSE / "otel-collector.yaml", "${env:PSEUDONYM_KEY}")
     content = [s for s in statements if s.startswith("- delete_matching_keys(")]
@@ -47,15 +52,15 @@ def test_content_is_dropped_for_every_producer_but_the_wizard_apis_span_inputs_a
             assert f"- delete_matching_keys({context}.attributes, {pattern})" in content, (context, pattern)
     # On span events nothing is excepted, the wizard API's span inputs and outputs neither.
     assert r'- delete_matching_keys(spanevent.attributes, "^mlflow\\.span(Inputs|Outputs)$$")' in content
-    # The one rule with an exception asks for the collector's own mark, and names the one service it
-    # is for and the two spans.
-    excepted = [s for s in content if " where " in s]
-    assert excepted == [
-        r'- delete_matching_keys(span.attributes, "^mlflow\\.span(Inputs|Outputs)$$")'
-        ' where resource.attributes["gaik.collector.sender"] != "wizard-v2-api"'
-        ' or resource.attributes["service.name"] != "wizard-v2-api"'
-        ' or (span.name != "wizard.turn" and span.name != "POST /sessions/{session_id}/chat")'
-    ]
+    # No privacy rule has an exception. Span inputs and outputs on a span are decided where a trace
+    # comes in: dropped by the shared ways in, kept by the wizard API's own on its two chat spans.
+    assert [s for s in content if " where " in s] == []
+    processors = yaml.safe_load((COMPOSE / "otel-collector.yaml").read_text())["processors"]
+    for name, statement in (("transform/text-drop", TEXT), ("transform/text-wizard-api", TEXT + WIZARD_API_SPANS)):
+        assert processors[name] == {
+            "error_mode": "propagate",
+            "trace_statements": [{"context": "span", "statements": [statement]}],
+        }, name
 
 
 def test_the_session_id_is_pseudonymised_before_it_names_the_mlflow_session():
@@ -67,14 +72,13 @@ def test_the_session_id_is_pseudonymised_before_it_names_the_mlflow_session():
             hashed = f'set({context}.attributes["{name}"], SHA256(Concat(["<key>", "session:"'
             assert any(hashed in s for s in statements), (context, name)
     # The copy to session.id runs after the privacy processor, so it copies the pseudonym.
-    assert "processors: [transform/privacy, transform/sender-forget, transform/session, batch]" in base
+    assert "processors: [transform/privacy, transform/session, batch]" in base
     # The overlay overrides transform/privacy only; the session rule lives in the base config.
     assert "transform/session" not in (COMPOSE / "openbao" / "otel-collector.openbao.yaml").read_text()
 
 
 RAHTI_INGRESS = COMPOSE.parent / "k8s" / "stack" / "overlays" / "rahti" / "otlp-ingress-collector.yaml"
 OVERLAYS = (COMPOSE / "openbao" / "otel-collector.openbao.yaml", RAHTI_INGRESS)
-MARK = "gaik.collector.sender"
 
 
 def _merged(*paths: Path) -> dict:
@@ -95,28 +99,40 @@ def _configs() -> list[tuple[str, dict]]:
     base = COMPOSE / "otel-collector.yaml"
     return [("base", _merged(base)), *((overlay.name, _merged(base, overlay)) for overlay in OVERLAYS)]
 
+def _text_statements(config: dict) -> dict[str, list[str]]:
+    """Every statement on a span's inputs and outputs, by the processor that holds it, whatever its name."""
+    found: dict[str, list[str]] = {}
+    for name, processor in config["processors"].items():
+        for group in (processor or {}).get("trace_statements", []):
+            for statement in group["statements"] if group.get("context") == "span" else []:
+                if "Inputs" in statement or "Outputs" in statement:
+                    found.setdefault(name, []).append(statement)
+    return found
+
+
 @pytest.mark.parametrize("name,config", _configs(), ids=[name for name, _ in _configs()])
-def test_only_the_wizard_apis_own_way_in_leaves_the_mark(name, config):
+def test_only_the_wizard_apis_own_way_in_keeps_text(name, config):
     pipelines = config["service"]["pipelines"]
-    statements = {
-        key: [s for group in processor.get("trace_statements", []) for s in group["statements"]]
-        for key, processor in config["processors"].items() if key.startswith("transform/sender-")
+    # Two processors touch a span's inputs and outputs, and one of them has an exception.
+    assert _text_statements(config) == {
+        "transform/text-drop": [TEXT],
+        "transform/text-wizard-api": [TEXT + WIZARD_API_SPANS],
     }
-    sets = [key for key, lines in statements.items() if any(s.startswith("set(") and MARK in s for s in lines)]
-    assert sets == ["transform/sender-wizard-api"]
-    removes = f'delete_key(resource.attributes, "{MARK}")'
-    assert statements["transform/sender-unknown"] == [removes]
     # The traces pipeline takes only what an entry pipeline has been through.
     assert pipelines["traces"]["receivers"] == ["forward/traces"]
     entries = {key: p for key, p in pipelines.items() if "forward/traces" in p.get("exporters", [])}
     assert set(entries) == {"traces/in", "traces/in-wizard-api"}
-    # The marking pipeline has the token-checked receiver alone; every other entry removes the mark.
+    # The pipeline with the exception has the token-checked receiver alone; every other way in drops.
     assert entries["traces/in-wizard-api"]["receivers"] == ["otlp/wizard-api"]
-    assert "transform/sender-wizard-api" in entries["traces/in-wizard-api"]["processors"]
+    assert "transform/text-wizard-api" in entries["traces/in-wizard-api"]["processors"]
     assert "otlp/wizard-api" not in entries["traces/in"]["receivers"]
-    assert "transform/sender-unknown" in entries["traces/in"]["processors"]
+    assert "transform/text-drop" in entries["traces/in"]["processors"]
     assert not [key for key, p in pipelines.items()
-                if key != "traces/in-wizard-api" and "transform/sender-wizard-api" in p.get("processors", [])]
+                if key != "traces/in-wizard-api" and "transform/text-wizard-api" in p.get("processors", [])]
+    # Nothing takes spans around the two: no other pipeline of traces has a receiver of its own.
+    receivers = set(config["receivers"])
+    assert not [key for key, p in pipelines.items()
+                if key.startswith("traces") and key not in entries and receivers & set(p["receivers"])]
 
 
 @pytest.mark.parametrize("name,config", _configs(), ids=[name for name, _ in _configs()])
@@ -130,15 +146,6 @@ def test_the_wizard_apis_own_way_in_asks_for_its_own_token(name, config):
     others = [key for key, r in config["receivers"].items() if key != "otlp/wizard-api"
               and authenticator in json.dumps(r)]
     assert others == []
-
-
-def test_the_mark_is_read_by_the_privacy_rule_and_then_dropped():
-    base = _merged(COMPOSE / "otel-collector.yaml")
-    processors = base["service"]["pipelines"]["traces"]["processors"]
-    assert processors.index("transform/privacy") < processors.index("transform/sender-forget")
-    # Dropped before the span metrics and MLflow, which are the pipeline's exporters.
-    [group] = base["processors"]["transform/sender-forget"]["trace_statements"]
-    assert group == {"context": "resource", "statements": [f'delete_key(resource.attributes, "{MARK}")']}
 
 
 def test_a_file_merged_over_the_base_keeps_its_receivers_and_extensions():

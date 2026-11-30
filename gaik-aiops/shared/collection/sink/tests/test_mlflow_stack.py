@@ -21,8 +21,6 @@ COLLECTOR = "http://127.0.0.1:4318"
 # The wizard API's own way in, and the token it asks for (the compose stack's local-only value).
 WIZARD_API_WAY_IN = "http://127.0.0.1:4321"
 WIZARD_API_TOKEN = os.environ.get("OTLP_WIZARD_API_TOKEN", "wizard-api-local-only")
-# The resource attribute the collector sets on what came in by that way in, and removes elsewhere.
-MARK = "gaik.collector.sender"
 MLFLOW = "http://127.0.0.1:5000"
 PROM = "http://127.0.0.1:9090"
 EXPERIMENT = os.environ.get("MLFLOW_TRACES_EXPERIMENT_ID", "0")
@@ -216,7 +214,7 @@ def test_the_same_text_from_another_producer_is_dropped():
 
 def test_text_from_a_sender_that_only_says_it_is_the_wizard_api_is_dropped():
     # The service name is the sender's own word. The same spans under the same name, sent the way every
-    # producer can send, lack the collector's mark and lose their text.
+    # producer can send, lose their text.
     trace_id, spans = _wizard_chat_trace()
     _post_spans("wizard-v2-api", spans)
     trace = _find_trace(trace_id)
@@ -226,17 +224,6 @@ def test_text_from_a_sender_that_only_says_it_is_the_wizard_api_is_dropped():
     for name in ("POST /sessions/{session_id}/chat", "wizard.turn"):
         attributes = _span_attributes(trace, name)
         assert "mlflow.spanInputs" not in attributes and "mlflow.spanOutputs" not in attributes
-
-
-def test_a_mark_the_sender_wrote_itself_does_not_keep_its_text():
-    # The collector removes the mark from what comes in by the shared way in, so one a producer wrote,
-    # on the resource or on the spans, counts for nothing.
-    trace_id, spans = _wizard_chat_trace(_attr(MARK, "wizard-v2-api"))
-    _post_spans("wizard-v2-api", spans, _attr(MARK, "wizard-v2-api"))
-    trace = _find_trace(trace_id)
-    assert "invoice" not in json.dumps(trace, ensure_ascii=False).lower()
-    assert "request_preview" not in trace["trace_info"]
-    assert "mlflow.spanInputs" not in _span_attributes(trace, "wizard.turn")
 
 
 @pytest.mark.parametrize("authorization", [None, "Bearer not-the-token", WIZARD_API_TOKEN],
@@ -260,17 +247,6 @@ def test_the_wizard_apis_own_way_in_takes_all_it_sends(signal):
                                           "Authorization": f"Bearer {WIZARD_API_TOKEN}"})
     with urllib.request.urlopen(req, timeout=5) as resp:
         assert resp.status == 200
-
-
-def test_the_collectors_mark_is_not_stored_with_the_trace():
-    trace_id, spans = _wizard_chat_trace()
-    _post_spans("wizard-v2-api", spans, environment="marked", own_way_in=True)
-    trace = _find_trace(trace_id)
-    # The mark did its work: the text is there. Resource attributes become the trace's tags, and the
-    # mark is not among them or anywhere else in what MLflow stored.
-    assert "mlflow.spanInputs" in _span_attributes(trace, "wizard.turn")
-    assert trace["trace_info"]["tags"]["deployment.environment.name"] == "marked"
-    assert MARK not in json.dumps(trace)
 
 
 def test_span_text_on_another_span_of_the_wizard_api_is_dropped():

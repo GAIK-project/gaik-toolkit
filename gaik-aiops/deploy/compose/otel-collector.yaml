@@ -15,8 +15,9 @@ receivers:
       http:
         endpoint: 0.0.0.0:4318
   # The wizard API's own way in. Only a request with the wizard API's token gets in, and no other
-  # producer is given that token, so what arrives here is the wizard API's whatever name the data
-  # carries. A request is at most 4 MiB (the receiver's default is 20 MiB).
+  # producer is given that token: what arrives here is the wizard API's, and the collector goes by
+  # that, not by the name the data carries. A request is at most 4 MiB (the receiver's default is
+  # 20 MiB).
   otlp/wizard-api:
     protocols:
       http:
@@ -53,14 +54,10 @@ processors:
           - replace_pattern(log.attributes["client.address"], "^(\\d+\\.\\d+\\.\\d+)\\.\\d+$$", "$${1}.0")
           - replace_pattern(log.attributes["client.address"], "^([0-9a-fA-F]*:[0-9a-fA-F]*:[0-9a-fA-F]*):.*$$", "$${1}::")
     # The same rules for spans, which go on to MLflow. Prompt and response content is dropped here too,
-    # as a second line of defence behind the producer's own default (content off). One exception: the
-    # wizard API's span inputs and outputs (mlflow.spanInputs/Outputs) pass, on the two spans it puts
-    # them on: a chat turn and the chat request. It sends them only for a session whose user allowed
-    # storing the text of messages and replies. The exception goes by the collector's own mark
-    # (gaik.collector.sender, set only on what came in by the wizard API's token-checked way in), not by
-    # the service name alone, which any producer can write. On any other span of that service they are
-    # dropped, its gen_ai.* content attributes are dropped like everyone's, and a span that names no
-    # service is not excepted.
+    # as a second line of defence behind the producer's own default (content off). Span inputs and
+    # outputs (mlflow.spanInputs/Outputs) on a span are not this processor's: they are dropped or kept
+    # where a trace comes in (transform/text-drop, transform/text-wizard-api), before it gets here.
+    # On span events they are dropped here, for every producer.
     trace_statements:
       - context: span
         statements:
@@ -70,7 +67,6 @@ processors:
           - replace_pattern(span.attributes["client.address"], "^([0-9a-fA-F]*:[0-9a-fA-F]*:[0-9a-fA-F]*):.*$$", "$${1}::")
           - delete_matching_keys(span.attributes, "^gen_ai\\.(input|output)\\.messages$$")
           - delete_matching_keys(span.attributes, "^gen_ai\\.(prompt|completion)")
-          - delete_matching_keys(span.attributes, "^mlflow\\.span(Inputs|Outputs)$$") where resource.attributes["gaik.collector.sender"] != "wizard-v2-api" or resource.attributes["service.name"] != "wizard-v2-api" or (span.name != "wizard.turn" and span.name != "POST /sessions/{session_id}/chat")
           # A session id leads to its owner (the wizard's to a row in its database), so it is
           # pseudonymised too: same key, its own "session:" prefix. Once a session is deleted, its
           # traces lead nowhere. MLflow names sessions by session.id, else gen_ai.conversation.id.
@@ -82,28 +78,25 @@ processors:
           - delete_matching_keys(spanevent.attributes, "^gen_ai\\.(input|output)\\.messages$$")
           - delete_matching_keys(spanevent.attributes, "^gen_ai\\.(prompt|completion)")
           - delete_matching_keys(spanevent.attributes, "^mlflow\\.span(Inputs|Outputs)$$")
-  # Which way in a trace came by. The wizard API's own way in marks the trace's resource; every other
-  # way in removes such a mark first, so a producer cannot bring one along. Once transform/privacy has
-  # read the mark it is dropped again, before anything is stored or counted. A failed statement refuses
-  # the data (error_mode: propagate) instead of passing it on with a mark nobody checked.
-  transform/sender-unknown:
+  # The text of chat messages and replies (mlflow.spanInputs/Outputs on a span), by the way in a trace
+  # came. From the shared ways in it is dropped, whatever the data says about itself: a service name is
+  # the sender's own word. From the wizard API's own way in, which asks for a token no other producer
+  # is given, it is kept on the two spans the wizard API puts it on, a chat turn and the chat request,
+  # and dropped on any other span and under any other service name. The wizard API sends it only for a
+  # session whose user allowed storing it. Every occurrence of the attribute goes (a list can carry a
+  # key more than once), and a failed statement refuses the data instead of passing it on unchecked.
+  transform/text-drop:
     error_mode: propagate
     trace_statements:
-      - context: resource
+      - context: span
         statements:
-          - delete_key(resource.attributes, "gaik.collector.sender")
-  transform/sender-wizard-api:
+          - delete_matching_keys(span.attributes, "^mlflow\\.span(Inputs|Outputs)$$")
+  transform/text-wizard-api:
     error_mode: propagate
     trace_statements:
-      - context: resource
+      - context: span
         statements:
-          - set(resource.attributes["gaik.collector.sender"], "wizard-v2-api")
-  transform/sender-forget:
-    error_mode: propagate
-    trace_statements:
-      - context: resource
-        statements:
-          - delete_key(resource.attributes, "gaik.collector.sender")
+          - delete_matching_keys(span.attributes, "^mlflow\\.span(Inputs|Outputs)$$") where resource.attributes["service.name"] != "wizard-v2-api" or (span.name != "wizard.turn" and span.name != "POST /sessions/{session_id}/chat")
   # MLflow groups traces into a session by the OTel name session.id; the wizard sends its session
   # (one wizard case) as gaik.session.id. Both are pseudonymised above; a producer's own session.id wins.
   # Not a privacy rule, so not in transform/privacy, and the same with or without the OpenBao overlay.
@@ -177,20 +170,20 @@ service:
       receivers: [otlp, otlp/wizard-api]
       processors: [memory_limiter, transform/privacy, batch]
       exporters: [otlphttp/sink, count]
-    # Traces come in by one of two pipelines, which differ in the mark they leave (see
-    # transform/sender-unknown), and go on together. A new receiver for traces belongs in traces/in;
-    # the traces pipeline itself takes only what the two have been through.
+    # Traces come in by one of two pipelines, which differ in what they do with message text (see
+    # transform/text-drop), and go on together. A new receiver for traces belongs in traces/in; the
+    # traces pipeline itself takes only what one of the two has been through.
     traces/in:
       receivers: [otlp]
-      processors: [memory_limiter, transform/sender-unknown]
+      processors: [memory_limiter, transform/text-drop]
       exporters: [forward/traces]
     traces/in-wizard-api:
       receivers: [otlp/wizard-api]
-      processors: [memory_limiter, transform/sender-wizard-api]
+      processors: [memory_limiter, transform/text-wizard-api]
       exporters: [forward/traces]
     traces:
       receivers: [forward/traces]
-      processors: [transform/privacy, transform/sender-forget, transform/session, batch]
+      processors: [transform/privacy, transform/session, batch]
       exporters: [spanmetrics, otlphttp/mlflow]
     metrics:
       receivers: [otlp, otlp/wizard-api, spanmetrics, count]
