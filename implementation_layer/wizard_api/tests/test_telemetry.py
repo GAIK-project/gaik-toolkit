@@ -1389,3 +1389,13 @@ def test_text_goes_on_the_requests_span_while_it_is_open_and_not_after(spans):
     (request,) = spans("request")
     assert request.attributes["mlflow.spanInputs"] == said["mlflow.spanInputs"]
     assert "mlflow.spanOutputs" not in request.attributes
+
+
+def test_text_goes_on_no_span_when_there_is_no_request(spans):
+    # Outside a request the current span is some other work's, a sandbox start's say.
+    assert telemetry._request_span.get() is None
+    with telemetry.tracer.start_as_current_span("wizard.sandbox.start"):
+        telemetry.record_on_request(telemetry.message_attributes("Kysymys"))
+
+    (other,) = spans("wizard.sandbox.start")
+    assert "mlflow.spanInputs" not in other.attributes

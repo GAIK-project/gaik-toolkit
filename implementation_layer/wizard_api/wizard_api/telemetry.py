@@ -647,11 +647,15 @@ def reply_attributes(text: str) -> dict:
 
 
 def record_on_request(attributes: dict) -> None:
-    """Set ``attributes`` on the request's own span (``request_span``), which is
-    where MLflow reads a trace's request and response. A request that has already
-    ended (a turn outlives its request) is left as it was."""
-    span = request_span()
-    if span.is_recording():
+    """Set ``attributes`` on the request's own span, which is where MLflow reads
+    a trace's request and response. A request that has already ended (a turn
+    outlives its request) is left as it was.
+
+    The request's own span or none: unlike ``request_span`` this does not fall
+    back to the span that is current, so text never lands on some other span
+    when it is called outside a request."""
+    span = _request_span.get()
+    if span is not None and span.is_recording():
         span.set_attributes(attributes)
 
 
