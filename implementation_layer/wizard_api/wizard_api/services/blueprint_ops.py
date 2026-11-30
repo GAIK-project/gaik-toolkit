@@ -741,6 +741,13 @@ def _remove_step(ctx: _Context, op: RemoveStep) -> None:
         for branch in decision.get("branches", []):
             if branch.get("target") == step_id:
                 branch["target"] = next_id
+                if next_id == _END:
+                    # "end" stops the case: the generator draws no report or delivery after it.
+                    ctx.warnings.append(
+                        f'The branch "{branch.get("condition") or ""}" of decision '
+                        f'"{decision.get("name") or decision.get("id", "")}" now ends the case: '
+                        "no later report or delivery runs"
+                    )
     if "decision_points" in process:
         process["decision_points"] = decisions
 
@@ -1037,6 +1044,12 @@ def _add_decision(ctx: _Context, op: AddDecision) -> None:
         for s in ctx.steps
         if str(s.get("id") or "").startswith(_DECISION_STEP_PREFIX)
     }
+    # A rework path is drawn as EndEvent_<id>, a decision's stop as EndEvent_decision_<id>.
+    taken |= {
+        str(e.get("id"))[len("decision_") :]
+        for e in ctx.process.get("exceptions") or []
+        if str(e.get("id") or "").startswith("decision_")
+    }
     slug_of = name if _slug(name) else "decision"
     decision_id = new_step_id(slug_of, taken)
     decisions.append({"id": decision_id, "name": name, "after": op.after, "branches": branches})
@@ -1134,6 +1147,8 @@ def _add_rework_path(ctx: _Context, op: AddReworkPath) -> None:
     # EndEvent_success and each review's EndEvent_rejected_<step id>.
     taken = {e.get("id") for e in exceptions} | {"success"}
     taken |= {f"rejected_{sid}" for sid in order}
+    # A decision's stop is EndEvent_decision_<decision id>.
+    taken |= {f"decision_{d.get('id')}" for d in ctx.process.get("decision_points") or []}
     slug_of = name if _slug(name) else "path"
     exception = {
         "id": new_step_id(slug_of, taken),
