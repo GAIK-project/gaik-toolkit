@@ -110,6 +110,7 @@ export function tapWizardCost(
         if (line.length < 200) line += char;
         continue;
       }
+      if (line.endsWith("\r")) line = line.slice(0, -1);
       if (line.startsWith("event: ")) event = line.slice(7);
       else if (line === "") event = "";
       else if (event === "cost" && line.startsWith("data: ")) {

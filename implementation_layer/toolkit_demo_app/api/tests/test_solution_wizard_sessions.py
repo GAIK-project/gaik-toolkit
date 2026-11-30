@@ -500,6 +500,19 @@ def test_each_turn_reports_what_the_session_cost_since_the_last_one() -> None:
     assert "event: cost" not in _turn(session)
 
 
+def test_the_silent_retries_of_one_reply_are_each_counted_once() -> None:
+    session = {"client": _Results(0.25, 0.5, 1.0), "last_active": 0.0}
+
+    async def run() -> str:
+        return "".join([c async for c in route._stream_turn(session)])
+
+    out = asyncio.run(run())
+    assert out.count("event: cost") == 3
+    for usd in ('{"usd": 0.25}', '{"usd": 0.5}'):
+        assert usd in out
+    assert session["cost_usd"] == 1.0
+
+
 def test_the_turn_that_hits_the_limit_is_counted_too() -> None:
     client = _Results(2.1, subtype="error_max_budget_usd", is_error=True)
     session = {"client": client, "last_active": 0.0, "cost_usd": 1.6}
@@ -522,7 +535,9 @@ def test_a_session_over_its_cost_limit_takes_no_more_messages(api) -> None:
     assert api.get(f"/wizard/files/{sid}", headers=ALICE).status_code == 200
 
 
-@pytest.mark.parametrize("text", ["/clear", "  /compact now", "/solution-wizard"])
+@pytest.mark.parametrize(
+    "text", ["/clear", "  /compact now", "/solution-wizard", "\ufeff/clear", " \ufeff\n/clear"]
+)
 def test_a_users_message_never_runs_a_cli_command(api, text) -> None:
     sid = _start(api, ALICE)
     api.post(f"/wizard/message/{sid}", json={"text": "hello"}, headers=ALICE)

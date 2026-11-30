@@ -213,7 +213,8 @@ _NOT_A_COMMAND = "​"
 
 def _as_user_text(text: str) -> str:
     """The user's text as it goes to the agent: never one of the CLI's commands."""
-    return _NOT_A_COMMAND + text if text.lstrip().startswith("/") else text
+    # The CLI's trim also drops a byte order mark, which str.lstrip keeps.
+    return _NOT_A_COMMAND + text if re.match(r"[\s\ufeff]*/", text) else text
 
 
 BUDGET_STOP = (

@@ -846,7 +846,7 @@ function Dashboard() {
                 <CardDescription>
                   Its agent has shell tools on the demo API server: grant it
                   only to people you trust.
-                  {wizardCounted
+                  {wizardCounted || wizardCost !== null
                     ? " Sessions and messages are counted from 16 Nov 2026."
                     : " Use is not counted: the counter store did not answer."}
                   {wizardCost !== null &&

@@ -11,9 +11,13 @@ import {
   parseOwnKnowledge,
 } from "@/lib/helpdesk-chatbot/own-knowledge";
 import { clientIp } from "@/lib/client-ip";
-import { checkRateLimit, rateLimitKey, ratelimit } from "@/lib/rate-limit";
+import { checkRequestLimits } from "@/lib/rate-limit";
 import { ADMIN_COOKIE_NAME, isModelStaff } from "@/lib/model-tier";
-import { getAccessState } from "@/lib/supabase/proxy";
+import {
+  type AccessState,
+  getAccessState,
+  withSessionCookies,
+} from "@/lib/supabase/proxy";
 import { accessRefusal } from "@/lib/api-access";
 import { takeTrialRun } from "@/lib/trial";
 
@@ -33,21 +37,28 @@ const MAX_BODY_BYTES = 400_000;
 export async function POST(request: NextRequest) {
   // The rate limit comes before the trial run, so a refused request spends
   // none. While the configured Redis does not answer, it refuses (503).
-  const access = await getAccessState(request);
-  const limited = await checkRateLimit(
-    ratelimit,
-    `helpdesk:${rateLimitKey(access.userId, clientIp(request.headers))}`,
+  let access: AccessState | undefined;
+  const accessState = async () => (access ??= await getAccessState(request));
+  const limited = await checkRequestLimits(
+    clientIp(request.headers),
+    async () => (await accessState()).userId,
     "Too many requests. Try again in a minute.",
     "[helpdesk-chat]",
+    "helpdesk:",
   );
   if (limited) {
-    return NextResponse.json(
-      { error: limited.error },
-      { status: limited.status, headers: limited.headers },
+    // Reading the user may have refreshed the session: the browser keeps it.
+    return withSessionCookies(
+      NextResponse.json(
+        { error: limited.error },
+        { status: limited.status, headers: limited.headers },
+      ),
+      access,
     );
   }
 
-  const refusal = await accessRefusal(access, takeTrialRun);
+  const state = await accessState();
+  const refusal = await accessRefusal(state, takeTrialRun);
   if (refusal) {
     return NextResponse.json(
       { error: refusal.error },
@@ -113,9 +124,9 @@ export async function POST(request: NextRequest) {
     agent: createHelpdeskAgent(
       knowledge,
       isModelStaff(
-        access.email,
+        state.email,
         request.cookies.get(ADMIN_COOKIE_NAME)?.value,
-        access.approved,
+        state.approved,
       ),
     ),
     uiMessages: conversation,

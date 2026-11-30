@@ -70,11 +70,14 @@ function refreshTokenIn(response: NextResponse): string | null {
 }
 
 let refreshes: string[] = [];
+let userReads = 0;
 let backendCalls = 0;
 // What the Redis of the first wizard's daily limit answers, and what it was asked.
 const REDIS_URL = "https://redis.test";
 let messagesUsed = 0;
 let redisBodies: string[] = [];
+// The per-minute counts that are full, by their Redis key.
+let overLimit: string[] = [];
 // A backend reply as a stream of events, when a test sets one.
 let backendEvents: string | null = null;
 let backendHeaders: Headers | null = null;
@@ -101,15 +104,26 @@ beforeAll(() => {
         );
       return Response.json(session("r2", Math.floor(Date.now() / 1000) + 3600));
     }
-    if (url.startsWith(`${SUPABASE_URL}/auth/v1/user`))
+    if (url.startsWith(`${SUPABASE_URL}/auth/v1/user`)) {
+      userReads += 1;
       return Response.json(user);
+    }
     if (url.startsWith(`${SUPABASE_URL}/rest/v1/access_requests`))
       return Response.json(accessRow);
     if (new URL(url).origin === REDIS_URL) {
-      redisBodies.push(String(init?.body));
-      const answer = { result: [messagesUsed, 40] };
-      if (!url.endsWith("/pipeline")) return Response.json(answer);
-      return Response.json(JSON.parse(String(init?.body)).map(() => answer));
+      const body = String(init?.body);
+      redisBodies.push(body);
+      const answer = (cmd: unknown) => {
+        const asked = JSON.stringify(cmd);
+        if (asked.includes("gaik-demo:wizard-day:"))
+          return { result: [messagesUsed, 40] };
+        const over = overLimit.some((key) => asked.includes(`"${key}:`));
+        return { result: [over ? 1_000_000 : 1, 1] };
+      };
+      const sent = JSON.parse(body);
+      return Response.json(
+        url.endsWith("/pipeline") ? sent.map(answer) : answer(sent),
+      );
     }
     backendCalls += 1;
     backendHeaders = new Headers(init?.headers);
@@ -135,6 +149,7 @@ beforeEach(() => {
   backendCalls = 0;
   backendHeaders = null;
   backendEvents = null;
+  overLimit = [];
   delete user.email;
   accessRow = { status: "approved", wizard_access: false };
 });
@@ -324,6 +339,75 @@ test("without Redis a granted user's message is forwarded", async () => {
   });
   expect(response.status).toBe(200);
   expect(backendCalls).toBe(1);
+});
+
+test("a room on one address: each signed-in user has a limit of their own", async () => {
+  process.env.UPSTASH_REDIS_REST_URL = REDIS_URL;
+  process.env.UPSTASH_REDIS_REST_TOKEN = "test-token";
+  const { id } = user;
+  const run = crypto.randomUUID();
+  const ip = `ip-${run}`;
+  const ask = (cookie: string) =>
+    proxy(
+      new NextRequest(RUN, {
+        method: "POST",
+        headers: { cookie, "x-forwarded-for": `spoofed, ${ip}` },
+      }),
+    );
+  try {
+    // One user is over their limit; the next one, on the same address, is not.
+    overLimit = [`gaik-demo:user:busy-${run}`];
+    user.id = `busy-${run}`;
+    // The access token has expired: the 429 carries the refreshed session.
+    const refused = await ask(sessionCookie("r1", expired()));
+    expect(refused.status).toBe(429);
+    expect(refreshTokenIn(refused)).toBe("r2");
+    expect(backendCalls).toBe(0);
+    user.id = `idle-${run}`;
+    expect((await ask(sessionCookie("r1", fresh()))).status).toBe(200);
+    expect(backendCalls).toBe(1);
+
+    // Nobody signed in: by address.
+    overLimit = [`gaik-demo:${ip}`];
+    expect((await ask("")).status).toBe(429);
+
+    // The address's ceiling holds for everyone and asks Supabase nothing.
+    overLimit = [`gaik-demo:ip:${ip}`];
+    user.id = `late-${run}`;
+    userReads = 0;
+    expect((await ask(sessionCookie("r1", fresh()))).status).toBe(429);
+    expect(userReads).toBe(0);
+    expect(backendCalls).toBe(1);
+  } finally {
+    user.id = id;
+    delete process.env.UPSTASH_REDIS_REST_URL;
+    delete process.env.UPSTASH_REDIS_REST_TOKEN;
+  }
+});
+
+test("a body that is too large is refused with the refreshed session", async () => {
+  process.env.UPSTASH_REDIS_REST_URL = REDIS_URL;
+  process.env.UPSTASH_REDIS_REST_TOKEN = "test-token";
+  const { id } = user;
+  user.id = `large-${crypto.randomUUID()}`;
+  try {
+    const response = await proxy(
+      new NextRequest(RUN, {
+        method: "POST",
+        headers: {
+          cookie: sessionCookie("r1", expired()),
+          "content-length": String(10 * 1024 ** 3),
+        },
+        body: "x",
+      }),
+    );
+    expect(response.status).toBe(413);
+    expect(refreshTokenIn(response)).toBe("r2");
+  } finally {
+    user.id = id;
+    delete process.env.UPSTASH_REDIS_REST_URL;
+    delete process.env.UPSTASH_REDIS_REST_TOKEN;
+  }
 });
 
 test("a wizard message over the user's day is refused before the backend", async () => {

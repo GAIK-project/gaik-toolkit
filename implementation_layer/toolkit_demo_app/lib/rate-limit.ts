@@ -43,6 +43,59 @@ export function rateLimitKey(userId: string | null, ip: string): string {
   return userId ? `user:${userId}` : ip;
 }
 
+/**
+ * Every request from one address together, signed in or not: room for a hall on
+ * one network, and a ceiling for anyone with many accounts or made-up cookies.
+ */
+const IP_PER_MINUTE = 600;
+
+let ipLimiter: Ratelimit | undefined;
+let userLimiter: Ratelimit | undefined;
+function limiters(): { ip: Ratelimit; user: Ratelimit } | null {
+  const url = process.env.UPSTASH_REDIS_REST_URL;
+  const token = process.env.UPSTASH_REDIS_REST_TOKEN;
+  if (!url || !token) return null;
+  const redis = new Redis({ url, token, retry: LIMITER_RETRY });
+  ipLimiter ??= new Ratelimit({
+    redis,
+    limiter: Ratelimit.fixedWindow(IP_PER_MINUTE, "1 m"),
+    analytics: false,
+    prefix: "gaik-demo:ip",
+  });
+  userLimiter ??= new Ratelimit({
+    redis,
+    limiter: Ratelimit.fixedWindow(15, "1 m"),
+    analytics: false,
+    prefix: "gaik-demo",
+  });
+  return { ip: ipLimiter, user: userLimiter };
+}
+
+/**
+ * Both limits of a request that changes state. The address's comes first and needs
+ * nothing from Supabase, so `userId` (which asks it) is not read past that limit.
+ * `scope` keeps a route's own count apart from the others'.
+ */
+export async function checkRequestLimits(
+  ip: string,
+  userId: () => Promise<string | null>,
+  tooMany: string,
+  logTag: string,
+  scope = "",
+): Promise<LimitRefusal | null> {
+  const both = limiters();
+  if (!both) return null;
+  return (
+    (await checkRateLimit(both.ip, ip, tooMany, logTag)) ??
+    (await checkRateLimit(
+      both.user,
+      scope + rateLimitKey(await userId(), ip),
+      tooMany,
+      logTag,
+    ))
+  );
+}
+
 export interface LimitRefusal {
   status: number;
   error: string;

@@ -33,7 +33,7 @@ import { isAnalyticsPath } from "@/lib/analytics-path";
 import { backendTarget, isApiPath } from "@/lib/backend-target";
 import { routedPath } from "@/lib/request-path";
 import { clientIp } from "@/lib/client-ip";
-import { checkRateLimit, rateLimitKey, ratelimit } from "@/lib/rate-limit";
+import { checkRequestLimits } from "@/lib/rate-limit";
 import {
   type AccessState,
   getAccessState,
@@ -140,14 +140,14 @@ async function route(request: NextRequest): Promise<NextResponse> {
     // Rate limit requests that change state (heavy processing, deletes). While
     // the configured Redis does not answer, the limiter refuses them (503).
     if (isStateChanging(request.method)) {
-      const limited = await checkRateLimit(
-        ratelimit,
-        rateLimitKey((await accessState()).userId, clientIp(request.headers)),
+      const limited = await checkRequestLimits(
+        clientIp(request.headers),
+        async () => (await accessState()).userId,
         "Liian monta pyyntöä. Yritä hetken päästä uudelleen.",
         "[rate-limit]",
       );
       if (limited) {
-        return reply(
+        return (
           NextResponse.json(
             { error: limited.error },
             { status: limited.status, headers: limited.headers },
@@ -165,7 +165,7 @@ async function route(request: NextRequest): Promise<NextResponse> {
       declaresMoreThan(request, bodyLimit.maxBytes)
     ) {
       await request.body?.cancel().catch(() => {});
-      return tooLarge(bodyLimit);
+      return reply(tooLarge(bodyLimit));
     }
 
     // The first Solution Wizard has a gate of its own on top of the one below,
