@@ -12,9 +12,12 @@ One pass:
    wizard version, model and reasoning level, with the group's rates and
    averages as metrics, so groups can be compared side by side.
 
-Only numbers and statuses are read. Traces are read one at a time and a pass
-stops at ``--max-traces``: MLflow builds a whole trace in memory to answer, and
-a client that asks for hundreds at once can get the server killed.
+Only numbers and statuses are used: a span comes from MLflow whole, and anything
+on it that is not the wizard's own ``gaik.*`` attribute is dropped at once
+(``_facts_only``), the text of a message and its reply included. Traces are read
+one at a time and a pass stops at ``--max-traces``: MLflow builds a whole trace
+in memory to answer, and a client that asks for hundreds at once can get the
+server killed.
 """
 
 from __future__ import annotations

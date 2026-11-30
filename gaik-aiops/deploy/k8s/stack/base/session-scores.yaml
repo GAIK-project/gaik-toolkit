@@ -1,7 +1,8 @@
 # Scores the wizard sessions that have settled (wp5-a1/session_scores): every 15 minutes it reads
 # their traces from MLflow and writes each session's outcome scores, and one run per group of
-# sessions, back to MLflow. It reads numbers and statuses only, talks to MLflow alone, and holds no
-# secret. One pass at a time: a pass that is still running makes the next one wait for its turn.
+# sessions, back to MLflow. It uses numbers and statuses only (a span's message text, where a
+# session has any, is dropped as it is read), talks to MLflow alone, and holds no secret. One pass
+# at a time: a pass that is still running makes the next one wait for its turn.
 apiVersion: batch/v1
 kind: CronJob
 metadata:
