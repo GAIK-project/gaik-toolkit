@@ -106,6 +106,7 @@ function friendlyActivity(name: string, summary: string): string {
 
 const MAX_ATTACHMENTS = 8;
 const MAX_ATTACHMENT_MB = 10;
+const MAX_MESSAGE_CHARS = 20_000;
 
 /** The decoded size of a base64 data URL, in bytes. */
 function dataUrlBytes(url: string): number {
@@ -477,6 +478,13 @@ export default function SolutionWizardPage() {
       <PromptInput
         accept=".txt,.md,.docx,.pdf,.csv,.xlsx,.jpg,.jpeg,.png,.webp,.tiff,.gif,.mp3,.mp4,.wav,.m4a,.ogg,.webm,.flac"
         multiple
+        onError={({ code }) =>
+          toast.error(
+            code === "accept"
+              ? "This file type is not accepted."
+              : "The file could not be attached.",
+          )
+        }
         onSubmit={({ text, files: attached }) => {
           if (text || attached.length > 0) void sendMessage(text, attached);
         }}
@@ -485,6 +493,7 @@ export default function SolutionWizardPage() {
         <PromptInputBody>
           <PromptInputTextarea
             className="min-h-11"
+            maxLength={MAX_MESSAGE_CHARS}
             placeholder={
               blockedLabel ??
               (!sessionId
