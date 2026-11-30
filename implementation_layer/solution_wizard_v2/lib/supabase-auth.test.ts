@@ -5,6 +5,7 @@ import {
   forgetAccessReads,
   devAuthActive,
   hasWizardAccess,
+  pendingHours,
   rowGrantsAccess,
   supabaseAuthEnabled,
   supabaseSettings,
@@ -149,6 +150,65 @@ describe("who may use the wizard", () => {
   });
 });
 
+describe("a waiting account's time in the wizard (WIZARD_SUPABASE_PENDING_HOURS)", () => {
+  const SIGNED_UP = Date.parse("2026-12-01T08:00:00Z");
+  const HOUR = 3_600_000;
+  const ada = { ...confirmed, created_at: "2026-12-01T08:00:00Z" };
+  const pending = { status: "pending", wizard_access: false, email: "ada@example.test" };
+  const open = env({ WIZARD_SUPABASE_ACCESS: "access_requests", WIZARD_SUPABASE_PENDING_HOURS: "48" });
+  const at = (row: unknown, now: number, user: unknown = ada, e = open, error: unknown = null) => {
+    forgetAccessReads();
+    return hasWizardAccess(client(row, error) as never, user as never, e, now);
+  };
+
+  it("is off unless it is a whole number above 0", () => {
+    expect(pendingHours(env({}))).toBe(0);
+    for (const value of ["", "0", "-5", "1.5", "48h", "soon", "Infinity"])
+      expect(pendingHours(env({ WIZARD_SUPABASE_PENDING_HOURS: value }))).toBe(0);
+    expect(pendingHours(env({ WIZARD_SUPABASE_PENDING_HOURS: " 48 " }))).toBe(48);
+  });
+
+  it("lets a pending account in until the hours have passed, and not after", async () => {
+    expect(await at(pending, SIGNED_UP)).toBe(true);
+    expect(await at(pending, SIGNED_UP + 48 * HOUR - 1)).toBe(true);
+    expect(await at(pending, SIGNED_UP + 48 * HOUR)).toBe(false);
+  });
+
+  it("refuses a pending account while it is off", async () => {
+    expect(await at(pending, SIGNED_UP, ada, byRows)).toBe(false);
+    expect(
+      await at(pending, SIGNED_UP, ada, env({ WIZARD_SUPABASE_PENDING_HOURS: "48" })),
+    ).toBe(false);
+  });
+
+  it("opens nothing for a rejected, missing or unreadable row", async () => {
+    expect(await at({ ...pending, status: "rejected" }, SIGNED_UP)).toBe(false);
+    expect(await at({ ...pending, status: null }, SIGNED_UP)).toBe(false);
+    expect(await at(null, SIGNED_UP)).toBe(false);
+    expect(await at(pending, SIGNED_UP, ada, open, { message: "denied" })).toBe(false);
+  });
+
+  it("needs a confirmed address, the row's own address and a known sign-up time", async () => {
+    expect(await at(pending, SIGNED_UP, { ...ada, email_confirmed_at: null })).toBe(false);
+    expect(await at(pending, SIGNED_UP, { ...ada, email: "ada.new@example.test" })).toBe(false);
+    expect(await at(pending, SIGNED_UP, { ...ada, created_at: undefined })).toBe(false);
+    expect(await at(pending, SIGNED_UP, { ...ada, created_at: "yesterday" })).toBe(false);
+  });
+
+  it("an approved account stays in after the hours", async () => {
+    expect(await at({ ...pending, status: "approved" }, SIGNED_UP + 1000 * HOUR)).toBe(true);
+  });
+
+  it("is kept like an approval, but never past its own end", async () => {
+    forgetAccessReads();
+    const c = client(pending);
+    const nearEnd = SIGNED_UP + 48 * HOUR - 10_000;
+    expect(await hasWizardAccess(c as never, ada, open, nearEnd)).toBe(true);
+    expect(await hasWizardAccess(c as never, ada, open, nearEnd + 9_000)).toBe(true);
+    expect(c.from).toHaveBeenCalledTimes(1);
+    expect(await hasWizardAccess(c as never, ada, open, nearEnd + 10_000)).toBe(false);
+  });
+});
 
 describe("an approval is taken as read for a while", () => {
   const T0 = 1_700_000_000_000;

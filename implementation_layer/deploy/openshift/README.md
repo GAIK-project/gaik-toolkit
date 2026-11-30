@@ -311,6 +311,9 @@ listed in `WIZARD_ALLOWED_EMAILS`, or, with `WIZARD_SUPABASE_ACCESS=access_reque
 one whose row in the demo's `access_requests` is approved
 (solution_wizard_v2/README.md, "Supabase-kirjautuminen"). Without either nobody
 gets in, since anyone can create an account in the project with its public key.
+`WIZARD_SUPABASE_PENDING_HOURS=<hours>` also lets in a row still `pending`, that
+long after sign-up: for an event, set it with `oc set env` and unset it afterwards.
+While it is set, open sign-up is open access, bounded by the usage caps.
 The older build-time pair `NEXT_PUBLIC_SUPABASE_URL` / `NEXT_PUBLIC_SUPABASE_ANON_KEY`
 is still read when the run-time one is unset.
 `GAIK_DEMO_URL` (runtime, optional) is where the sign-in page and the account

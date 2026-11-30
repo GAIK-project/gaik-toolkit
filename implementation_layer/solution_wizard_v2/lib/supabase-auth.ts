@@ -2,7 +2,8 @@
 //
 // The wizard has no sign-up of its own: a participant makes an account in the
 // demo, the demo's administrators approve it, and the same address and password
-// open the wizard. Everything here is read when a request comes in, not when the
+// open the wizard. WIZARD_SUPABASE_PENDING_HOURS lets an account in for a while
+// before that. Everything here is read when a request comes in, not when the
 // image is built, so one image serves Rahti, Azure and a local stack.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -99,15 +100,40 @@ export function rowGrantsAccess(row: AccessRow | null | undefined, email: string
 }
 
 /** A signed-in Supabase user, with the id their access_requests row is keyed by. */
-export type SupabaseUser = AuthUser & { id?: string };
+export type SupabaseUser = AuthUser & { id?: string; created_at?: string | null };
+
+/**
+ * Hours after sign-up an account still waiting for approval may use the wizard:
+ * WIZARD_SUPABASE_PENDING_HOURS. Off unless it is a whole number above 0, so an
+ * unreadable value opens nothing.
+ */
+export function pendingHours(env: NodeJS.ProcessEnv = process.env): number {
+  const raw = env.WIZARD_SUPABASE_PENDING_HOURS?.trim();
+  return raw && /^\d+$/.test(raw) ? Number(raw) : 0;
+}
+
+/**
+ * When a waiting account's time in the wizard ends, in ms since the epoch; 0 when
+ * it has none. Counted from the account's own sign-up (Supabase's ``created_at``),
+ * which the user cannot change; an unknown time counts as none.
+ */
+export function pendingAccessUntil(
+  user: SupabaseUser,
+  env: NodeJS.ProcessEnv = process.env,
+): number {
+  const hours = pendingHours(env);
+  const start = Date.parse(user.created_at ?? "");
+  return hours > 0 && Number.isFinite(start) ? start + hours * 3_600_000 : 0;
+}
 
 /**
  * Whether a signed-in Supabase user may use the wizard. The address must be
  * confirmed: until Supabase has confirmed it, it is only a claim. Then either
  * it is in WIZARD_ALLOWED_EMAILS, or, with WIZARD_SUPABASE_ACCESS=access_requests,
- * the user's own row in the demo's table is approved. The row is read with the
- * user's own session, so the table's rules decide what can be read; a missing
- * row, or one that cannot be read, lets nobody in.
+ * the user's own row in the demo's table is approved, or still pending within
+ * WIZARD_SUPABASE_PENDING_HOURS of sign-up. The row is read with the user's own
+ * session, so the table's rules decide what can be read; a missing row, or one
+ * that cannot be read, lets nobody in.
  */
 export async function hasWizardAccess(
   supabase: Pick<SupabaseClient, "from">,
@@ -127,9 +153,19 @@ export async function hasWizardAccess(
       .select("status, wizard_access, email")
       .eq("user_id", user.id)
       .maybeSingle();
-    const allowed = !error && rowGrantsAccess(data as AccessRow | null, user.email);
-    if (allowed) remember(key, now, accessCacheMs(env));
-    return allowed;
+    if (error) return false;
+    const row = data as AccessRow | null;
+    if (rowGrantsAccess(row, user.email)) {
+      remember(key, now, accessCacheMs(env));
+      return true;
+    }
+    // A waiting account, under the address it asked for access with. Kept no longer
+    // than its time lasts. A rejected row never gets here.
+    const until = pendingAccessUntil(user, env);
+    if (row?.status !== "pending" || !sameAddress(row.email, user.email) || now >= until)
+      return false;
+    remember(key, now, Math.min(accessCacheMs(env), until - now));
+    return true;
   } catch {
     return false;
   }
@@ -139,7 +175,7 @@ export async function hasWizardAccess(
  * How long an approval is taken as read, in ms: WIZARD_SUPABASE_ACCESS_CACHE_S
  * (default 60, 0 is off). A page and its polling ask for the row on every
  * request, the proxy and the page once each; without this, a full room asks
- * the demo's project many times a second. Only an approval is kept: a waiting
+ * the demo's project many times a second. Only a grant is kept: a waiting
  * account sees its approval at once, and a withdrawn one ends within the time.
  */
 export function accessCacheMs(env: NodeJS.ProcessEnv = process.env): number {
