@@ -759,6 +759,35 @@ def test_the_recorded_reply_is_the_one_the_transcript_keeps_with_its_stopped_not
 
 
 @requires_postgres
+def test_a_session_answered_in_its_chat_under_the_first_notice_records_no_text(
+    client, monkeypatch, spans
+):
+    # A page that still showed "text is not stored" names no notice with its answer.
+    _fake_reply(monkeypatch)
+    monkeypatch.setenv("WIZARD_AIOPS_RECORD_TEXT", "1")
+    headers = {"X-Wizard-User-Id": "text-user"}
+    sid = client.post("/sessions", json={"user_id": "text-user", "title": "T"}).json()["id"]
+    client.post(f"/sessions/{sid}/recording", json={"aiops_recording": "stored"}, headers=headers)
+    # The same answer pressed again on a page with the new notice changes nothing.
+    client.post(
+        f"/sessions/{sid}/recording",
+        json={"aiops_recording": "stored", "notice_version": 2},
+        headers=headers,
+    )
+
+    client.post(f"/sessions/{sid}/chat", json={"message": "Kysymykseni"}, headers=headers)
+
+    (turn,) = spans("wizard.turn")
+    assert turn.attributes["gaik.session.id"] == sid
+    root = _request_root(spans, "POST /sessions/{session_id}/chat")
+    for span in (turn, root):
+        assert "Kysymykseni" not in _all_values(span)
+        assert "vastaukseni" not in _all_values(span)
+        assert "mlflow.spanInputs" not in span.attributes
+        assert "mlflow.spanOutputs" not in span.attributes
+
+
+@requires_postgres
 def test_a_session_answered_in_its_chat_records_text_by_the_notice_it_answered(
     client, monkeypatch, spans
 ):
