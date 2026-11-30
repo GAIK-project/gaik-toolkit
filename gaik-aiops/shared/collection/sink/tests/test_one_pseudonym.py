@@ -141,6 +141,17 @@ def test_the_mark_is_read_by_the_privacy_rule_and_then_dropped():
     assert group == {"context": "resource", "statements": [f'delete_key(resource.attributes, "{MARK}")']}
 
 
+def test_a_file_merged_over_the_base_keeps_its_receivers_and_extensions():
+    # Lists are replaced, so a file that names a pipeline's receivers or the extensions names the base's too.
+    base = yaml.safe_load((COMPOSE / "otel-collector.yaml").read_text())["service"]
+    for overlay in OVERLAYS:
+        service = yaml.safe_load(overlay.read_text())["service"]
+        assert set(base["extensions"]) <= set(service.get("extensions", base["extensions"])), overlay.name
+        for key, pipeline in service["pipelines"].items():
+            if key in base["pipelines"] and "receivers" in pipeline:
+                assert set(base["pipelines"][key]["receivers"]) <= set(pipeline["receivers"]), (overlay.name, key)
+
+
 def _post(path: str, body: dict) -> None:
     req = urllib.request.Request(f"{OTLP}{path}", data=json.dumps(body).encode(),
                                  headers={"Content-Type": "application/json"})
