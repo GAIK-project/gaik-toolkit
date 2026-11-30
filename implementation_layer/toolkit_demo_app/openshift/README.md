@@ -278,6 +278,7 @@ replaced, nothing answers, and the Rahti router shows its own error page.
 | `SUPABASE_SECRET_KEY`                  | Supabase service key | Secret: `gaik-demo-supabase`           |
 | `MAIL_FROM`, `MAIL_SENDER`, `MAIL_REPLY_TO` | Optional, off unless `MAIL_FROM` is set. The approval e-mail's sender, the mailbox the relay checks (defaults to `MAIL_FROM`'s address; a real mailbox in a domain whose SPF allows CSC, such as haaga-helia.fi) and the reply address | `oc set env` |
 | `SMTP_HOST`, `SMTP_PORT`               | Optional. The approval e-mail's relay, default `smtp.pouta.csc.fi:25` (no login; Rahti's egress addresses only) | `oc set env` |
+| `WIZARD_MESSAGES_PER_DAY` | Optional. Messages one user may send to the first wizard in a day, UTC (40); needs Upstash Redis | `oc set env` |
 | `TRIAL_RUNS_PER_DAY`, `TRIAL_RUNS_PER_DAY_TOTAL`, `TRIAL_REPORTS`, `TRIAL_HOURS` | Optional. A pending user's runs per day (30), all pending users' runs per day together (300), reports (1) and the hours after sign-up the trial lasts (72; 0 = until approval); needs Upstash Redis | `oc set env` |
 | `REPORT_WRITER_MAX_REPORTS`            | Reports per approved user (default 5; `1000000` is no limit, as on the live demo since 26.11.2026) | `oc set env` |
 | `DEMO_MAINTENANCE`, `DEMO_MAINTENANCE_START`, `DEMO_MAINTENANCE_UNTIL`, `DEMO_MAINTENANCE_MESSAGE` | Optional, off unless set. Maintenance mode, see "Maintenance break" | `oc set env` |

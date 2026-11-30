@@ -42,7 +42,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { apiFetch } from "@/lib/api-client";
+import { apiFetch, RateLimitError } from "@/lib/api-client";
 import { processSSEStream, type SSEEvent } from "@/lib/sse";
 import type { FileUIPart } from "ai";
 import {
@@ -418,8 +418,13 @@ export default function SolutionWizardPage() {
         }
         await consumeTurn(res, gen);
       } catch (err) {
-        if (genRef.current === gen)
-          toast.error(err instanceof Error ? err.message : "Message failed");
+        if (genRef.current !== gen) return;
+        if (err instanceof RateLimitError) {
+          // apiFetch said why. Refused before the wizard, as above.
+          setMessages((prev) => prev.filter((m) => m.id !== messageId));
+          return;
+        }
+        toast.error(err instanceof Error ? err.message : "Message failed");
       } finally {
         if (genRef.current === gen) setBusy(false);
       }

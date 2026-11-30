@@ -2,6 +2,7 @@ import {
   SIGNED_IN_HEADER,
   USER_HEADER,
   namesItsUser,
+  WIZARD_UNLIMITED_HEADER,
   WIZARD_USER_HEADER,
   accessRefusal,
   handsOutStorageLink,
@@ -32,7 +33,7 @@ import { isAnalyticsPath } from "@/lib/analytics-path";
 import { backendTarget, isApiPath } from "@/lib/backend-target";
 import { routedPath } from "@/lib/request-path";
 import { clientIp } from "@/lib/client-ip";
-import { checkRateLimit, ratelimit } from "@/lib/rate-limit";
+import { checkRequestLimits } from "@/lib/rate-limit";
 import {
   type AccessState,
   getAccessState,
@@ -40,7 +41,13 @@ import {
   withSessionCookies,
 } from "@/lib/supabase/proxy";
 import { takeTrialRun } from "@/lib/trial";
-import { recordWizardUse, wizardUseKind } from "@/lib/wizard-usage";
+import { hasNoWizardLimit, wizardMessageRefusal } from "@/lib/wizard-limit";
+import {
+  recordWizardCost,
+  recordWizardUse,
+  tapWizardCost,
+  wizardUseKind,
+} from "@/lib/wizard-usage";
 import { attachCsp, isPagePath, setCsp } from "@/lib/csp";
 import { maintenanceGate, maintenanceSettings } from "@/lib/maintenance";
 import {
@@ -133,16 +140,18 @@ async function route(request: NextRequest): Promise<NextResponse> {
     // Rate limit requests that change state (heavy processing, deletes). While
     // the configured Redis does not answer, the limiter refuses them (503).
     if (isStateChanging(request.method)) {
-      const limited = await checkRateLimit(
-        ratelimit,
+      const limited = await checkRequestLimits(
         clientIp(request.headers),
+        async () => (await accessState()).userId,
         "Liian monta pyyntöä. Yritä hetken päästä uudelleen.",
         "[rate-limit]",
       );
       if (limited) {
-        return NextResponse.json(
-          { error: limited.error },
-          { status: limited.status, headers: limited.headers },
+        return reply(
+          NextResponse.json(
+            { error: limited.error },
+            { status: limited.status, headers: limited.headers },
+          ),
         );
       }
     }
@@ -156,7 +165,7 @@ async function route(request: NextRequest): Promise<NextResponse> {
       declaresMoreThan(request, bodyLimit.maxBytes)
     ) {
       await request.body?.cancel().catch(() => {});
-      return tooLarge(bodyLimit);
+      return reply(tooLarge(bodyLimit));
     }
 
     // The first Solution Wizard has a gate of its own on top of the one below,
@@ -238,6 +247,26 @@ async function route(request: NextRequest): Promise<NextResponse> {
       }
     }
 
+    // A message to the first wizard also counts against its user's day
+    // (lib/wizard-limit.ts), once every gate above let it through. Not the admin
+    // account's.
+    if (wizardApi && wizardUseKind(request.method, pathname) === "message") {
+      const { userId, email } = await accessState();
+      const refusal =
+        userId && !hasNoWizardLimit(email)
+          ? await wizardMessageRefusal(userId)
+          : null;
+      if (refusal) {
+        console.warn(`[wizard-limit] ${refusal.status}`);
+        return reply(
+          NextResponse.json(
+            { error: refusal.error },
+            { status: refusal.status },
+          ),
+        );
+      }
+    }
+
     // Null when the URL would not be on the backend's own origin.
     const targetUrl = backendTarget(
       BACKEND_URL,
@@ -280,8 +309,9 @@ async function route(request: NextRequest): Promise<NextResponse> {
     // user from this header, which only the proxy sets: the headers sent to the
     // backend are built here, not copied from the browser's request.
     if (wizardApi) {
-      const { userId } = await accessState();
+      const { userId, email } = await accessState();
       if (userId) headers.set(WIZARD_USER_HEADER, userId);
+      if (hasNoWizardLimit(email)) headers.set(WIZARD_UNLIMITED_HEADER, "1");
     }
     // A generated result (PDF, subtitles, tabular session) belongs to the user
     // whose run made it; the API serves it only to the same user. Set on every
@@ -365,8 +395,18 @@ async function route(request: NextRequest): Promise<NextResponse> {
 
       // For SSE streaming responses, pass through directly
       if (response.headers.get("content-type")?.includes("text/event-stream")) {
+        // A wizard reply also says what it cost; kept for /admin.
+        const { userId } =
+          wizardUse === "message" ? await accessState() : { userId: null };
+        const stream =
+          userId && response.body
+            ? tapWizardCost(
+                response.body,
+                (usd) => void recordWizardCost(userId, usd),
+              )
+            : response.body;
         return reply(
-          new NextResponse(response.body, {
+          new NextResponse(stream, {
             status: response.status,
             statusText: response.statusText,
             headers: {

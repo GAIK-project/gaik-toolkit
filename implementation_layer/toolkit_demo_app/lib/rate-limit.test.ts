@@ -1,5 +1,9 @@
 import { expect, test } from "bun:test";
-import { LIMITER_UNAVAILABLE, checkRateLimit } from "./rate-limit";
+import {
+  LIMITER_UNAVAILABLE,
+  checkRateLimit,
+  rateLimitKey,
+} from "./rate-limit";
 
 const result = (success: boolean) => ({
   success,
@@ -18,6 +22,12 @@ test("a request within the limit runs", async () => {
   expect(
     await checkRateLimit(limiter, "1.2.3.4", "Too many", "[t]"),
   ).toBeNull();
+});
+
+test("signed-in users count alone, others by address", () => {
+  expect(rateLimitKey("u1", "10.0.0.1")).toBe("user:u1");
+  expect(rateLimitKey("u2", "10.0.0.1")).toBe("user:u2");
+  expect(rateLimitKey(null, "10.0.0.1")).toBe("10.0.0.1");
 });
 
 test("a request over the limit gets a 429 with the limit headers", async () => {

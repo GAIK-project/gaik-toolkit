@@ -81,9 +81,16 @@ text layer. It roughly triples the output tokens of an extraction.
     and another user's session answers 404.
   - At most `WIZARD_MAX_SESSIONS` (3) sessions run at once, one per user, each with at
     most `WIZARD_MAX_MESSAGES` (60) messages. A session idle for 30 minutes is ended.
+  - A user sends at most `WIZARD_MESSAGES_PER_DAY` (40, set on the frontend) messages a
+    day (UTC), whatever the number of sessions; `proxy.ts` counts them in Upstash Redis
+    (`lib/wizard-limit.ts`).
   - `WIZARD_AGENT_MAX_BUDGET_USD`, off unless set, stops a session's agent when the CLI's
     estimated cost reaches it; the session then takes no more messages, and its files
     stay to download.
+  - The admin account (`DEMO_USER_NAME`) has no cost limit and no daily limit.
+  - `/admin` shows each granted user's sessions, messages and estimated cost, and the
+    cost of all users, and resets a user's messages of the day. The cost is the CLI's
+    estimate; a session's last reply, cut off midway, may be missing from it.
   - Attachments (5 per message, 10 MB each) are checked for type, size and content
     before a parser or a model reads them, and reach the agent marked as data.
   - A session's workspace and download archives are removed when it ends or goes idle.
