@@ -147,7 +147,7 @@ async function route(request: NextRequest): Promise<NextResponse> {
         "[rate-limit]",
       );
       if (limited) {
-        return (
+        return reply(
           NextResponse.json(
             { error: limited.error },
             { status: limited.status, headers: limited.headers },
