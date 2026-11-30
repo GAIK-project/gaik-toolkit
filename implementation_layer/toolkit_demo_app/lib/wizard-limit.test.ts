@@ -1,6 +1,11 @@
 import { expect, test } from "bun:test";
 import { LIMITER_UNAVAILABLE } from "./rate-limit";
-import { wizardMessageRefusal, wizardMessagesPerDay } from "./wizard-limit";
+import {
+  hasNoWizardLimit,
+  isOwnKeyMessage,
+  wizardMessageRefusal,
+  wizardMessagesPerDay,
+} from "./wizard-limit";
 
 type Limit = Parameters<typeof wizardMessageRefusal>[1];
 
@@ -51,6 +56,37 @@ test("a store that fails or times out refuses, and no store does not limit", asy
       error: LIMITER_UNAVAILABLE.error,
     });
   expect(await wizardMessageRefusal("u1", null)).toBeNull();
+});
+
+test("only the team's admin account has no limit", () => {
+  const saved = process.env.DEMO_USER_NAME;
+  try {
+    process.env.DEMO_USER_NAME = " Admin@demo.test ";
+    expect(hasNoWizardLimit("admin@demo.test")).toBe(true);
+    expect(hasNoWizardLimit("someone@demo.test")).toBe(false);
+    expect(hasNoWizardLimit(null)).toBe(false);
+    process.env.DEMO_USER_NAME = "";
+    expect(hasNoWizardLimit("")).toBe(false);
+    expect(hasNoWizardLimit(null)).toBe(false);
+  } finally {
+    if (saved === undefined) delete process.env.DEMO_USER_NAME;
+    else process.env.DEMO_USER_NAME = saved;
+  }
+});
+
+test("a message is on an own key only with that session's exact id", () => {
+  const hex = "0123456789abcdef".repeat(2);
+  expect(isOwnKeyMessage(`/api/wizard/message/own-${hex}`)).toBe(true);
+  for (const path of [
+    `/api/wizard/message/${hex}`,
+    `/api/wizard/message/own-${hex}/`,
+    `/api/wizard/message/own-${hex}/../${hex}`,
+    `/api/wizard/message/own-../${hex}`,
+    `/api/wizard/message/own-%2f${hex}`,
+    `/api/wizard/message/OWN-${hex}`,
+    `/x/api/wizard/message/own-${hex}`,
+  ])
+    expect(isOwnKeyMessage(path)).toBe(false);
 });
 
 test("the limit is a positive integer from the environment, or the default", () => {

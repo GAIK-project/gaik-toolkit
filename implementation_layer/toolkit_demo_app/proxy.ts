@@ -2,6 +2,7 @@ import {
   SIGNED_IN_HEADER,
   USER_HEADER,
   namesItsUser,
+  WIZARD_UNLIMITED_HEADER,
   WIZARD_USER_HEADER,
   accessRefusal,
   handsOutStorageLink,
@@ -40,8 +41,17 @@ import {
   withSessionCookies,
 } from "@/lib/supabase/proxy";
 import { takeTrialRun } from "@/lib/trial";
-import { wizardMessageRefusal } from "@/lib/wizard-limit";
-import { recordWizardUse, wizardUseKind } from "@/lib/wizard-usage";
+import {
+  hasNoWizardLimit,
+  isOwnKeyMessage,
+  wizardMessageRefusal,
+} from "@/lib/wizard-limit";
+import {
+  recordWizardCost,
+  recordWizardUse,
+  tapWizardCost,
+  wizardUseKind,
+} from "@/lib/wizard-usage";
 import { attachCsp, isPagePath, setCsp } from "@/lib/csp";
 import { maintenanceGate, maintenanceSettings } from "@/lib/maintenance";
 import {
@@ -240,10 +250,18 @@ async function route(request: NextRequest): Promise<NextResponse> {
     }
 
     // A message to the first wizard also counts against its user's day
-    // (lib/wizard-limit.ts), once every gate above let it through.
-    if (wizardApi && wizardUseKind(request.method, pathname) === "message") {
-      const { userId } = await accessState();
-      const refusal = userId ? await wizardMessageRefusal(userId) : null;
+    // (lib/wizard-limit.ts), once every gate above let it through. Not the admin
+    // account's, and not one that runs on the user's own key.
+    if (
+      wizardApi &&
+      wizardUseKind(request.method, pathname) === "message" &&
+      !isOwnKeyMessage(pathname)
+    ) {
+      const { userId, email } = await accessState();
+      const refusal =
+        userId && !hasNoWizardLimit(email)
+          ? await wizardMessageRefusal(userId)
+          : null;
       if (refusal) {
         console.warn(`[wizard-limit] ${refusal.status}`);
         return reply(
@@ -297,8 +315,9 @@ async function route(request: NextRequest): Promise<NextResponse> {
     // user from this header, which only the proxy sets: the headers sent to the
     // backend are built here, not copied from the browser's request.
     if (wizardApi) {
-      const { userId } = await accessState();
+      const { userId, email } = await accessState();
       if (userId) headers.set(WIZARD_USER_HEADER, userId);
+      if (hasNoWizardLimit(email)) headers.set(WIZARD_UNLIMITED_HEADER, "1");
     }
     // A generated result (PDF, subtitles, tabular session) belongs to the user
     // whose run made it; the API serves it only to the same user. Set on every
@@ -382,8 +401,18 @@ async function route(request: NextRequest): Promise<NextResponse> {
 
       // For SSE streaming responses, pass through directly
       if (response.headers.get("content-type")?.includes("text/event-stream")) {
+        // A wizard reply also says what it cost; kept for /admin.
+        const { userId } =
+          wizardUse === "message" ? await accessState() : { userId: null };
+        const stream =
+          userId && response.body
+            ? tapWizardCost(
+                response.body,
+                (usd) => void recordWizardCost(userId, usd),
+              )
+            : response.body;
         return reply(
-          new NextResponse(response.body, {
+          new NextResponse(stream, {
             status: response.status,
             statusText: response.statusText,
             headers: {

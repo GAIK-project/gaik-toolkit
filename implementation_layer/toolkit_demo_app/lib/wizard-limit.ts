@@ -37,6 +37,26 @@ function getLimiter(): Ratelimit | null {
 }
 
 /**
+ * The team's own admin account (DEMO_USER_NAME) has no daily limit and no cost
+ * limit in the first wizard.
+ */
+export function hasNoWizardLimit(email: string | null): boolean {
+  const admin = process.env.DEMO_USER_NAME?.trim().toLowerCase();
+  return !!admin && email === admin;
+}
+
+const OWN_KEY_MESSAGE = /^\/api\/wizard\/message\/own-[0-9a-f]{32}$/;
+
+/**
+ * True for a message to a session on the user's own key, which spends nothing here.
+ * The API gives only those sessions an id that starts with "own-", so a made-up
+ * path reaches no session.
+ */
+export function isOwnKeyMessage(pathname: string): boolean {
+  return OWN_KEY_MESSAGE.test(pathname);
+}
+
+/**
  * Count one message for the user, also one the API then refuses. Null when it may
  * be sent. Without the limit's headers: with them the page counts down seconds
  * instead of saying this text.
@@ -48,7 +68,7 @@ export async function wizardMessageRefusal(
   const refusal = await checkRateLimit(
     store,
     userId,
-    "You've used today's messages in the first wizard. You can continue after midnight UTC.",
+    "You've used today's messages in the first wizard. Continue after midnight UTC, or restart on your own key (Use your own key).",
     "[wizard-limit]",
   );
   return refusal && { status: refusal.status, error: refusal.error };

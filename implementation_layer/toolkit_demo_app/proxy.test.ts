@@ -75,6 +75,8 @@ let backendCalls = 0;
 const REDIS_URL = "https://redis.test";
 let messagesUsed = 0;
 let redisBodies: string[] = [];
+// A backend reply as a stream of events, when a test sets one.
+let backendEvents: string | null = null;
 let backendHeaders: Headers | null = null;
 // The signed-in user's access_requests row.
 let accessRow = { status: "approved", wizard_access: false };
@@ -106,10 +108,15 @@ beforeAll(() => {
     if (new URL(url).origin === REDIS_URL) {
       redisBodies.push(String(init?.body));
       const answer = { result: [messagesUsed, 40] };
-      return Response.json(url.endsWith("/pipeline") ? [answer] : answer);
+      if (!url.endsWith("/pipeline")) return Response.json(answer);
+      return Response.json(JSON.parse(String(init?.body)).map(() => answer));
     }
     backendCalls += 1;
     backendHeaders = new Headers(init?.headers);
+    if (backendEvents !== null)
+      return new Response(backendEvents, {
+        headers: { "content-type": "text/event-stream" },
+      });
     if (url.includes("/unreachable"))
       throw new TypeError("fetch failed: connect ECONNREFUSED 10.1.2.3:8000");
     return Response.json({ ok: true });
@@ -127,6 +134,7 @@ beforeEach(() => {
   refreshes = [];
   backendCalls = 0;
   backendHeaders = null;
+  backendEvents = null;
   delete user.email;
   accessRow = { status: "approved", wizard_access: false };
 });
@@ -356,6 +364,85 @@ test("a wizard message over the user's day is refused before the backend", async
       }),
     );
     expect(files.status).toBe(200);
+  } finally {
+    user.id = id;
+    delete process.env.UPSTASH_REDIS_REST_URL;
+    delete process.env.UPSTASH_REDIS_REST_TOKEN;
+  }
+});
+
+test("the admin account and an own key are past the day's limit, nobody else", async () => {
+  accessRow = { status: "approved", wizard_access: true };
+  const savedAdmin = process.env.DEMO_USER_NAME;
+  process.env.DEMO_USER_NAME = "admin@demo.test";
+  process.env.UPSTASH_REDIS_REST_URL = REDIS_URL;
+  process.env.UPSTASH_REDIS_REST_TOKEN = "test-token";
+  const { id } = user;
+  user.id = `limited-${crypto.randomUUID()}`;
+  messagesUsed = 41;
+  const cookie = sessionCookie("r1", fresh());
+  const own = `own-${"0123456789abcdef".repeat(2)}`;
+  // What the browser claims is not passed on.
+  const send = (path: string) =>
+    proxy(
+      new NextRequest(`https://demo.test${path}`, {
+        method: "POST",
+        headers: { cookie, "x-gaik-wizard-unlimited": "1" },
+      }),
+    );
+  try {
+    user.email = "someone@demo.test";
+    expect((await send("/api/wizard/message/abc")).status).toBe(429);
+    expect((await send("/api/wizard/message/own-abc")).status).toBe(429);
+    expect((await send(`/api/wizard/message/${own}`)).status).toBe(200);
+    expect(backendHeaders?.has("x-gaik-wizard-unlimited")).toBe(false);
+    expect((await send("/api/wizard/start")).status).toBe(200);
+    expect(backendHeaders?.has("x-gaik-wizard-unlimited")).toBe(false);
+
+    user.email = "Admin@demo.test";
+    expect((await send("/api/wizard/message/abc")).status).toBe(200);
+    expect((await send("/api/wizard/start")).status).toBe(200);
+    expect(backendHeaders?.get("x-gaik-wizard-unlimited")).toBe("1");
+  } finally {
+    user.id = id;
+    if (savedAdmin === undefined) delete process.env.DEMO_USER_NAME;
+    else process.env.DEMO_USER_NAME = savedAdmin;
+    delete process.env.UPSTASH_REDIS_REST_URL;
+    delete process.env.UPSTASH_REDIS_REST_TOKEN;
+  }
+});
+
+test("a wizard reply's cost is added to its user and the total", async () => {
+  accessRow = { status: "approved", wizard_access: true };
+  process.env.UPSTASH_REDIS_REST_URL = REDIS_URL;
+  process.env.UPSTASH_REDIS_REST_TOKEN = "test-token";
+  const { id } = user;
+  user.id = `paying-${crypto.randomUUID()}`;
+  messagesUsed = 1;
+  backendEvents =
+    'event: cost\ndata: {"usd": 0.125}\n\nevent: done\ndata: {}\n\n';
+  const cookie = sessionCookie("r1", fresh());
+  try {
+    redisBodies = [];
+    const reply = await post("https://demo.test/api/wizard/message/abc", {
+      cookie,
+    });
+    expect(await reply.text()).toBe(backendEvents);
+    await Bun.sleep(5);
+    const asked = redisBodies.join();
+    expect(asked).toContain(
+      `"hincrbyfloat","gaik-demo:wizard-use:${user.id}","costUsd",0.125`,
+    );
+    expect(asked).toContain(
+      '"hincrbyfloat","gaik-demo:wizard-use-total","costUsd",0.125',
+    );
+
+    // Only a message's reply is read: another run's stream cannot add a cost.
+    redisBodies = [];
+    await (await post(RUN, { cookie })).text();
+    await (await post("https://demo.test/api/wizard/start", { cookie })).text();
+    await Bun.sleep(5);
+    expect(redisBodies.join()).not.toContain("costUsd");
   } finally {
     user.id = id;
     delete process.env.UPSTASH_REDIS_REST_URL;

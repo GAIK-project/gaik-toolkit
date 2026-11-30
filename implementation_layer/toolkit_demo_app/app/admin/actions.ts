@@ -4,6 +4,7 @@ import { cookies, headers } from "next/headers";
 import { z } from "zod";
 import { createServiceClient } from "@/lib/supabase/server";
 import { getReportWriterLimits } from "@/lib/report-writer/limits";
+import { readWizardTotalCost } from "@/lib/wizard-usage";
 import {
   ADMIN_COOKIE_NAME,
   ADMIN_SESSION_MAX_AGE_SECONDS,
@@ -259,6 +260,15 @@ export async function resetReportUsage(userId: string): Promise<AdminResult> {
   }
 
   return { success: true };
+}
+
+/**
+ * Every user's estimated cost in the first wizard together, in US dollars; null
+ * when it is not known or the caller is no admin.
+ */
+export async function getWizardTotalCost(): Promise<number | null> {
+  if (!(await currentAdminSessionId())) return null;
+  return readWizardTotalCost();
 }
 
 /** Expose the configured per-user report cap to the (client) admin dashboard. */

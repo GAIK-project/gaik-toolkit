@@ -55,6 +55,7 @@ import {
   X,
 } from "lucide-react";
 import Link from "next/link";
+import { type OwnKey, OwnKeyDialog } from "./own-key";
 import { useCallback, useEffect, useRef, useState } from "react";
 import toast from "react-hot-toast";
 
@@ -197,6 +198,10 @@ export default function SolutionWizardPage() {
     ? runBlockedLabel(reason ?? (loggedIn ? "approval" : "sign-in"))
     : null;
 
+  // The user's own key, in memory only: sent with the start of each session.
+  const [ownKey, setOwnKey] = useState<OwnKey | null>(null);
+  const ownKeyRef = useRef<OwnKey | null>(null);
+
   const sessionRef = useRef<string | null>(null);
   const streamRef = useRef("");
   const thinkingRef = useRef("");
@@ -320,7 +325,13 @@ export default function SolutionWizardPage() {
     setMessages([]);
     setStartError(null);
     try {
-      const res = await apiFetch("/api/wizard/start", { method: "POST" });
+      const res = await apiFetch("/api/wizard/start", {
+        method: "POST",
+        ...(ownKeyRef.current && {
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ own_key: ownKeyRef.current }),
+        }),
+      });
       if (!res.ok) {
         const detail = await refusalText(res);
         if (genRef.current === gen) setStartError(detail);
@@ -337,6 +348,36 @@ export default function SolutionWizardPage() {
       if (genRef.current === gen) setBusy(false);
     }
   }, [consumeTurn]);
+
+  const restart = useCallback(() => {
+    // 1. Invalidate any in-flight consumeTurn from the old session so
+    //    it cannot overwrite the state we're about to reset.
+    genRef.current += 1;
+    // 2. End the old backend session (best-effort, fire-and-forget).
+    const sid = sessionRef.current;
+    if (sid)
+      void fetch(`/api/wizard/end/${sid}`, {
+        method: "DELETE",
+        keepalive: true,
+      });
+    // 3. Reset ALL visible state synchronously — the user sees a clean
+    //    slate immediately, before the new session even starts.
+    sessionRef.current = null;
+    setSessionId(null);
+    setMessages([]);
+    setFiles([]);
+    setStreamingText("");
+    setThinkingText("");
+    setActivity("");
+    setBusy(false);
+    streamRef.current = "";
+    thinkingRef.current = "";
+    // 4. Start a new session (startSession reads genRef.current internally).
+    startedRef.current = false;
+    void startSession().then(() => {
+      startedRef.current = true;
+    });
+  }, [startSession]);
 
   // Start a session on mount (guard against React strict-mode double-invoke).
   useEffect(() => {
@@ -533,7 +574,16 @@ export default function SolutionWizardPage() {
             diagrams, docs, and a runnable PoC — streamed live.
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+        <OwnKeyDialog
+          current={ownKey}
+          disabled={busy || runBlocked}
+          onChange={(key) => {
+            ownKeyRef.current = key;
+            setOwnKey(key);
+            restart();
+          }}
+        />
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button
@@ -557,30 +607,7 @@ export default function SolutionWizardPage() {
         <Button
           variant="outline"
           size="sm"
-          onClick={() => {
-            // 1. Invalidate any in-flight consumeTurn from the old session so
-            //    it cannot overwrite the state we're about to reset.
-            genRef.current += 1;
-            // 2. End the old backend session (best-effort, fire-and-forget).
-            const sid = sessionRef.current;
-            if (sid)
-              void fetch(`/api/wizard/end/${sid}`, { method: "DELETE", keepalive: true });
-            // 3. Reset ALL visible state synchronously — the user sees a clean
-            //    slate immediately, before the new session even starts.
-            sessionRef.current = null;
-            setSessionId(null);
-            setMessages([]);
-            setFiles([]);
-            setStreamingText("");
-            setThinkingText("");
-            setActivity("");
-            setBusy(false);
-            streamRef.current = "";
-            thinkingRef.current = "";
-            // 4. Start a new session (startSession reads genRef.current internally).
-            startedRef.current = false;
-            void startSession().then(() => { startedRef.current = true; });
-          }}
+          onClick={restart}
           disabled={busy || runBlocked}
         >
           <RotateCcw className="mr-1 h-4 w-4" />
