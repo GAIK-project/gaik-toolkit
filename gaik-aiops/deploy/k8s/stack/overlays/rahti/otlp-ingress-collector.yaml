@@ -24,7 +24,8 @@ service:
   pipelines:
     logs:
       receivers: [otlp, otlp/wizard-api, otlp/ingress]
-    traces:
-      receivers: [otlp, otlp/wizard-api, otlp/ingress]
+    # Traces from this receiver come in like the in-project receiver's, not like the wizard API's own.
+    traces/in:
+      receivers: [otlp, otlp/ingress]
     metrics:
       receivers: [otlp, otlp/wizard-api, otlp/ingress, spanmetrics, count]

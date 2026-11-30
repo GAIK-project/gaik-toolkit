@@ -26,7 +26,7 @@ receivers:
           authenticator: bearertokenauth/wizard-api
 
 processors:
-  # First in every pipeline: refuse data while the collector nears its memory limit (the container's
+  # First in every pipeline that has a receiver: refuse data while the collector nears its memory limit (the container's
   # cgroup limit on Rahti), so a burst of OTLP, now also from other projects through the ingress
   # Route, is pushed back to the sender instead of getting the collector killed.
   memory_limiter:
@@ -80,6 +80,28 @@ processors:
           - delete_matching_keys(spanevent.attributes, "^gen_ai\\.(input|output)\\.messages$$")
           - delete_matching_keys(spanevent.attributes, "^gen_ai\\.(prompt|completion)")
           - delete_matching_keys(spanevent.attributes, "^mlflow\\.span(Inputs|Outputs)$$")
+  # Which way in a trace came by. The wizard API's own way in marks the trace's resource; every other
+  # way in removes such a mark first, so a producer cannot bring one along. Once transform/privacy has
+  # read the mark it is dropped again, before anything is stored or counted. A failed statement refuses
+  # the data (error_mode: propagate) instead of passing it on with a mark nobody checked.
+  transform/sender-unknown:
+    error_mode: propagate
+    trace_statements:
+      - context: resource
+        statements:
+          - delete_key(resource.attributes, "gaik.collector.sender")
+  transform/sender-wizard-api:
+    error_mode: propagate
+    trace_statements:
+      - context: resource
+        statements:
+          - set(resource.attributes["gaik.collector.sender"], "wizard-v2-api")
+  transform/sender-forget:
+    error_mode: propagate
+    trace_statements:
+      - context: resource
+        statements:
+          - delete_key(resource.attributes, "gaik.collector.sender")
   # MLflow groups traces into a session by the OTel name session.id; the wizard sends its session
   # (one wizard case) as gaik.session.id. Both are pseudonymised above; a producer's own session.id wins.
   # Not a privacy rule, so not in transform/privacy, and the same with or without the OpenBao overlay.
@@ -100,6 +122,8 @@ processors:
           - set(span.attributes["mlflow.traceTag.gaik.agent.reasoning"], span.attributes["gaik.agent.reasoning"]) where span.attributes["gaik.agent.reasoning"] != nil and IsRootSpan()
 
 connectors:
+  # Joins the two ways in for traces (traces/in, traces/in-wizard-api) into the one traces pipeline.
+  forward/traces: {}
   # Request rate, errors and duration from spans (any producer that emits traces).
   spanmetrics:
     metrics_flush_interval: 5s
@@ -151,9 +175,20 @@ service:
       receivers: [otlp, otlp/wizard-api]
       processors: [memory_limiter, transform/privacy, batch]
       exporters: [otlphttp/sink, count]
+    # Traces come in by one of two pipelines, which differ in the mark they leave (see
+    # transform/sender-unknown), and go on together. A new receiver for traces belongs in traces/in;
+    # the traces pipeline itself takes only what the two have been through.
+    traces/in:
+      receivers: [otlp]
+      processors: [memory_limiter, transform/sender-unknown]
+      exporters: [forward/traces]
+    traces/in-wizard-api:
+      receivers: [otlp/wizard-api]
+      processors: [memory_limiter, transform/sender-wizard-api]
+      exporters: [forward/traces]
     traces:
-      receivers: [otlp, otlp/wizard-api]
-      processors: [memory_limiter, transform/privacy, transform/session, batch]
+      receivers: [forward/traces]
+      processors: [transform/privacy, transform/sender-forget, transform/session, batch]
       exporters: [spanmetrics, otlphttp/mlflow]
     metrics:
       receivers: [otlp, otlp/wizard-api, spanmetrics, count]
