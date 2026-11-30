@@ -226,22 +226,27 @@ Run from `gaik-aiops/`, logged in to both projects.
    The wizard's dashboards keep showing every instance: none has been touched yet.
 
 4. **s4**: copy the token into the wizard's project as a Secret of its own, without printing it, and
-   point the api container at the new address and the new Secret in one command (one rollout):
+   point the api container at the new address and the new Secret (one rollout). The lines are
+   chained: when one fails, nothing after it runs, so the instance is never pointed at the new
+   address with another token. The Secret's name is new on purpose; if `oc create` says it already
+   exists, stop and look at what holds that name before going on.
 
    ```bash
-   printf 'apiVersion: v1\nkind: Secret\nmetadata:\n  name: wizard-v2-api-otlp\ntype: Opaque\nstringData:\n  OTEL_EXPORTER_OTLP_HEADERS: "Authorization=Bearer%%20%s"\n' \
-     "$(oc extract secret/aiops-otlp-wizard-api -n gaik-aiops --keys=token --to=-)" | oc create -n gaik -f -
-   oc set env deployment/wizard-v2-s4-api -n gaik -c wizard-v2-s4-api --from=secret/wizard-v2-api-otlp \
-     OTEL_EXPORTER_OTLP_ENDPOINT=https://otlp-wizard-api-gaik-aiops.2.rahtiapp.fi
-   oc rollout status deployment/wizard-v2-s4-api -n gaik
+   oc get secret aiops-otlp-wizard-api -n gaik-aiops >/dev/null \
+     && printf 'apiVersion: v1\nkind: Secret\nmetadata:\n  name: wizard-api-own-way-in\ntype: Opaque\nstringData:\n  OTEL_EXPORTER_OTLP_HEADERS: "Authorization=Bearer%%20%s"\n' \
+          "$(oc extract secret/aiops-otlp-wizard-api -n gaik-aiops --keys=token --to=-)" | oc create -n gaik -f - \
+     && oc set env deployment/wizard-v2-s4-api -n gaik -c wizard-v2-s4-api --from=secret/wizard-api-own-way-in \
+          OTEL_EXPORTER_OTLP_ENDPOINT=https://otlp-wizard-api-gaik-aiops.2.rahtiapp.fi \
+     && oc rollout status deployment/wizard-v2-s4-api -n gaik
    ```
 
    Then use s4 once and check that it still arrives: the *Wizard operations* dashboard with
    Environment `s4` shows the requests, and MLflow's `wizard-v2-api` experiment has the new trace
    (``tags.`deployment.environment.name` = 's4'``).
 
-5. **staging**, after announcing it: the same `oc set env` on its api deployment, with the same
-   Secret (create it the same way if that instance runs in another project), and the same check.
+5. **staging**, after announcing it: the `oc set env` and `oc rollout status` lines on its api
+   deployment, with the Secret step 4 made (make it the same way first if that instance runs in
+   another project), and the same check.
 
 6. **Message text**, only now and one instance at a time: `WIZARD_AIOPS_RECORD_TEXT=1` as above. A
    chat turn of a session whose user allowed storing the text then shows its Request and Response in
