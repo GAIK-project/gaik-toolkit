@@ -161,6 +161,10 @@ export function ChatDock({
   // in the middle of a reply keeps its panel, out of sight, until the reply
   // is whole: opened again, the chat shows the message and its reply.
   const [replying, setReplying] = useState(Boolean(pendingTurn));
+  // The recording question was answered here. Kept here, as the queue is: the
+  // page goes on asking until it is read again, and a chat folded and opened
+  // in between would ask a second time.
+  const [recordingAnswered, setRecordingAnswered] = useState(false);
   const queuedCount = useRef(0);
   // The item on the page the next message is about (CHAT_REFERENCE_EVENT),
   // shown as a chip above the field until it is sent or removed. Kept here, as
@@ -603,6 +607,8 @@ export function ChatDock({
             startingLabel={startingLabel}
             wizardLive={wizardLive}
             recordingAsk={recordingAsk}
+            recordingAnswered={recordingAnswered}
+            onRecordingAnswered={() => setRecordingAnswered(true)}
             inputValue={chatInput}
             onInputChange={setChatInput}
             autoSend={autoSend}
@@ -627,8 +633,10 @@ export function ChatDock({
             onReplyingChange={setReplying}
             queue={queue}
             onQueuedTaken={(id) => {
-              // A first message that waited for the recording answer goes out now.
-              if (recordingAsk) markFirstMessageSent(sessionId);
+              // A first message that waited for the recording answer goes out now,
+              // also when the page stopped asking before it went; any other is
+              // marked already.
+              markFirstMessageSent(sessionId);
               setQueue((q) => q.filter((m) => m.id !== id));
             }}
             pendingTurn={pendingTurn}

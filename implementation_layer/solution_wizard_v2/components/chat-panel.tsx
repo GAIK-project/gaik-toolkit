@@ -307,6 +307,8 @@ export function ChatPanel({
   gateAction,
   arrivedFrom = null,
   recordingAsk,
+  recordingAnswered = false,
+  onRecordingAnswered,
 }: {
   id: string;
   sessionId: string;
@@ -368,6 +370,10 @@ export function ChatPanel({
   /** The session has not been asked whether its usage data may be stored: the
    *  chat asks above the field, and sends nothing before the answer. */
   recordingAsk?: RecordingChoiceLabels;
+  /** It was answered on this page. Kept by the dock: the panel is gone while
+   *  the chat is folded, and the page's own word changes only when it is read again. */
+  recordingAnswered?: boolean;
+  onRecordingAnswered?: () => void;
 }) {
   const panel = activityLabels?.panel;
   const [messages, setMessages] = useState<ChatMessage[]>(initialMessages);
@@ -379,7 +385,9 @@ export function ChatPanel({
     lead && messages.length === 0 && queue.length === 0 && !pendingTurn && panel ? panel.start : null;
   // The recording question waits for its answer: no message goes out, typed
   // or handed over by the page, and the first one waits in view.
-  const [needsAnswer, setNeedsAnswer] = useState(!!recordingAsk);
+  // Read from the page each time: one that stops asking (another tab answered)
+  // opens the field again.
+  const needsAnswer = !!recordingAsk && !recordingAnswered;
   const [answering, setAnswering] = useState(false);
   const [answerFailed, setAnswerFailed] = useState(false);
   // The session already had the other answer (another tab gave it): the one
@@ -641,6 +649,13 @@ export function ChatPanel({
     if (!next || streaming || needsAnswer || takenId.current === next.id) return;
     takenId.current = next.id;
     onQueuedTaken?.(next.id);
+    // A first message that waited while the conversation began in another tab was
+    // not written for it: the user's words wait in the field instead of going out.
+    if (next.restoreOnFail && (initialMessages.length > 0 || pendingTurn)) {
+      dropFirstMessage(sessionId);
+      if (!latestInput.current.trim()) onInputChange(withoutStartLines(next.text));
+      return;
+    }
     void sendText(
       next.text,
       next.restoreOnFail
@@ -673,11 +688,11 @@ export function ChatPanel({
     }
     setAnswering(false);
     if (res?.ok) {
-      setNeedsAnswer(false);
+      onRecordingAnswered?.();
       requestAnimationFrame(() => textareaRef.current?.focus());
     } else if (inForce === "stored" || inForce === "not_stored") {
       setAnswerInForce(inForce);
-      setNeedsAnswer(false);
+      onRecordingAnswered?.();
       requestAnimationFrame(() => textareaRef.current?.focus());
     } else {
       setAnswerFailed(true);

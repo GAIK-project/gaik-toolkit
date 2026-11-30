@@ -1090,6 +1090,11 @@ export function WorkspacePanel({
   const [sampleBusySlot, setSampleBusySlot] = useState<number | null>(null);
   // Whether the list above has been read: before that, an empty list says nothing.
   const [pocInputsRead, setPocInputsRead] = useState(false);
+  // The package the list, its slots and the accepted types were read for: its
+  // version, and how many times the wizard has begun or ended a reply. A reply
+  // can change what the version leaves out (ui/solution.json names the slots).
+  const [inputsReadFor, setInputsReadFor] = useState<string | null>(null);
+  const [replyTurns, setReplyTurns] = useState(0);
   const [inputBusy, setInputBusy] = useState(false);
   const [inputError, setInputError] = useState<string | null>(null);
   // What the API removed from an image's file as it stored it (EXIF, XMP, ...).
@@ -1144,6 +1149,7 @@ export function WorkspacePanel({
   const [pocRefresh, setPocRefresh] = useState(0);
   useEffect(() => {
     const onReplying = (e: Event) => {
+      setReplyTurns((n) => n + 1);
       const replying = Boolean((e as CustomEvent<boolean>).detail);
       chatActivity.current = chatReplyingChanged(chatActivity.current, replying);
       setWizardReplying(replying);
@@ -1571,6 +1577,16 @@ export function WorkspacePanel({
   // The package's sample input, listed with the files: a document PoC run from
   // here stopped at "No PDF files found in sample_input" until someone put a
   // file there out of band (#239).
+  const inputsFor = `${pocVersion ?? ""}#${replyTurns}`;
+  // The list in hand is this package's own: one of an earlier package, or none
+  // at all, cannot say that every required input is there.
+  const inputsCurrent = pocInputsRead && inputsReadFor === inputsFor;
+  // A list that could not be read is asked for again with the package's own poll.
+  const inputsFailed = useRef(inputsLoadError);
+  inputsFailed.current = inputsLoadError;
+  useEffect(() => {
+    if (inputsFailed.current) setInputsReload((n) => n + 1);
+  }, [pocRefresh]);
   useEffect(() => {
     if (!pocActive || !pocGenerated) return;
     let cancelled = false;
@@ -1586,6 +1602,7 @@ export function WorkspacePanel({
         setAcceptedInputs(normalizeAcceptedInputs(d.accepted_inputs));
         setInputsLoadError(false);
         setPocInputsRead(true);
+        setInputsReadFor(inputsFor);
       })
       .catch(() => {
         // Keep the last known list so a transient failure does not look like
@@ -1597,7 +1614,7 @@ export function WorkspacePanel({
     return () => {
       cancelled = true;
     };
-  }, [pocActive, sessionId, pocStatus, pocGenerated, inputsReload]);
+  }, [pocActive, sessionId, pocStatus, pocGenerated, inputsFor, inputsReload]);
 
   const tabLabels: Record<Tab, string> = {
     json: t.wsTabJson,
@@ -1946,6 +1963,8 @@ export function WorkspacePanel({
       }
       if (errors.length > 0) setInputError(errors.join(" "));
       if (notices.length > 0) setInputNotice(notices.join(" "));
+      // The list could not be read before: without it the required inputs are unknown.
+      if (!pocInputsRead) setInputsReload((n) => n + 1);
     } finally {
       setInputBusy(false);
       if (fileInputRef.current) fileInputRef.current.value = "";
@@ -2052,7 +2071,7 @@ export function WorkspacePanel({
     wizardReplying: wizardReplying || packageStale,
     packageStatus: packageState,
     version: pocVersion,
-    hasInput: ownInputs.length > 0 && inputReadiness.allRequiredPresent,
+    hasInput: inputsCurrent && ownInputs.length > 0 && inputReadiness.allRequiredPresent,
     busy: runActive || pocStatus === "running" || inputBusy,
     ranVersion: ranVersionRef.current,
     hasEarlierRun,
@@ -2086,20 +2105,33 @@ export function WorkspacePanel({
   }, [autoRunRetry]);
   // Said in the run step while that is what the tab is waiting for: the run
   // that is about to start, or the one thing it still needs.
-  const firstRunAhead =
-    !hasEarlierRun &&
-    gate2Approved &&
-    pocVersion !== null &&
-    (packageState === "checking" || packageState === "ready");
-  const autoRunComing = firstRunAhead && ownInputs.length > 0 && inputReadiness.allRequiredPresent;
+  const autoRunAhead =
+    gate2Approved && pocVersion !== null && (packageState === "checking" || packageState === "ready");
+  const firstRunAhead = !hasEarlierRun && autoRunAhead;
+  const autoRunComing =
+    firstRunAhead && !inputsLoadError && ownInputs.length > 0 && inputReadiness.allRequiredPresent;
   const autoRunNeedsInput = firstRunAhead && (ownInputs.length === 0 || !inputReadiness.allRequiredPresent);
   // The test material is there for the first run once it is the user's own
   // and covers the required inputs, as the automatic run counts it: with only
   // the wizard's example the step was ticked while the run step asked for
-  // material. After a run, any file: that run has shown what the package reads.
+  // material. After a run of this package, any file: that run has shown what it
+  // reads. A package the wizard changed since needs what it requires now.
+  const ranThisPackage =
+    hasEarlierRun && (ranVersionRef.current === null || ranVersionRef.current === pocVersion);
   const inputsDone =
+    pocInputsRead &&
     pocInputs.length > 0 &&
-    (hasEarlierRun || (ownInputs.length > 0 && inputReadiness.allRequiredPresent));
+    (ranThisPackage || (ownInputs.length > 0 && inputReadiness.allRequiredPresent));
+  // The run in view is of an earlier package, and this one's waits for an input.
+  const nextRunNeedsInput =
+    autoRunAhead &&
+    !autoRunHeld &&
+    hasEarlierRun &&
+    !ranThisPackage &&
+    !runActive &&
+    inputsCurrent &&
+    missingInputSlots &&
+    ownInputs.length > 0;
 
   // A file was added or removed after the run in view: its result is of other
   // material than the list shows. The package is the one that ran, so Gate 3
@@ -2756,7 +2788,7 @@ export function WorkspacePanel({
     <StepCard
       n={3}
       title={t.pocStepRun}
-      done={runPhase === "succeeded" && !hasRunWarnings}
+      done={runPhase === "succeeded" && !hasRunWarnings && !nextRunNeedsInput}
       attention={runPhase === "succeeded" && hasRunWarnings}
       muted={!pocGenerated}
       status={
@@ -2798,6 +2830,7 @@ export function WorkspacePanel({
             t.pocNeedsPackage
           )
         ) : (
+          <>
           <span
             data-testid="poc-run-phase"
             className={`inline-flex items-center gap-1.5 ${
@@ -2827,6 +2860,15 @@ export function WorkspacePanel({
                 : RUN_PHASE_LABEL[runPhase]
               : RUN_PHASE_LABEL[runPhase]}
           </span>
+          {nextRunNeedsInput && (
+            <span data-testid="poc-auto-run" className="mt-0.5 block">
+              {t.pocAutoRunMissingSlots.replace(
+                "{missing}",
+                inputReadiness.missingRequired.map(inputSlotLabel).join(", "),
+              )}
+            </span>
+          )}
+          </>
         )
       }
       actions={

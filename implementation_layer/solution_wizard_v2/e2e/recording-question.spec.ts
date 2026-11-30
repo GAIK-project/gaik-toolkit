@@ -1,7 +1,9 @@
 import { test, expect, type Page } from "@playwright/test";
-import { DEV_USERS, loginAsDev } from "./helpers/auth";
+import { DEV_USERS, loginAsDev, openAccountMenu } from "./helpers/auth";
+import { setMockSessionStep } from "./helpers/dev-step";
 import { resetMockSessions } from "./helpers/mock";
 import { hydrated } from "./helpers/session";
+import { setChatOpen } from "./helpers/workspace";
 import { PACE_SENTENCES } from "../lib/chat-background";
 import { CHAT_SEND_EVENT } from "../lib/chat-events";
 
@@ -388,3 +390,106 @@ for (const [name, viewport] of [
     });
   });
 }
+
+test.describe("the recording question in a chat beside the workspace", () => {
+  test.use({ viewport: { width: 1440, height: 900 } });
+
+  test.beforeEach(async ({ page, request }) => {
+    await resetMockSessions(request);
+    await loginAsDev(page, DEV_USERS.secondary);
+    await hydrated(page);
+  });
+
+  test("an answer stays given when the chat is folded and opened again", async ({ page, request, baseURL }) => {
+    const given = answerPosts(page);
+    const sid = await startUnanswered(page);
+    // An older session: past the schema, where the chat is beside the workspace and
+    // can be folded, and with no message waiting whose reply would read the page again.
+    await setMockSessionStep(request, baseURL as string, sid, 8);
+    await page.evaluate(() => window.sessionStorage.clear());
+    await page.reload();
+    await hydrated(page);
+    await setChatOpen(page, true);
+    await expect(question(page)).toBeVisible();
+
+    await decline(page).click();
+    await expect(question(page)).toHaveCount(0);
+    await setChatOpen(page, false);
+    await setChatOpen(page, true);
+
+    await expect(field(page)).toBeVisible();
+    await expect(question(page)).toHaveCount(0);
+    await expect(field(page)).not.toHaveAttribute("readonly", "");
+    expect(given()).toEqual(["not_stored"]);
+  });
+
+  test("a page that stops asking, answered in another tab, opens the field", async ({ page }) => {
+    const sid = await startUnanswered(page);
+    const other = await page.context().newPage();
+    await other.goto(`/sessions/${sid}`);
+    await hydrated(other);
+    await expect(question(other)).toBeVisible();
+
+    await decline(page).click();
+    await expect(question(page)).toHaveCount(0);
+    // The other tab's page is read again, in the same document.
+    await (await openAccountMenu(other)).locator('button[name="locale"][value="en"]').click();
+
+    await expect(question(other)).toHaveCount(0);
+    await expect(field(other)).not.toHaveAttribute("readonly", "");
+    await other.close();
+  });
+
+  test("a first message that waited until another tab answered goes out once, also after a refused turn and a reload", async ({
+    page,
+  }) => {
+    const sent: string[] = [];
+    await page.route("**/api/sessions/*/chat", (route) => {
+      if (route.request().method() !== "POST") return route.fallback();
+      sent.push((route.request().postDataJSON() as { message: string }).message);
+      return route.fulfill({ status: 409, contentType: "application/json", body: '{"error":"agent_busy"}' });
+    });
+    const sid = await startUnanswered(page);
+    const other = await page.context().newPage();
+    await other.goto(`/sessions/${sid}`);
+    await hydrated(other);
+    await decline(other).click();
+    await expect(question(other)).toHaveCount(0);
+    await other.close();
+
+    await (await openAccountMenu(page)).locator('button[name="locale"][value="en"]').click();
+    await expect(question(page)).toHaveCount(0);
+    await expect.poll(() => sent.length).toBe(1);
+    // Refused: the words are back in the field.
+    await expect(field(page)).toHaveValue(TEXT);
+
+    await page.reload();
+    await hydrated(page);
+    await expect(field(page)).toHaveValue(TEXT);
+    await page.waitForTimeout(500);
+    expect(sent.length).toBe(1);
+  });
+
+  test("a first message that waited while the conversation began in another tab is left in the field", async ({
+    page,
+  }) => {
+    const sent = await chatPosts(page);
+    const sid = await startUnanswered(page);
+    const other = await page.context().newPage();
+    await other.goto(`/sessions/${sid}`);
+    await hydrated(other);
+    await decline(other).click();
+    await field(other).fill("Aloitetaan laskuista.");
+    const reply = other.waitForResponse((r) => /\/chat$/.test(r.url()) && r.request().method() === "POST");
+    await field(other).press("Enter");
+    // The conversation is stored once its reply is whole.
+    await (await reply).finished();
+    await other.close();
+
+    await (await openAccountMenu(page)).locator('button[name="locale"][value="en"]').click();
+    await expect(question(page)).toHaveCount(0);
+    await expect(field(page)).toHaveValue(TEXT);
+    await page.waitForTimeout(500);
+    expect(sent()).toEqual([]);
+  });
+});

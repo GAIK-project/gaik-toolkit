@@ -1,0 +1,2 @@
+# The fixture PDF is kept byte for byte: a line-ending conversion would break it.
+*.pdf -text
