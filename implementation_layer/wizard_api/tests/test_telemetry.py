@@ -977,3 +977,74 @@ def test_message_text_is_off_unless_the_deployment_switches_it_on(monkeypatch, v
     else:
         monkeypatch.setenv("WIZARD_AIOPS_RECORD_TEXT", value)
     assert config.trace_text_enabled() is on
+
+
+def test_a_message_and_a_reply_are_recorded_in_the_shape_mlflow_reads_as_a_conversation():
+    import json
+
+    said = telemetry.message_attributes('Hyvää päivää,\n"lasku" tänne')
+    answered = telemetry.reply_attributes("Selvä.")
+
+    assert json.loads(said["mlflow.spanInputs"]) == {
+        "messages": [{"role": "user", "content": 'Hyvää päivää,\n"lasku" tänne'}]
+    }
+    assert json.loads(answered["mlflow.spanOutputs"]) == {
+        "messages": [{"role": "assistant", "content": "Selvä."}]
+    }
+    # Letters are kept as written, so MLflow's preview reads as the text did.
+    assert "päivää" in said["mlflow.spanInputs"]
+    assert "gaik.content.truncated" not in said | answered
+
+
+def test_a_text_longer_than_the_limit_is_cut_and_said_to_be_cut():
+    import json
+
+    limit = telemetry.TEXT_MAX_CHARS
+
+    whole = telemetry.message_attributes("a" * limit)
+    cut = telemetry.message_attributes("a" * limit + "loppu")
+
+    assert "gaik.content.truncated" not in whole
+    assert cut["gaik.content.truncated"] is True
+    # Cut before encoding: what is recorded is still JSON, with the text's start.
+    assert json.loads(cut["mlflow.spanInputs"])["messages"][0]["content"] == "a" * limit
+
+
+@pytest.mark.parametrize(
+    ("switch", "answer", "notice", "recorded"),
+    [
+        ("1", "stored", 2, True),
+        ("1", "stored", 1, False),  # answered the notice that said text is not stored
+        ("1", "not_stored", 2, False),
+        ("1", "not_asked", 2, False),
+        (None, "stored", 2, False),  # the deployment has not switched it on
+    ],
+)
+def test_text_is_recorded_only_with_the_switch_and_an_answer_to_the_notice_that_names_it(
+    monkeypatch, switch, answer, notice, recorded
+):
+    if switch is None:
+        monkeypatch.delenv("WIZARD_AIOPS_RECORD_TEXT", raising=False)
+    else:
+        monkeypatch.setenv("WIZARD_AIOPS_RECORD_TEXT", switch)
+    assert telemetry.text_recorded(answer, notice) is recorded
+
+
+def test_text_goes_on_the_requests_span_while_it_is_open_and_not_after(spans):
+    said = telemetry.message_attributes("Kysymys")
+    with telemetry.tracer.start_as_current_span("request") as span:
+        token = telemetry._request_span.set(span)
+        try:
+            telemetry.record_on_request(said)
+        finally:
+            telemetry._request_span.reset(token)
+    # The turn outlived its request: the reply has no open request span to go on.
+    token = telemetry._request_span.set(span)
+    try:
+        telemetry.record_on_request(telemetry.reply_attributes("Vastaus"))
+    finally:
+        telemetry._request_span.reset(token)
+
+    (request,) = spans("request")
+    assert request.attributes["mlflow.spanInputs"] == said["mlflow.spanInputs"]
+    assert "mlflow.spanOutputs" not in request.attributes

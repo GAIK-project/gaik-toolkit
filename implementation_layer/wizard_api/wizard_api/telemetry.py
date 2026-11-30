@@ -15,6 +15,7 @@ The ``gaik.*`` attribute names are a draft until the WP5 event schema v1.
 import asyncio
 import contextvars
 import functools
+import json
 import logging
 import os
 import re
@@ -27,6 +28,8 @@ from typing import Any
 from fastapi import HTTPException
 from opentelemetry import trace
 from opentelemetry.trace import Span, Status, StatusCode
+
+from wizard_api.session_state import text_may_be_stored
 
 SERVICE_NAME = "wizard-v2-api"
 
@@ -587,6 +590,64 @@ def name_agent(model: str, effort: str | None, span: Span | None = None) -> None
     if not span.is_recording():
         return
     span.set_attributes({AGENT_MODEL: model, AGENT_REASONING: effort or DEFAULT_REASONING})
+
+
+#: What the user wrote and what the wizard answered in a chat turn, under MLflow's
+#: own names for a span's input and output: MLflow shows them as they are, and the
+#: root span's as the trace's request and response. The collector lets these two
+#: through from this service only; every ``gen_ai.*`` content attribute is still
+#: dropped there, the wizard's too.
+MESSAGE_TEXT = "mlflow.spanInputs"
+REPLY_TEXT = "mlflow.spanOutputs"
+#: The longest text recorded, in characters: the default limit of one chat message
+#: (``WIZARD_MAX_CHAT_MESSAGE_CHARS``), so a message is normally whole.
+TEXT_MAX_CHARS = 20_000
+#: Set when a recorded text was cut at ``TEXT_MAX_CHARS``.
+TEXT_TRUNCATED = "gaik.content.truncated"
+
+
+def text_recorded(aiops_recording: str, notice_version: int) -> bool:
+    """Whether a session's message and reply text go on its spans.
+
+    Only when the deployment switched it on (``config.trace_text_enabled``) and
+    the session's user allowed storing under a notice that names the text
+    (``session_state.text_may_be_stored``). A session that answered the earlier
+    notice was told its text is not stored, and stays without it.
+    """
+    from wizard_api import config
+
+    return config.trace_text_enabled() and text_may_be_stored(aiops_recording, notice_version)
+
+
+def _text_attributes(name: str, role: str, text: str) -> dict:
+    """``text`` as one chat message under ``name``, in the shape MLflow reads as
+    a conversation. Cut before it is encoded, so the JSON stays whole."""
+    kept = text[:TEXT_MAX_CHARS]
+    attributes: dict = {
+        name: json.dumps({"messages": [{"role": role, "content": kept}]}, ensure_ascii=False)
+    }
+    if len(kept) < len(text):
+        attributes[TEXT_TRUNCATED] = True
+    return attributes
+
+
+def message_attributes(text: str) -> dict:
+    """The span attributes for what the user wrote in a turn."""
+    return _text_attributes(MESSAGE_TEXT, "user", text)
+
+
+def reply_attributes(text: str) -> dict:
+    """The span attributes for what the wizard answered in a turn."""
+    return _text_attributes(REPLY_TEXT, "assistant", text)
+
+
+def record_on_request(attributes: dict) -> None:
+    """Set ``attributes`` on the request's own span (``request_span``), which is
+    where MLflow reads a trace's request and response. A request that has already
+    ended (a turn outlives its request) is left as it was."""
+    span = request_span()
+    if span.is_recording():
+        span.set_attributes(attributes)
 
 
 def gate_attributes(session_id: Any, changes: dict[str, tuple[str, str]]) -> dict:
