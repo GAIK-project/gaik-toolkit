@@ -33,7 +33,7 @@ import {
   type WizardSession,
 } from "@/lib/mock-sessions";
 import * as mock from "@/lib/mock-sessions";
-import { FIRST_RECORDING_NOTICE } from "@/lib/recording-notice";
+import { FIRST_RECORDING_NOTICE, noticeVersion } from "@/lib/recording-notice";
 
 export {
   GATE_STEPS,
@@ -289,10 +289,13 @@ export async function createSession(
   return detailToWizardSession(detail);
 }
 
-/** "answered": the session already has the other answer, `inForce`. */
+/**
+ * "answered": the session already has the other answer, `inForce`, given to the
+ * wording of version `notice`.
+ */
 export type RecordingAnswerResult =
   | { status: "ok" }
-  | { status: "answered"; inForce: SessionRecording | null }
+  | { status: "answered"; inForce: SessionRecording | null; notice: number }
   | { status: "failed" };
 
 function answerInForce(value: unknown): SessionRecording | null {
@@ -311,17 +314,29 @@ export async function answerSessionRecording(
   notice: number = FIRST_RECORDING_NOTICE,
 ): Promise<RecordingAnswerResult> {
   if (!wizardApiEnabled()) {
-    const result = mock.answerRecording(id, answer);
+    const result = mock.answerRecording(id, answer, notice);
     if (result === "missing") return { status: "failed" };
     if (result === "ok") return { status: "ok" };
-    return { status: "answered", inForce: answerInForce(mock.getSession(id)?.recording) };
+    const standing = mock.getSession(id);
+    return {
+      status: "answered",
+      inForce: answerInForce(standing?.recording),
+      notice: standing?.recordingNotice ?? FIRST_RECORDING_NOTICE,
+    };
   }
   try {
     const res = await apiAnswerRecording(id, answer, notice);
     if (res.ok) return { status: "ok" };
     if (res.status !== 409) return { status: "failed" };
-    const body = (await res.json().catch(() => null)) as { detail?: { aiops_recording?: unknown } } | null;
-    return { status: "answered", inForce: answerInForce(body?.detail?.aiops_recording) };
+    const body = (await res.json().catch(() => null)) as {
+      detail?: { aiops_recording?: unknown; aiops_notice_version?: unknown };
+    } | null;
+    return {
+      status: "answered",
+      inForce: answerInForce(body?.detail?.aiops_recording),
+      // An API that names none, or one this app does not know: the first wording, no text.
+      notice: noticeVersion(body?.detail?.aiops_notice_version) ?? FIRST_RECORDING_NOTICE,
+    };
   } catch {
     return { status: "failed" };
   }

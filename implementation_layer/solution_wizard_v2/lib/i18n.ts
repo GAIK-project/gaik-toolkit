@@ -481,6 +481,8 @@ export type Dict = {
     waiting: string;
     /** The session already had the other answer: which one stands. */
     inForceStored: string;
+    /** It stands, and was given to a wording that says message text is stored too. */
+    inForceStoredText: string;
     inForceNotStored: string;
   };
   sessionNotFound: string;
@@ -1519,8 +1521,9 @@ const fi: Dict = {
     decline: "Älä tallenna",
     failed: "Vastauksen tallennus ei onnistunut. Yritä uudelleen.",
     waiting: "Vastaa ensin yllä olevaan kysymykseen",
-    inForceStored: "Tähän sessioon on jo vastattu: käyttötiedot tallennetaan. Vastausta ei voi muuttaa.",
-    inForceNotStored: "Tähän sessioon on jo vastattu: käyttötietoja ei tallenneta. Vastausta ei voi muuttaa.",
+    inForceStored: "Tähän sessioon on jo vastattu: käyttötiedot tallennetaan, viestien tekstiä ei. Vastausta ei voi muuttaa.",
+    inForceStoredText: "Tähän sessioon on jo vastattu: tiedot ja viestien teksti tallennetaan. Vastausta ei voi muuttaa.",
+    inForceNotStored: "Tähän sessioon on jo vastattu: tietoja ja viestejä ei tallenneta. Vastausta ei voi muuttaa.",
   },
   sessionNotFound: "Sessiota ei löytynyt.",
   done: "Valmis",
@@ -2619,8 +2622,9 @@ const en: Dict = {
     decline: "Do not store",
     failed: "The answer could not be saved. Try again.",
     waiting: "Answer the question above first",
-    inForceStored: "This session was already answered: its usage data is stored. The answer cannot be changed.",
-    inForceNotStored: "This session was already answered: its usage data is not stored. The answer cannot be changed.",
+    inForceStored: "This session was already answered: its usage data is stored, the text of messages is not. The answer cannot be changed.",
+    inForceStoredText: "This session was already answered: its data and the text of messages are stored. The answer cannot be changed.",
+    inForceNotStored: "This session was already answered: its data and messages are not stored. The answer cannot be changed.",
   },
   sessionNotFound: "Session not found.",
   done: "Done",

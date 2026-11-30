@@ -322,7 +322,7 @@ for (const [name, viewport] of [
       await decline(other).click();
       await expect(question(other)).toHaveCount(0);
       await expect(other.getByTestId("recording-in-force")).toHaveText(
-        "Tähän sessioon on jo vastattu: käyttötiedot tallennetaan. Vastausta ei voi muuttaa.",
+        "Tähän sessioon on jo vastattu: tiedot ja viestien teksti tallennetaan. Vastausta ei voi muuttaa.",
       );
       await expect(field(other)).not.toHaveAttribute("readonly", "");
       expect(await other.evaluate(() => document.scrollingElement!.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
@@ -344,7 +344,7 @@ for (const [name, viewport] of [
       await allow(other).click();
 
       await expect(other.getByTestId("recording-in-force")).toHaveText(
-        "Tähän sessioon on jo vastattu: käyttötietoja ei tallenneta. Vastausta ei voi muuttaa.",
+        "Tähän sessioon on jo vastattu: tietoja ja viestejä ei tallenneta. Vastausta ei voi muuttaa.",
       );
       await other.close();
     });

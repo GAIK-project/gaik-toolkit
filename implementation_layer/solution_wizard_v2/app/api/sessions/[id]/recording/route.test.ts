@@ -90,12 +90,13 @@ describe("POST /sessions/[id]/recording", () => {
   });
 
   it("answers 409 with the answer that stands when the session already has the other one", async () => {
-    vi.mocked(answerSessionRecording).mockResolvedValue({ status: "answered", inForce: "stored" });
+    vi.mocked(answerSessionRecording).mockResolvedValue({ status: "answered", inForce: "stored", notice: 2 });
 
     const res = await post({ answer: "not_stored" });
 
     expect(res.status).toBe(409);
-    expect(await res.json()).toEqual({ error: "already_answered", recording: "stored" });
+    // With the wording the standing answer was given to: the page says whether text is stored.
+    expect(await res.json()).toEqual({ error: "already_answered", recording: "stored", notice: 2 });
   });
 
   it("leaves an audit record of the answer, and of a refused one", async () => {
@@ -110,7 +111,7 @@ describe("POST /sessions/[id]/recording", () => {
       }),
     );
 
-    vi.mocked(answerSessionRecording).mockResolvedValue({ status: "answered", inForce: "not_stored" });
+    vi.mocked(answerSessionRecording).mockResolvedValue({ status: "answered", inForce: "not_stored", notice: 1 });
     await post({ answer: "stored" });
     expect(audit).toHaveBeenLastCalledWith(
       "session.recording",

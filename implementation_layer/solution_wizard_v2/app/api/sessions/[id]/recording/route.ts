@@ -8,7 +8,7 @@
 // with the answer, and a request that names none answered the first wording.
 //
 // 200: taken. 409: the session already has the other answer, named in
-// `recording`. 400: not one of the two answers, or a wording version later
+// `recording`, with the version of the wording it was given to in `notice`. 400: not one of the two answers, or a wording version later
 // than the one there is.
 
 import { NextRequest } from "next/server";
@@ -59,7 +59,10 @@ export const POST = withLogging("session.recording", async (
     // The other answer stands. The page is told which, to say so to the user.
     audit("session.recording", { ...record, outcome: "denied", answer, reason: "already_answered" });
     revalidatePath(`/sessions/${id}`);
-    return Response.json({ error: "already_answered", recording: result.inForce }, { status: 409 });
+    return Response.json(
+      { error: "already_answered", recording: result.inForce, notice: result.notice },
+      { status: 409 },
+    );
   }
   audit("session.recording", { ...record, outcome: "error", answer });
   logger.error({ traceId: getTraceId(), sessionId: id }, "session.recording upstream failed");

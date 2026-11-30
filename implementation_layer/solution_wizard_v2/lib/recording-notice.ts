@@ -12,6 +12,14 @@ export const FIRST_RECORDING_NOTICE = 1;
 /** The wording in lib/i18n.ts (`recordingChoice`) now. Raise it with the wording. */
 export const RECORDING_NOTICE_VERSION = 2;
 
+/** Whether the wording of that version says the text of messages and replies is stored. */
+export function noticeNamesText(version: number): boolean {
+  return NAMES_TEXT[version] ?? false;
+}
+
+/** What each wording says of the text; a new wording is added here with what it says. */
+const NAMES_TEXT: Record<number, boolean> = { 1: false, 2: true };
+
 /**
  * The notice version a request named, or null for one nobody was shown: a
  * whole number later than the wording there is now. A request that names none,

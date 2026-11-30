@@ -277,7 +277,27 @@ describe("sessions.ts — wizard_api mode (WIZARD_API_URL set)", () => {
         status: 409,
       }),
     );
-    expect(await answerSessionRecording("s1", "not_stored")).toEqual({ status: "answered", inForce: "stored" });
+    expect(await answerSessionRecording("s1", "not_stored")).toEqual({
+      status: "answered",
+      inForce: "stored",
+      notice: 1,
+    });
+  });
+
+  it("answerSessionRecording names the wording the standing answer was given to", async () => {
+    apiFns.apiAnswerRecording.mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          detail: { error: "recording_answered", aiops_recording: "stored", aiops_notice_version: 2 },
+        }),
+        { status: 409 },
+      ),
+    );
+    expect(await answerSessionRecording("s1", "not_stored", 2)).toEqual({
+      status: "answered",
+      inForce: "stored",
+      notice: 2,
+    });
   });
 
   it.each([404, 500])("answerSessionRecording fails on a %s, and when the API cannot be reached", async (status) => {

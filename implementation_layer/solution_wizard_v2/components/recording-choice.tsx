@@ -11,6 +11,8 @@ export type RecordingChoiceLabels = {
   waiting: string;
   /** The session already had the other answer: which one stands. */
   inForceStored: string;
+  /** It stands, and was given to a wording that says message text is stored too. */
+  inForceStoredText: string;
   inForceNotStored: string;
   /** The version of this wording (lib/recording-notice.ts), sent with the answer. */
   noticeVersion: number;
