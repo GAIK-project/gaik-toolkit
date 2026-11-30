@@ -239,6 +239,22 @@ def test_span_text_on_a_span_event_is_dropped_also_from_the_wizard_api():
     assert "mlflow.spanInputs" in _span_attributes(trace, "wizard.turn")
 
 
+def test_span_text_from_a_producer_that_names_no_service_is_dropped():
+    # The exception is for one named service: a span that names none is not it.
+    trace_id, spans = _wizard_chat_trace()
+    body = {"resourceSpans": [{
+        "resource": {"attributes": [_attr("deployment.environment.name", "nameless")]},
+        "scopeSpans": [{"scope": {"name": "test"}, "spans": spans}],
+    }]}
+    req = urllib.request.Request(f"{COLLECTOR}/v1/traces", data=json.dumps(body).encode(),
+                                 headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=5) as resp:
+        assert resp.status == 200
+    trace = _find_trace(trace_id)
+    assert "invoice" not in json.dumps(trace, ensure_ascii=False).lower()
+    assert "mlflow.spanInputs" not in _span_attributes(trace, "wizard.turn")
+
+
 def test_the_wizard_apis_gen_ai_content_is_dropped_like_everyones():
     # Only the span inputs and outputs are excepted, not the service as a whole.
     trace_id, spans = _wizard_chat_trace(_attr("gen_ai.input.messages", "prompt text that must not be stored"),
