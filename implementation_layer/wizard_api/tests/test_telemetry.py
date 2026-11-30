@@ -720,6 +720,102 @@ def test_a_turn_records_its_message_and_reply_for_a_session_that_allowed_the_tex
         assert "mlflow.spanInputs" not in chat.attributes
 
 
+# The web app starts a session's first message with lines of its own, such as this one.
+START_LINE = "Tahti: nopea. Kysy vain se, mitä et voi kohtuudella olettaa."
+WRITTEN = "Tarvitsen apua laskujen käsittelyyn"
+
+
+def _first_chat_with_text_allowed(client, monkeypatch, body: dict) -> tuple[str, list[str]]:
+    """Send ``body`` as the first chat message of a session that allows its text.
+
+    The session's id, and the messages the agent was given.
+    """
+    given: list[str] = []
+
+    async def fake_get_or_create_session(session_id, output_dir, locale=None, **kwargs):
+        return {"lock": asyncio.Lock(), "turn_results": []}
+
+    async def fake_stream_turn_for(agent, message, parts):
+        given.append(message)
+        agent["turn_results"].append(("turn", _result()))
+        parts.append("Tässä on vastaukseni.")
+        yield agent_service.sse({"delta": "Tässä on vastaukseni."})
+        yield agent_service.sse({"done": True})
+
+    monkeypatch.setattr(agent_service, "get_or_create_session", fake_get_or_create_session)
+    monkeypatch.setattr(agent_service, "stream_turn_for", fake_stream_turn_for)
+    monkeypatch.setenv("WIZARD_AIOPS_RECORD_TEXT", "1")
+    headers = {"X-Wizard-User-Id": "writer"}
+    created = client.post(
+        "/sessions",
+        json={
+            "user_id": "writer",
+            "title": "T",
+            "aiops_recording": "stored",
+            "aiops_notice_version": 2,
+        },
+        headers=headers,
+    )
+    assert created.status_code == 201
+    sid = created.json()["id"]
+    sent = client.post(f"/sessions/{sid}/chat", json=body, headers=headers)
+    assert sent.status_code == 200
+    return sid, given
+
+
+def _recorded_message(span) -> str:
+    import json
+
+    return json.loads(span.attributes["mlflow.spanInputs"])["messages"][0]["content"]
+
+
+@requires_postgres
+def test_a_first_message_is_recorded_without_the_lines_the_web_app_put_before_it(
+    client, monkeypatch, spans
+):
+    message = f"{START_LINE}\n{WRITTEN}"
+
+    sid, given = _first_chat_with_text_allowed(
+        client, monkeypatch, {"message": message, "written": WRITTEN}
+    )
+
+    (turn,) = spans("wizard.turn")
+    root = _request_root(spans, "POST /sessions/{session_id}/chat")
+    for span in (turn, root):
+        assert _recorded_message(span) == WRITTEN
+        assert "gaik.content.message.truncated" not in span.attributes
+    # The web app's line is on no span at all.
+    assert not [s.name for s in _EXPORTER.get_finished_spans() if "Tahti" in _all_values(s)]
+    # The agent still gets the whole message, and the transcript keeps what it kept before.
+    assert message in given[0]
+    detail = client.get(f"/sessions/{sid}", headers={"X-Wizard-User-Id": "writer"}).json()
+    assert detail["messages"][0]["content"] == message
+
+
+@requires_postgres
+@pytest.mark.parametrize(
+    "written",
+    [
+        None,  # a caller that names none: the whole message, as before
+        "Jotain, mitä ei lähetetty",  # words that were not sent
+        "Tarvitsen apua",  # a part of the message that is not its end
+        " ",  # nothing
+    ],
+)
+def test_what_is_named_as_written_is_recorded_only_when_the_message_ends_with_it(
+    client, monkeypatch, spans, written
+):
+    message = f"{START_LINE}\n{WRITTEN} "
+    body = {"message": message} if written is None else {"message": message, "written": written}
+
+    _first_chat_with_text_allowed(client, monkeypatch, body)
+
+    (turn,) = spans("wizard.turn")
+    root = _request_root(spans, "POST /sessions/{session_id}/chat")
+    for span in (turn, root):
+        assert _recorded_message(span) == message
+
+
 @requires_postgres
 @pytest.mark.parametrize(
     ("switch", "notice"),
