@@ -132,6 +132,15 @@ def test_the_wizard_apis_own_way_in_asks_for_its_own_token(name, config):
     assert others == []
 
 
+def test_the_mark_is_read_by_the_privacy_rule_and_then_dropped():
+    base = _merged(COMPOSE / "otel-collector.yaml")
+    processors = base["service"]["pipelines"]["traces"]["processors"]
+    assert processors.index("transform/privacy") < processors.index("transform/sender-forget")
+    # Dropped before the span metrics and MLflow, which are the pipeline's exporters.
+    [group] = base["processors"]["transform/sender-forget"]["trace_statements"]
+    assert group == {"context": "resource", "statements": [f'delete_key(resource.attributes, "{MARK}")']}
+
+
 def _post(path: str, body: dict) -> None:
     req = urllib.request.Request(f"{OTLP}{path}", data=json.dumps(body).encode(),
                                  headers={"Content-Type": "application/json"})
