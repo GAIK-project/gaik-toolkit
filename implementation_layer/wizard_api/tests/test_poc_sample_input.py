@@ -146,6 +146,35 @@ def test_a_directory_prefix_is_stripped_rather_than_honoured():
     assert safe_input_name("uploads/2026/invoice.pdf") == "invoice.pdf"
 
 
+def test_a_mac_screenshots_name_passes_through():
+    """macOS writes a narrow no-break space before AM and PM."""
+    name = "Screenshot 2026-11-30 at 10.00.00\u202fAM.png"
+    assert safe_input_name(name) == name
+
+
+def test_a_name_is_stored_as_the_list_of_uploads_reads_it(poc):
+    """A space kept in front of the name made the file one of the wizard's examples."""
+    assert save_sample_input(poc, "uploads/ invoice.pdf", b"x") == "invoice.pdf"
+    assert list_sample_inputs(poc) == [{"name": "invoice.pdf", "bytes": 1, "uploaded": True}]
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "a\nb.pdf",
+        "a\rb.pdf",
+        "a\x00b.pdf",
+        "a\x85b.pdf",
+        "a\u2028b.pdf",
+        "a\u2029b.pdf",
+        "uploads/ .hidden.pdf",
+    ],
+)
+def test_a_name_with_a_control_character_or_hidden_after_a_space_is_refused(name):
+    with pytest.raises(InputRejectedError):
+        safe_input_name(name)
+
+
 def test_an_over_long_name_is_refused():
     with pytest.raises(InputRejectedError, match="too long"):
         safe_input_name("a" * 201 + ".pdf")
