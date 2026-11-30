@@ -13,11 +13,14 @@ export const FIRST_RECORDING_NOTICE = 1;
 export const RECORDING_NOTICE_VERSION = 2;
 
 /**
- * The notice version a request named. Anything but a whole number from 1 up
- * (a page rendered before versions existed sends none) is the first wording.
+ * The notice version a request named, or null for one nobody was shown: a
+ * whole number later than the wording there is now. A request that names none,
+ * or anything that is not a version (a page rendered before versions existed
+ * sends none), answered the first wording.
  */
-export function noticeVersion(value: unknown): number {
-  return typeof value === "number" && Number.isInteger(value) && value >= FIRST_RECORDING_NOTICE
-    ? value
-    : FIRST_RECORDING_NOTICE;
+export function noticeVersion(value: unknown): number | null {
+  if (typeof value !== "number" || !Number.isInteger(value) || value < FIRST_RECORDING_NOTICE) {
+    return FIRST_RECORDING_NOTICE;
+  }
+  return value <= RECORDING_NOTICE_VERSION ? value : null;
 }

@@ -2,8 +2,13 @@ import { describe, expect, it } from "vitest";
 import { FIRST_RECORDING_NOTICE, RECORDING_NOTICE_VERSION, noticeVersion } from "./recording-notice";
 
 describe("noticeVersion", () => {
-  it.each([1, 2, 7])("keeps the whole number %d", (value) => {
+  it.each([1, 2])("keeps the version %d of a wording there is", (value) => {
     expect(noticeVersion(value)).toBe(value);
+  });
+
+  it.each([3, 7])("has no version for %d, later than the wording there is", (value) => {
+    expect(value).toBeGreaterThan(RECORDING_NOTICE_VERSION);
+    expect(noticeVersion(value)).toBeNull();
   });
 
   it.each([undefined, null, "2", 0, -1, 1.5, Number.NaN, true, {}])(

@@ -65,6 +65,14 @@ describe("POST /sessions/[id]/recording", () => {
     );
   });
 
+  it.each([3, 7])("refuses %j as a wording nobody was shown, and answers nothing", async (notice) => {
+    const res = await post({ answer: "stored", notice });
+
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: "invalid_notice" });
+    expect(answerSessionRecording).not.toHaveBeenCalled();
+  });
+
   it.each([undefined, null, "2", 0, -1, 1.5, true])(
     "takes %j as an answer to the first wording",
     async (notice) => {

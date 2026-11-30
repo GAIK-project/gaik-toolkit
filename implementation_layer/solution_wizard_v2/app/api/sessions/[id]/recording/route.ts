@@ -8,7 +8,8 @@
 // with the answer, and a request that names none answered the first wording.
 //
 // 200: taken. 409: the session already has the other answer, named in
-// `recording`. 400: not one of the two answers.
+// `recording`. 400: not one of the two answers, or a wording version later
+// than the one there is.
 
 import { NextRequest } from "next/server";
 import { revalidatePath } from "next/cache";
@@ -40,6 +41,10 @@ export const POST = withLogging("session.recording", async (
   }
 
   const notice = noticeVersion(body?.notice);
+  if (notice === null) {
+    // A wording later than the one this service shows: nobody was shown it.
+    return Response.json({ error: "invalid_notice" }, { status: 400 });
+  }
   const result = await answerSessionRecording(id, answer, notice);
   // With the wording's version: what the user was told is part of what they answered.
   const record = { actor: owned.user.email, resource: { type: "session", id }, traceId: getTraceId(), notice };
