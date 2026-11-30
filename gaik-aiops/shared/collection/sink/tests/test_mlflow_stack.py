@@ -202,6 +202,28 @@ def test_the_same_text_from_another_producer_is_dropped():
     assert "response_preview" not in trace["trace_info"]
 
 
+def test_span_text_on_another_span_of_the_wizard_api_is_dropped():
+    # The exception is for the chat turn and the chat request, not for the service's every span.
+    trace_id, spans = _wizard_chat_trace()
+    root = spans[0]
+    elsewhere = [
+        _attr("mlflow.spanInputs", _conversation("user", "input that must not be stored")),
+        _attr("mlflow.spanOutputs", _conversation("assistant", "output that must not be stored")),
+    ]
+    model_call = {**root, "spanId": secrets.token_hex(8), "parentSpanId": root["spanId"],
+                  "name": "chat synthetic-model", "kind": 3, "attributes": list(elsewhere)}
+    [endpoint] = [s for s in spans if s["name"] == "fastapi.endpoint"]
+    endpoint["attributes"] += elsewhere
+    _post_spans("wizard-v2-api", [*spans, model_call])
+    trace = _find_trace(trace_id)
+    assert "must not be stored" not in json.dumps(trace)
+    for name in ("chat synthetic-model", "fastapi.endpoint"):
+        attributes = _span_attributes(trace, name)
+        assert "mlflow.spanInputs" not in attributes and "mlflow.spanOutputs" not in attributes
+    # The two spans the text belongs on kept theirs.
+    assert "mlflow.spanInputs" in _span_attributes(trace, "wizard.turn")
+
+
 def test_the_wizard_apis_gen_ai_content_is_dropped_like_everyones():
     # Only the span inputs and outputs are excepted, not the service as a whole.
     trace_id, spans = _wizard_chat_trace(_attr("gen_ai.input.messages", "prompt text that must not be stored"),
