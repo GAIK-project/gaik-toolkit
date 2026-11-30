@@ -99,7 +99,8 @@ processors:
           - set(log.body, "")
 
 service:
-  extensions: [file_storage/openbao]
+  # Lists are replaced, not merged: the base config's extension is named again.
+  extensions: [bearertokenauth/wizard-api, file_storage/openbao]
   pipelines:
     logs/openbao:
       receivers: [filelog/openbao]

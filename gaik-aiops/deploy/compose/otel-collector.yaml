@@ -1,5 +1,12 @@
 # Single ingress for the collection layer. Privacy processing happens here,
 # before anything is stored or forwarded.
+extensions:
+  # The token of the wizard API's own way in (otlp/wizard-api below). Compose sets a local-only value;
+  # on Kubernetes it comes from the Secret aiops-otlp-wizard-api.
+  bearertokenauth/wizard-api:
+    scheme: Bearer
+    token: ${env:OTLP_WIZARD_API_TOKEN}
+
 receivers:
   otlp:
     protocols:
@@ -7,6 +14,16 @@ receivers:
         endpoint: 0.0.0.0:4317
       http:
         endpoint: 0.0.0.0:4318
+  # The wizard API's own way in. Only a request with the wizard API's token gets in, and no other
+  # producer is given that token, so what arrives here is the wizard API's whatever name the data
+  # carries. A request is at most 4 MiB (the receiver's default is 20 MiB).
+  otlp/wizard-api:
+    protocols:
+      http:
+        endpoint: 0.0.0.0:4321
+        max_request_body_size: 4194304
+        auth:
+          authenticator: bearertokenauth/wizard-api
 
 processors:
   # First in every pipeline: refuse data while the collector nears its memory limit (the container's
@@ -118,6 +135,8 @@ exporters:
       x-mlflow-experiment-id: "${env:MLFLOW_TRACES_EXPERIMENT_ID}"
 
 service:
+  # A file merged over this one replaces lists: one that names extensions must name this one too.
+  extensions: [bearertokenauth/wizard-api]
   # Collector self-monitoring, scraped by Prometheus.
   telemetry:
     metrics:
@@ -129,14 +148,14 @@ service:
                 port: 8888
   pipelines:
     logs:
-      receivers: [otlp]
+      receivers: [otlp, otlp/wizard-api]
       processors: [memory_limiter, transform/privacy, batch]
       exporters: [otlphttp/sink, count]
     traces:
-      receivers: [otlp]
+      receivers: [otlp, otlp/wizard-api]
       processors: [memory_limiter, transform/privacy, transform/session, batch]
       exporters: [spanmetrics, otlphttp/mlflow]
     metrics:
-      receivers: [otlp, spanmetrics, count]
+      receivers: [otlp, otlp/wizard-api, spanmetrics, count]
       processors: [memory_limiter, deltatocumulative, batch]
       exporters: [otlphttp/prometheus]
