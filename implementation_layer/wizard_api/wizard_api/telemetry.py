@@ -76,10 +76,37 @@ def resource_attributes() -> dict[str, str]:
     return attributes
 
 
+#: The OTLP header variables. A header is how the collector knows the sender (a bearer
+#: token), so their values are the API's own, like the secrets ``config`` consumes.
+HEADER_ENV = (
+    "OTEL_EXPORTER_OTLP_HEADERS",
+    "OTEL_EXPORTER_OTLP_TRACES_HEADERS",
+    "OTEL_EXPORTER_OTLP_METRICS_HEADERS",
+    "OTEL_EXPORTER_OTLP_LOGS_HEADERS",
+)
+
+
 def setup() -> None:
-    """Export spans to the collector when an OTLP endpoint is set. Idempotent."""
+    """Export spans to the collector when an OTLP endpoint is set. Idempotent.
+
+    The exporters read their headers from the environment when they are built.
+    After that the header variables are taken out of ``os.environ``, set up or
+    not: the agent's subprocess inherits this process's environment where it has
+    no container of its own, and must not get the token the collector knows the
+    API by.
+    """
+    if _provider is not None:
+        return
+    try:
+        _setup()
+    finally:
+        for name in HEADER_ENV:
+            os.environ.pop(name, None)
+
+
+def _setup() -> None:
     global _provider
-    if _provider is not None or not enabled():
+    if not enabled():
         return
     from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
     from opentelemetry.sdk.resources import Resource

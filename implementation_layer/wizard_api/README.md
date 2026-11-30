@@ -588,7 +588,9 @@ when the API sends to the collector's way in for the wizard API alone, with that
 in's own token in `OTEL_EXPORTER_OTLP_HEADERS` (on Rahti a Route of its own, locally
 port 4321; `gaik-aiops/deploy/k8s/stack/overlays/rahti/README.md`, "The wizard API's own
 way in"). Sent to the way in every producer shares, the API's numbers and traces
-arrive as before and the text is dropped. Only the api container gets that token.
+arrive as before and the text is dropped. Only the api container gets that token, and
+the API takes the OTLP header variables out of its environment once its exporters have
+read them, so the agent does not inherit the token where it runs in the api container.
 The collector also knows those spans by two names the API must keep sending:
 the service name `wizard-v2-api` and the request span's name
 `POST /sessions/{session_id}/chat`. An `OTEL_SERVICE_NAME` set to something else drops
