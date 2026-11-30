@@ -239,6 +239,19 @@ def test_a_mark_the_sender_wrote_itself_does_not_keep_its_text():
     assert "mlflow.spanInputs" not in _span_attributes(trace, "wizard.turn")
 
 
+@pytest.mark.parametrize("authorization", [None, "Bearer not-the-token", WIZARD_API_TOKEN],
+                         ids=["no token", "another token", "the token without its scheme"])
+@pytest.mark.parametrize("signal", ["traces", "logs", "metrics"])
+def test_the_wizard_apis_own_way_in_refuses_a_request_without_its_token(signal, authorization):
+    headers = {"Content-Type": "application/json"}
+    if authorization:
+        headers["Authorization"] = authorization
+    req = urllib.request.Request(f"{WIZARD_API_WAY_IN}/v1/{signal}", data=b"{}", headers=headers)
+    with pytest.raises(urllib.error.HTTPError) as refused:
+        urllib.request.urlopen(req, timeout=5)
+    assert refused.value.code == 401
+
+
 def test_span_text_on_another_span_of_the_wizard_api_is_dropped():
     # The exception is for the chat turn and the chat request, not for the service's every span.
     trace_id, spans = _wizard_chat_trace()
