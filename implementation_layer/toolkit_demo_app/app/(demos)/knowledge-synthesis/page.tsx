@@ -1144,7 +1144,10 @@ export default function KnowledgeSynthesisPage() {
                       {totalMissing} missing markers
                     </Badge>
                   )}
-                  <Badge variant="outline" className="font-normal">
+                  <Badge
+                    variant="outline"
+                    className="max-w-full shrink font-normal whitespace-normal"
+                  >
                     {Object.entries(run.result.usage)
                       .map(([k, v]) => `${k} ${v.toLocaleString("en-US")}`)
                       .join(" · ") || "no token counts reported"}
