@@ -16,6 +16,7 @@ docker compose -f deploy/compose/docker-compose.yml up -d --build --wait
 | Service | Address | What for |
 |---|---|---|
 | Collector (OTLP/HTTP) | `http://127.0.0.1:4318` | Where producers send |
+| Collector, the wizard API's own way in | `http://127.0.0.1:4321` | Where the wizard API sends, with its token (below) |
 | MLflow | `http://127.0.0.1:5000` | Traces, later evaluations and feedback |
 | Grafana | `http://127.0.0.1:3000` (`admin` / `admin-local-only`) | Service health, alerts |
 | Prometheus | `http://127.0.0.1:9090` | Metrics derived from spans and logs |
@@ -70,8 +71,23 @@ line of defence, not the only one.
 One producer is excepted from one rule: `mlflow.spanInputs` and `mlflow.spanOutputs` pass from
 `wizard-v2-api`, on its chat turn span and its chat request span only. The wizard API sends them, the text of a chat message and its reply, only for a
 session whose user allowed storing that text. Its `gen_ai.*` content attributes are dropped like
-everyone's. Another producer that is to store content needs the same decision by its users and its
-own exception in `transform/privacy`, in both collector files.
+everyone's.
+
+The collector does not take a producer's word for being the wizard API: `service.name` is whatever
+the sender writes. The wizard API has a way in of its own, port 4321, which asks for a token no
+other producer is given. The collector marks what comes in there (the resource attribute
+`gaik.collector.sender`), removes that mark from everything that comes in elsewhere, keeps the two
+attributes only with the mark, and drops the mark before anything is stored. So the same spans sent
+to port 4318 under the name `wizard-v2-api` lose their text. A wizard API run against the compose
+stack sends to its own way in with the stack's local-only token:
+
+```bash
+export OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4321
+export OTEL_EXPORTER_OTLP_HEADERS=Authorization=Bearer%20wizard-api-local-only
+```
+
+Another producer that is to store content needs the same decision by its users, a way in and a
+token of its own, and its own exception in `transform/privacy`, in both collector files.
 
 ## Names
 
