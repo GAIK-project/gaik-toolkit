@@ -478,9 +478,9 @@ export default function SchemaGeneratorPage() {
                 <Card>
                   <CardHeader>
                     <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-                      <div>
+                      <div className="min-w-0">
                         <CardTitle>Generated schema</CardTitle>
-                        <CardDescription className="mt-1 font-mono">
+                        <CardDescription className="mt-1 font-mono break-all">
                           {result.schema_name}
                         </CardDescription>
                       </div>
