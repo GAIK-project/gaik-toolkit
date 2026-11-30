@@ -12,6 +12,7 @@ import {
   type DecisionBranch,
 } from "@/lib/blueprint-ops";
 import { decisionProblem, reworkProblem, type DecisionValues, type ReworkValues } from "@/lib/bpmn-canvas-ops";
+import { endChoiceLabel, endChoiceNote, type EndLeadsTo } from "@/lib/bpmn-derived";
 import { fillTemplate } from "@/lib/chat-template";
 import { Icon } from "@/components/icons";
 import type { Dict } from "@/lib/i18n";
@@ -34,6 +35,7 @@ export function BpmnBranchDialog({
   mode,
   initial,
   steps,
+  endLeads,
   busy,
   error,
   onSave,
@@ -44,6 +46,8 @@ export function BpmnBranchDialog({
   initial: DecisionValues;
   /** The steps a branch can lead to, in order; the end comes after them. */
   steps: { id: string; name: string }[];
+  /** What the end passes first (the report, a delivery): a branch to it means done, through them. */
+  endLeads: EndLeadsTo;
   /** An edit is on its way: nothing can be saved. */
   busy: boolean;
   /** Why the last save was refused, in the UI language. */
@@ -71,6 +75,8 @@ export function BpmnBranchDialog({
   const problem = decisionProblem(values);
   // A target the steps no longer have (an agent's decision to a step removed since) stays pickable as it is.
   const known = new Set([...steps.map((s) => s.id), DECISION_END]);
+  // Said while a branch leads to the end, and only when the end passes a report or a delivery.
+  const endNote = rows.some((r) => r.target === DECISION_END) ? endChoiceNote(endLeads, t) : null;
 
   function update(key: number, change: Partial<DecisionBranch>) {
     setRows((current) => current.map((r) => (r.key === key ? { ...r, ...change } : r)));
@@ -117,7 +123,7 @@ export function BpmnBranchDialog({
         <ol className="space-y-2">
           {rows.map((r, i) => (
             <li key={r.key} className="rounded-lg border border-border p-2.5">
-              <fieldset className="grid gap-2 sm:grid-cols-[1fr_12rem_auto] sm:items-end">
+              <fieldset className="grid gap-2 sm:grid-cols-[1fr_15rem_auto] sm:items-end">
                 <legend className="mb-1 text-xs font-medium text-text-muted">
                   {fillTemplate(t.bpmnDecisionBranch, { n: String(i + 1) })}
                 </legend>
@@ -147,7 +153,7 @@ export function BpmnBranchDialog({
                         {s.name || s.id}
                       </option>
                     ))}
-                    <option value={DECISION_END}>{t.bpmnDecisionEnd}</option>
+                    <option value={DECISION_END}>{endChoiceLabel(endLeads, t)}</option>
                   </select>
                 </label>
                 <button
@@ -165,6 +171,16 @@ export function BpmnBranchDialog({
             </li>
           ))}
         </ol>
+        {/* Kept in the page so that a screen reader hears the line when a branch is set to the end:
+            while empty it is only visually hidden, since a region hidden with display: none is not
+            announced when its text arrives. */}
+        <p
+          aria-live="polite"
+          data-testid="bpmn-branch-end-live"
+          className="text-xs leading-relaxed text-text-secondary empty:sr-only"
+        >
+          {endNote && <span data-testid="bpmn-branch-end-note">{endNote}</span>}
+        </p>
         <button
           type="button"
           className="btn-secondary px-2.5 py-1 text-xs disabled:cursor-not-allowed disabled:opacity-50"
@@ -332,6 +348,68 @@ export function BpmnReworkDialog({
           </button>
         </div>
       </form>
+    </dialog>
+  );
+}
+
+/**
+ * "Reset layout": asks before the kept places of shapes and flows are dropped.
+ * `onConfirm` resets and resolves; the dialog closes either way, as the
+ * panel's status line says how it went.
+ */
+export function BpmnResetLayoutDialog({
+  busy,
+  onConfirm,
+  onClose,
+  t,
+}: {
+  busy: boolean;
+  onConfirm: () => Promise<void>;
+  onClose: () => void;
+  t: Dict;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
+
+  useEffect(() => {
+    const el = dialog.current;
+    if (el && !el.open) el.showModal();
+  }, []);
+
+  async function confirm() {
+    if (busy) return;
+    await onConfirm();
+    dialog.current?.close();
+  }
+
+  return (
+    <dialog
+      ref={dialog}
+      onClose={onClose}
+      aria-labelledby={titleId}
+      data-testid="bpmn-reset-layout-dialog"
+      className="m-auto w-[min(28rem,calc(100vw-2rem))] rounded-lg border border-border bg-surface p-5 text-text shadow-lg backdrop:bg-black/40"
+    >
+      <div className="space-y-3">
+        <h2 id={titleId} className="text-base font-semibold text-text-strong">
+          {t.bpmnResetLayoutTitle}
+        </h2>
+        <p className="text-sm leading-relaxed text-text-secondary">{t.bpmnResetLayoutBody}</p>
+        <div className="flex justify-end gap-2">
+          <button type="button" onClick={() => dialog.current?.close()} className="btn-secondary">
+            {t.bpmnDecisionCancel}
+          </button>
+          <button
+            type="button"
+            onClick={() => void confirm()}
+            disabled={busy}
+            data-testid="bpmn-reset-layout-confirm"
+            className="btn-brand disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {t.bpmnResetLayoutConfirm}
+          </button>
+        </div>
+      </div>
     </dialog>
   );
 }

@@ -132,7 +132,7 @@ Ei Windowsilla natiivisti: käytä Windowsilla Option A:ta.
 # 1. Backend
 cd implementation_layer/wizard_api
 ./scripts/setup.sh          # once
-./scripts/dev-api.sh        # Postgres + API on :8100
+./scripts/dev-api.sh        # Postgres + API on 127.0.0.1:8100
 
 # 2. Frontend (new terminal)
 cd implementation_layer/solution_wizard_v2
@@ -140,8 +140,12 @@ cd implementation_layer/solution_wizard_v2
 cp .env.example .env.local
 # Edit .env.local: NEXT_PUBLIC_DEV_AUTH=true, WIZARD_API_URL=http://localhost:8100
 # and WIZARD_AGENT_CHAT=true (the chat then goes to the API's agent, not the mock)
-npm run dev                 # http://localhost:3000
+npm run dev -- --hostname 127.0.0.1   # http://localhost:3000
 ```
+
+Kuten Docker-stack, API ja UI kuuntelevat vain `127.0.0.1`:ssä: dev-login, ei
+palvelutokenia, ja agentti käyttää kehittäjän omaa Foundry-avainta (`next dev`
+kuuntelisi oletuksena kaikissa verkkoliitännöissä).
 
 ### Option B2 — UI only (`npm run dev`, mock sessions) — ei demoon
 
@@ -208,8 +212,11 @@ npm run test:docker
 ### Local (without Docker test images)
 
 ```bash
-# Backend unit/integration (needs Postgres on :5432)
+# Backend unit/integration, against a test database of their own
 cd implementation_layer/wizard_api
+docker compose exec postgres createdb -U wizard wizard_test   # once
+# 5432 is the compose Postgres's host port unless you set POSTGRES_HOST_PORT
+export WIZARD_DATABASE_URL=postgresql+psycopg://wizard:wizard@localhost:5432/wizard_test
 pytest -v
 
 # Frontend unit tests
@@ -223,7 +230,19 @@ npm run test:e2e
 npm run test:all
 ```
 
-CI runs `.github/workflows/solution-wizard-v2.yml` on changes to wizard_api / solution_wizard_v2.
+The backend tests delete every session, blueprint version and usage row after each
+test, so they stop before the first test when the database they reach is not a test
+database: its name must have `test` as a word in it, like `wizard_test`. With
+`WIZARD_DATABASE_URL` unset they would use the stack's own `wizard` database, which is
+refused. When no database answers they run, and the tests that need Postgres skip. A
+test database at an older Alembic revision, or with tables made from older models, also
+stops the run, with the command that brings it up to date. `docker-test.sh --step api`
+drops and creates `wizard_test` before every run, so it starts from an empty database
+even after a local run left tables there.
+
+CI runs `.github/workflows/solution-wizard-v2.yml` on changes to wizard_api / solution_wizard_v2,
+and `.github/workflows/wizard-v2-format.yml` checks the format of all of `implementation_layer/`,
+as upstream's `test.yml` does for a delivery.
 
 ---
 
@@ -235,6 +254,9 @@ npm run lint
 
 cd implementation_layer/wizard_api
 ruff check . && ruff format --check .
+
+# from the repository root, as wizard-v2-format.yml and upstream's test.yml
+uvx ruff@0.14.10 format --check implementation_layer/
 ```
 
 ---

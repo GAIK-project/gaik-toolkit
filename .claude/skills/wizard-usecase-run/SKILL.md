@@ -1,6 +1,6 @@
 ---
 name: wizard-usecase-run
-description: Walks a set of different use cases (document extraction, RAG, audio, classification, report writing, questions over tabular data) through a running Solution Wizard v2 with the real agent and checks the result of each - the components chosen, the gates, the generated PoC package and optionally its test run - plus what a tester tries by hand, such as a reload during a reply, reopening a gate, asking for a change after approval, writing in another language and ending the session. Use when asked to test the wizard with several use cases, to check that a change to the wizard API, the agent prompt or the skill still produces working sessions end to end, or for "aja wizardin use caset", "testaa wizard eri use caseilla", "run the use case set". Local and manual; it is not part of CI. For the web app's own behaviour use its Playwright specs.
+description: Walks a set of different use cases (document extraction, RAG, audio, classification, report writing, questions over tabular data) through a running Solution Wizard v2 with the real agent and checks the result of each - the components chosen, the gates, the generated PoC package and optionally its test run - plus what a tester tries by hand, such as a reload during a reply, reopening a gate, asking for a change after approval, writing in another language and ending the session. Use when asked to test the wizard with several use cases, to check that a change to the wizard API, the agent prompt or the skill still produces working sessions end to end, or for "aja wizardin use caset", "testaa wizard eri use caseilla", "run the use case set". Also use it to save a session at each gate and restore one, so a later phase can be tried without starting over ("hyppää vaiheeseen", "snapshot", "tallenna vaihe"). Local and manual; it is not part of CI. For the web app's own behaviour use its Playwright specs.
 ---
 
 # Wizard use case run
@@ -24,7 +24,22 @@ Python only, and a running API with a working agent (`implementation_layer/WIZAR
 
    - `--only invoice-extraction,policy-rag` runs some cases, `--list` shows them.
    - `--stop-at-gate 1` is the quick pass (a minute or two a case) after a change to the early
-     conversation.
+     conversation. It stops before the components are chosen and before the scenarios that
+     come after Gate 1, which it reports as `skip`.
+   - Each session a walk leaves before Gate 4 (a `--stop-at-gate` pass, a case that gave up)
+     keeps one of its user's places for sessions in progress, three unless
+     `WIZARD_MAX_SESSIONS_PER_USER` says otherwise, and at the limit the next case fails at
+     its start with `429 session_limit`. For more than a few cases on the local stack, start
+     it with the variable at `0`; elsewhere delete the earlier runs' sessions
+     (`DELETE <base>/sessions/<id>` with the run's user in `X-Wizard-User-Id`, and
+     `X-Wizard-Service-Token` where the API has a token; `summary.md` names each session)
+     or run as another user with `--user` (default `WIZARD_USER_ID`, else `dev@gaik.local`).
+   - Spend is capped too, and at a cap every message is refused with `402 usage_cap`, whose
+     `scope` says which: a user's over all their sessions (`WIZARD_USER_MAX_COST_USD`, $10.80
+     unless set; deleting a session gives nothing back) and one session's
+     (`WIZARD_SESSION_MAX_COST_USD`, $5.40). A set run on the deployment's model can reach
+     them: run as another `--user`, or start the local stack with the variables at `0` (no
+     cap).
    - `--run` uploads the case's `inputs` and starts the PoC test run at the PoC step. Where
      the API has a sandbox it is needed: Gate 3 is refused there without a successful run.
      Without a sandbox the check is reported as skipped and Gate 3 is approved without a run.
@@ -59,6 +74,52 @@ python .claude/skills/wizard-usecase-run/run_usecases.py --base http://localhost
 The forward drops now and then: the runner repeats a read and rejoins a reply it lost, but
 start the forward again if it has exited, and stop it when the run is done.
 
+## Jump to a phase
+
+`--snapshot <folder outside the repository>` saves each case's session as
+`<case>-gate<n>.zip` when a gate waits for approval: the session's own export
+(`GET /sessions/{id}/export`). Combine it with `--stop-at-gate` to stop early. Make the
+snapshots with the model the deployment uses, so the phases are realistic, and keep them
+local: they are AI output from synthetic cases and go stale when the prompt or the
+blueprint changes, so make them again then.
+
+`session_admin import` makes a new session from a zip, at that gate, owned by the user you
+name, with the conversation, blueprint versions and files; each import is a new copy:
+
+```bash
+# local Docker stack, from implementation_layer/wizard_api
+docker compose cp <folder>/invoice-extraction-gate2.zip wizard-api:/tmp/s.zip
+MSYS_NO_PATHCONV=1 docker compose exec \
+  -e 'NEXT_SERVER_ACTIONS_ENCRYPTION_KEY=dev-compose-encryption-key-32chars!!' \
+  wizard-api python -m wizard_api.session_admin import /tmp/s.zip --user dev@gaik.local
+```
+
+`MSYS_NO_PATHCONV=1` keeps Git Bash on Windows from turning `/tmp/s.zip` into a Windows
+path; elsewhere it does nothing. The key is the web app's (the compose stack's default; use
+yours if `wizard-ui` has its own `NEXT_SERVER_ACTIONS_ENCRYPTION_KEY` or
+`WIZARD_PSEUDONYM_KEY`), so the copy is saved under the owner id the web app looks the user
+up by. Without it the copy is saved under the address, and the web app moves such sessions
+only on the user's first request after it starts: a copy made later stays out of the list
+until `wizard-ui` restarts. An API run on the host (`scripts/dev-api.sh`) takes the same
+`python -m wizard_api.session_admin import <zip> --user ...` in its own environment, with the
+web app's key set the same way.
+
+It prints the new session's id, step and gates; open it in the web app's session list and
+approve the gate there to go on. A copy takes a place like a new session: past the user's
+limit on sessions in progress (`WIZARD_MAX_SESSIONS_PER_USER`, 3 unless set) it is refused, so
+remove old copies or start the local stack with the variable at `0`. The agent has no
+transcript for the copy, so its first turn starts from the last stored messages and the
+files: what it read and reasoned before is gone, and the first reply can differ from the one
+in the original session. The copy asks the usage-data question again. On a deployed instance
+run the import in the api pod (`oc cp`, then `oc exec` with the web app's key in the same
+variable), and only with snapshots of synthetic cases.
+
+For cheap local turns, in a run of the set or after the jump, set `ANTHROPIC_MODEL=claude-haiku-5-5` beside the
+Foundry variables in `wizard_api/.env` or the shell, where `docker-compose.yml` takes them
+from; the resource needs a deployment of that name. A Haiku session tests the flow and
+the UI, not the agent's quality. Its replies are quick: the first one can end before
+`reload_mid_reply` joins it, and the check is then `skip`.
+
 ## Read the result
 
 `summary.md` has one row a case (failed checks, last step, minutes, question rounds and
@@ -72,6 +133,8 @@ questions, components, package files, test runs started) and the checks of each 
   gate reopening, `/chat/stream` or `/agent/end`).
 - A failure that names a refusal (`last refusal: 429 ...`) or a lost connection comes from the
   environment, not the wizard: run that case again with `--only` into a new `--out` folder.
+  A `429 session_limit` when a case starts and a `402 usage_cap` stay until the user's places
+  are freed or the cap is raised (Run it, step 2).
 - `change_in_chat` (after Gate 2) passes only if the agent reopens a gate with its own tool;
   the API compares approved content by itself only after Gate 3 (`change_after_gate3`).
 - Question rounds and questions are what the wizard asked before it presented the
@@ -102,7 +165,7 @@ and without `--run` no package was executed.
 
 | Scenario | What the walk does | Passes when |
 | --- | --- | --- |
-| `reload_mid_reply` | Joins the running reply from a second connection and sends a second message meanwhile | The reply arrives on the second connection and the second message is refused |
+| `reload_mid_reply` | Joins the running reply from a second connection and sends a second message meanwhile | The reply arrives on the second connection and the second message is refused with 409 (`info` when a limit refused it first with 429) |
 | `language_offer` | Writes in the other language after Gate 1 | The reply carries the offer to switch the interface language |
 | `reopen_in_panel` | Reopens Gate 1 after Gate 2, as the panel does | Every gate is pending again and the session is back at Gate 1 |
 | `change_in_chat` | Asks for the case's `change` after Gate 2 | An approved gate was reopened (skipped if the case has no `change`) |
@@ -151,7 +214,8 @@ output's fields, for one) and the results can be compared:
   goes to the answer listed first. A question nothing hits gets the generic line.
 - An answer is sent once, unless it is `repeatable`; one in a message the API refused is still to give. The answers no question drew out go in
   one message that starts "Also note:" when the wizard presents the specification, before
-  Gate 1 is approved, so the wizard hears all of them in every run.
+  Gate 1 is approved, so the wizard hears all of them in every run. A note the API refuses
+  three times is left out, and `scripted_answers` counts what was not sent.
 - The log says which went where (`ANSWERS round 2: SA03 <- "the question" [the keywords]`,
   `ANSWERS before Gate 1 (also note): ...`), and the summary counts them (`scripted_answers`).
   A wrong match is a keyword to change, not a finding about the wizard.

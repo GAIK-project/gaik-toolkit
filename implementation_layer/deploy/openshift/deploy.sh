@@ -19,8 +19,9 @@
 #   ./deploy.sh manifests   # apply db, PVCs, services, route, deployments
 #   ./deploy.sh api         # build + push + roll out the backend
 #   ./deploy.sh web         # build + push + roll out the frontend
-#   ./deploy.sh poc-runner  # build + push the sandbox PoC run image
-#   ./deploy.sh all         # manifests, then api, web and poc-runner
+#   ./deploy.sh poc-runner  # build + push the sandbox PoC run image, point the api at it
+#   ./deploy.sh all         # manifests, then poc-runner, api and web
+#   ./deploy.sh pin [tag]   # pin the stack's images by digest to what runs now
 #   ./deploy.sh verify      # show route, env, recent api logs
 #   ./deploy.sh render <f>  # print a manifest as it would be applied (no oc)
 #
@@ -57,6 +58,10 @@ WEB_DEPLOYMENT="$NAME-web"
 POC_RUNNER_IMAGE="$NAME-poc-runner"
 SCANNER_DEPLOYMENT="$NAME-scanner"
 BUILDX_BUILDER="${BUILDX_BUILDER:-gaik-rahti}"
+NL="
+"
+# Set by deploy_poc_runner: the runner image it pushed, by digest.
+NEW_RUNNER_REF=""
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 IMPL_DIR="$(cd "$SCRIPT_DIR/../.." && pwd)"          # implementation_layer/
@@ -64,10 +69,13 @@ WEB_DIR="$IMPL_DIR/solution_wizard_v2"
 
 # Baked into both images at build time so a running pod can report exactly
 # what it's running (GET /health on the api, the login page footer on the
-# web app) without needing GitHub or oc access. Prefers the nearest
-# dev-YYYY-MM-DD-<sha> tag (see .github/workflows/solution-wizard-v2.yml);
-# falls back to a bare short SHA if the checkout has no tags reachable.
-APP_VERSION="$(cd "$IMPL_DIR/.." && git describe --tags --always --dirty 2>/dev/null || echo unknown)"
+# web app) without needing GitHub or oc access. Names the nearest wizard
+# release tag (wizard-v2-0.5.2, or wizard-v2-0.5.2-3-g<sha> three commits
+# later) and falls back to a bare short SHA when no such tag is reachable, as
+# on develop. Only wizard-v2-* tags count: the fork also carries upstream's
+# gaik tags (v0.x), and the API sends this value as the wizard version that
+# sessions are compared by.
+APP_VERSION="$(cd "$IMPL_DIR/.." && git describe --tags --match 'wizard-v2-*' --always --dirty 2>/dev/null || echo unknown)"
 REPO_ROOT="$(cd "$IMPL_DIR/.." && pwd)"
 
 # The manifests deploy.sh applies, in dependency order. Every one of them goes
@@ -78,18 +86,20 @@ MANIFESTS=(rbac.yaml networkpolicy-sandbox.yaml postgres.yaml pvc-sessions.yaml 
 RED='\033[0;31m'; GREEN='\033[0;32m'; YELLOW='\033[1;33m'; NC='\033[0m'
 
 print_usage() {
-    echo "Usage: PROJECT=<project> [INSTANCE=<name>] ./deploy.sh [secrets|manifests|api|web|poc-runner|scanner|all|signin|signin-off|verify|render <file>]"
+    echo "Usage: PROJECT=<project> [INSTANCE=<name>] ./deploy.sh [secrets|manifests|api|web|poc-runner|scanner|retention|all|pin [tag]|signin|signin-off|verify|render <file>]"
     echo ""
     echo "  secrets    Apply secrets.yaml (untracked) for this instance"
     echo "  manifests  Apply db + PVCs + services + route + deployments"
     echo "  api        Build, push and roll out $API_DEPLOYMENT"
     echo "  web        Build, push and roll out $WEB_DEPLOYMENT"
-    echo "  poc-runner Build and push $POC_RUNNER_IMAGE (sandbox runs)"
+    echo "  poc-runner Build and push $POC_RUNNER_IMAGE and point the api at it (restarts the api)"
     echo "  scanner    Build and push $SCANNER_DEPLOYMENT, apply and roll it out (upload malware check)"
-    echo "  all        manifests, then api, web and poc-runner"
+    echo "  retention  Show a dry run, then on yes apply the nightly removal of sessions unchanged for 90 days"
+    echo "  all        manifests, then poc-runner, api and web (retention is installed on its own)"
+    echo "  pin [tag]  Pin every image of this stack by digest to what runs now (or api and web to <tag>)"
     echo "  signin     Put the Keycloak sign-in proxy in front of $WEB_DEPLOYMENT (signin-proxy.yaml)"
     echo "  signin-off Point the Route straight at $WEB_DEPLOYMENT again, back to its own sign-in"
-    echo "  verify     Show route, api env and recent api logs"
+    echo "  verify     Show route, images, api env and recent api logs"
     echo "  render <f> Print manifest <f> with project and instance substituted"
     echo ""
     echo "  INSTANCE empty -> the staging stack (wizard-v2-*)."
@@ -193,11 +203,195 @@ apply_manifest() {
     render_manifest "$SCRIPT_DIR/$1" | oc apply -n "$PROJECT" -f -
 }
 
-rollout() {
-    local d="$1"
-    echo -e "${YELLOW}Rolling out deployment/$d...${NC}"
-    oc rollout restart "deployment/$d" -n "$PROJECT"
+# --- Images by digest ---------------------------------------------------------
+# A Deployment names its image by digest, never by :latest. With :latest, any
+# pod restart (a node drain, an eviction, an out-of-memory kill) starts whatever
+# was pushed last, which may be an s4 build that was never tested on this stack.
+# A digest keeps the pod on the image that was rolled out until the next deploy.
+
+# The digest an image stream tag of this project points at.
+image_digest() {  # <repository> <tag>
+    local digest
+    digest="$(oc get istag "$1:$2" -n "$PROJECT" -o jsonpath='{.image.metadata.name}' 2>/dev/null || true)"
+    case "$digest" in
+        sha256:*) echo "$digest" ;;
+        *) echo -e "${RED}Error: no image $1:$2 in project $PROJECT${NC}" >&2; return 1 ;;
+    esac
+}
+
+# registry/project/repository:tag (or @digest) -> repository
+image_repository() {
+    local ref="${1%@*}"
+    ref="${ref##*/}"
+    echo "${ref%%:*}"
+}
+
+# registry/project/repository:tag -> tag (latest when there is none)
+image_tag() {
+    local ref="${1##*/}"
+    case "$ref" in *@*) return 1 ;; *:*) echo "${ref##*:}" ;; *) echo latest ;; esac
+}
+
+pinned_ref() {  # <repository> <digest>
+    echo "$REGISTRY/$PROJECT/$1@$2"
+}
+
+# The digest the running pods of a Deployment started from, for one container.
+# Pods that disagree (a rollout still going) are refused rather than guessed.
+running_digest() {  # <deployment> <container>
+    local ids
+    ids="$(oc get pods -n "$PROJECT" -l "app=$1" --field-selector=status.phase=Running \
+        -o jsonpath="{range .items[*]}{.status.containerStatuses[?(@.name==\"$2\")].imageID}{\"\\n\"}{end}" \
+        2>/dev/null | grep . | sed 's/.*@//' | sort -u || true)"
+    case "$ids" in
+        *"$NL"*|"") ;;      # several images, or none
+        sha256:*) echo "$ids"; return 0 ;;
+    esac
+    if [ -z "$ids" ]; then
+        echo -e "${RED}Error: no running pod of deployment/$1 with container $2${NC}" >&2
+    else
+        echo -e "${RED}Error: the pods of deployment/$1 run different images; wait for its rollout${NC}" >&2
+    fi
+    return 1
+}
+
+# The repository a Deployment's container names now (its own, or another
+# stack's when it was set by hand).
+current_repository() {  # <deployment> <container>
+    local image
+    image="$(oc get "deployment/$1" -n "$PROJECT" \
+        -o jsonpath="{.spec.template.spec.containers[?(@.name==\"$2\")].image}" 2>/dev/null || true)"
+    [ -n "$image" ] || { echo -e "${RED}Error: deployment/$1 has no container $2${NC}" >&2; return 1; }
+    image_repository "$image"
+}
+
+# A digest a Deployment can be pinned to: a digest, and in that image stream,
+# or the next pod cannot pull it.
+pinnable() {  # <deployment> <repository> <digest>
+    case "$3" in sha256:*) ;; *) echo -e "${RED}Error: no digest to pin deployment/$1 to${NC}" >&2; return 1 ;; esac
+    oc get isimage "$2@$3" -n "$PROJECT" >/dev/null 2>&1 \
+        || { echo -e "${RED}Error: $2@$3 is not in project $PROJECT${NC}" >&2; return 1; }
+}
+
+# Points every container of a Deployment at one digest and waits for the
+# rollout. A digest it already runs changes nothing. The api's
+# WIZARD_POC_RUNNER_IMAGE can be pinned in the same rollout (one restart).
+pin_deployment() {  # <deployment> <repository> <digest> [runner image ref]
+    local d="$1" repo="$2" ref runner="${4:-}"
+    pinnable "$d" "$repo" "$3" || return 1
+    ref="$(pinned_ref "$repo" "$3")"
+    echo -e "${YELLOW}Pinning deployment/$d to $ref${NC}"
+    oc rollout pause "deployment/$d" -n "$PROJECT" >/dev/null
+    # An interrupted deploy must not leave the Deployment paused.
+    trap 'oc rollout resume "deployment/'"$d"'" -n "'"$PROJECT"'" >/dev/null 2>&1; exit 130' INT TERM
+    if ! { oc set image "deployment/$d" -n "$PROJECT" "*=$ref" >/dev/null \
+        && { [ -z "$runner" ] || oc set env "deployment/$d" -n "$PROJECT" -c "$d" \
+            "WIZARD_POC_RUNNER_IMAGE=$runner" >/dev/null; }; }; then
+        oc rollout resume "deployment/$d" -n "$PROJECT" >/dev/null
+        trap - INT TERM
+        echo -e "${RED}Error: could not pin deployment/$d${NC}" >&2
+        return 1
+    fi
+    oc rollout resume "deployment/$d" -n "$PROJECT" >/dev/null
+    trap - INT TERM
     oc rollout status "deployment/$d" -n "$PROJECT" --timeout=300s
+}
+
+# The sandbox runner image the api names now, by digest: the repository it
+# names (which may be another stack's, see README), at the tag it names.
+runner_by_digest() {
+    local current repo tag digest
+    current="$(oc get "deployment/$API_DEPLOYMENT" -n "$PROJECT" \
+        -o jsonpath="{.spec.template.spec.containers[?(@.name==\"$API_DEPLOYMENT\")].env[?(@.name==\"WIZARD_POC_RUNNER_IMAGE\")].value}" 2>/dev/null || true)"
+    [ -n "$current" ] || current="$REGISTRY/$PROJECT/$POC_RUNNER_IMAGE:latest"
+    repo="$(image_repository "$current")"
+    if ! tag="$(image_tag "$current")"; then
+        echo "$current"     # already a digest
+        return 0
+    fi
+    digest="$(image_digest "$repo" "$tag")" || return 1
+    pinned_ref "$repo" "$digest"
+}
+
+deployment_exists() {
+    oc get "deployment/$1" -n "$PROJECT" >/dev/null 2>&1
+}
+
+# Applying a deployment manifest (which names :latest) keeps the digests the
+# live Deployment names: the manifest's own image and the api's runner are
+# replaced by the live values. Text substitution, so the Service beside the
+# Deployment in the same file passes through untouched.
+live_value() {  # <deployment> <jsonpath>
+    oc get "deployment/$1" -n "$PROJECT" -o jsonpath="$2" 2>/dev/null || true
+}
+
+keep_live_images() {  # <deployment>; manifest on stdin, manifest on stdout
+    local d="$1" image runner script=()
+    image="$(live_value "$d" "{.spec.template.spec.containers[0].image}")"
+    case "$image" in
+        *@sha256:*) script+=(-e "s|$REGISTRY/$PROJECT/$d:latest|$image|g") ;;
+    esac
+    if [ "$d" = "$API_DEPLOYMENT" ]; then
+        runner="$(live_value "$d" "{.spec.template.spec.containers[?(@.name==\"$d\")].env[?(@.name==\"WIZARD_POC_RUNNER_IMAGE\")].value}")"
+        case "$runner" in
+            *@sha256:*) script+=(-e "s|$REGISTRY/$PROJECT/$POC_RUNNER_IMAGE:latest|$runner|g") ;;
+        esac
+    fi
+    if [ ${#script[@]} -eq 0 ]; then cat; else sed "${script[@]}"; fi
+}
+
+# Pins each Deployment of this stack to the image its running pod started from,
+# and the sandbox runner to the digest its tag names now. Nothing new is pulled:
+# what runs now is what keeps running after a restart. With a tag, the api and
+# the web app go to that image stream tag instead (a rollback, for example
+# pre-<version>-<date>); the runner and the scanner stay where they are.
+pin_stack() {  # [tag]
+    # Every digest is looked up and checked before any Deployment changes, so a
+    # missing tag or a pod mid-rollout stops the script with the stack as it was.
+    local tag="${1:-}" runner api_repo api_digest web_repo web_digest scan_repo="" scan_digest=""
+    runner="$(runner_by_digest)" || exit 1
+    api_repo="$(current_repository "$API_DEPLOYMENT" "$API_DEPLOYMENT")" || exit 1
+    web_repo="$(current_repository "$WEB_DEPLOYMENT" "$WEB_DEPLOYMENT")" || exit 1
+    if [ -n "$tag" ]; then
+        api_digest="$(image_digest "$api_repo" "$tag")" || exit 1
+        web_digest="$(image_digest "$web_repo" "$tag")" || exit 1
+    else
+        api_digest="$(running_digest "$API_DEPLOYMENT" "$API_DEPLOYMENT")" || exit 1
+        web_digest="$(running_digest "$WEB_DEPLOYMENT" "$WEB_DEPLOYMENT")" || exit 1
+    fi
+    pinnable "$API_DEPLOYMENT" "$api_repo" "$api_digest" || exit 1
+    pinnable "$WEB_DEPLOYMENT" "$web_repo" "$web_digest" || exit 1
+    if deployment_exists "$SCANNER_DEPLOYMENT"; then
+        scan_repo="$(current_repository "$SCANNER_DEPLOYMENT" clamd)" || exit 1
+        scan_digest="$(running_digest "$SCANNER_DEPLOYMENT" clamd)" || exit 1
+        pinnable "$SCANNER_DEPLOYMENT" "$scan_repo" "$scan_digest" || exit 1
+    fi
+    pin_deployment "$API_DEPLOYMENT" "$api_repo" "$api_digest" "$runner" || exit 1
+    pin_deployment "$WEB_DEPLOYMENT" "$web_repo" "$web_digest" || exit 1
+    if [ -n "$scan_repo" ]; then
+        pin_deployment "$SCANNER_DEPLOYMENT" "$scan_repo" "$scan_digest" || exit 1
+    fi
+    show_images
+}
+
+show_images() {
+    local d line unpinned=0
+    echo -e "${YELLOW}Images:${NC}"
+    for d in "$API_DEPLOYMENT" "$WEB_DEPLOYMENT" "$SCANNER_DEPLOYMENT"; do
+        deployment_exists "$d" || continue
+        while IFS= read -r line; do
+            echo "  $d/$line"
+            case "$line" in *@sha256:*) ;; *) unpinned=1 ;; esac
+        done < <(oc get "deployment/$d" -n "$PROJECT" \
+            -o jsonpath='{range .spec.template.spec.containers[*]}{.name}={.image}{"\n"}{end}')
+    done
+    line="$(oc get "deployment/$API_DEPLOYMENT" -n "$PROJECT" \
+        -o jsonpath="{.spec.template.spec.containers[?(@.name==\"$API_DEPLOYMENT\")].env[?(@.name==\"WIZARD_POC_RUNNER_IMAGE\")].value}" 2>/dev/null || true)"
+    echo "  sandbox runner=${line:-(not set)}"
+    case "$line" in *@sha256:*) ;; *) unpinned=1 ;; esac
+    if [ "$unpinned" = 1 ]; then
+        echo -e "${RED}  Not every image is pinned by digest: run ./deploy.sh pin${NC}"
+    fi
 }
 
 deploy_secrets() {
@@ -226,9 +420,14 @@ deploy_manifests() {
             local env=() line
             while IFS= read -r line; do env+=("$line"); done < <(signin_env)  # no mapfile in macOS bash 3.2
             render_manifest "$SCRIPT_DIR/$m" | oc set env --local -f - "${env[@]}" -o yaml \
-                | oc apply -n "$PROJECT" -f -
+                | keep_live_images "$WEB_DEPLOYMENT" | oc apply -n "$PROJECT" -f -
             continue
         fi
+        case "$m" in
+            deployment-api.yaml) render_manifest "$SCRIPT_DIR/$m" | keep_live_images "$API_DEPLOYMENT" | oc apply -n "$PROJECT" -f - ; continue ;;
+            deployment-web.yaml) render_manifest "$SCRIPT_DIR/$m" | keep_live_images "$WEB_DEPLOYMENT" | oc apply -n "$PROJECT" -f - ; continue ;;
+            deployment-scanner.yaml) render_manifest "$SCRIPT_DIR/$m" | keep_live_images "$SCANNER_DEPLOYMENT" | oc apply -n "$PROJECT" -f - ; continue ;;
+        esac
         apply_manifest "$m"
     done
     echo -e "${GREEN}Manifests applied. (Ensure ./deploy.sh secrets has run for this instance.)${NC}"
@@ -250,7 +449,15 @@ deploy_api() {
         -t "$REGISTRY/$PROJECT/$API_DEPLOYMENT:$APP_VERSION" \
         -f "$IMPL_DIR/wizard_api/Dockerfile" \
         "$IMPL_DIR"
-    rollout "$API_DEPLOYMENT"
+    # The new build by its digest, and in the same rollout the runner: the one
+    # `all` has just pushed, or else the digest the api's runner tag names now.
+    local digest runner="${NEW_RUNNER_REF:-}"
+    digest="$(image_digest "$API_DEPLOYMENT" "$APP_VERSION")" || exit 1
+    if [ -z "$runner" ] && ! runner="$(runner_by_digest)"; then
+        echo -e "${YELLOW}The sandbox runner is left as it is: build it with ./deploy.sh poc-runner${NC}"
+        runner=""
+    fi
+    pin_deployment "$API_DEPLOYMENT" "$API_DEPLOYMENT" "$digest" "$runner"
     echo -e "${GREEN}$API_DEPLOYMENT deployed${NC}"
 }
 
@@ -267,9 +474,18 @@ deploy_poc_runner() {
         -t "$REGISTRY/$PROJECT/$POC_RUNNER_IMAGE:latest" \
         -t "$REGISTRY/$PROJECT/$POC_RUNNER_IMAGE:$APP_VERSION" \
         "$IMPL_DIR/deploy/poc-runner"
-    echo -e "${GREEN}$POC_RUNNER_IMAGE pushed — submit a run with"
-    echo -e "  ../openshift/scripts/submit-sandbox-job.sh <session-id> \\"
-    echo -e "    $REGISTRY/$PROJECT/$POC_RUNNER_IMAGE:latest${NC}"
+    local digest
+    digest="$(image_digest "$POC_RUNNER_IMAGE" "$APP_VERSION")" || exit 1
+    NEW_RUNNER_REF="$(pinned_ref "$POC_RUNNER_IMAGE" "$digest")"
+    echo -e "${GREEN}$POC_RUNNER_IMAGE pushed: $NEW_RUNNER_REF${NC}"
+    # `all` pins it with the api's own rollout; on its own, the api restarts
+    # once to take the new runner.
+    if [ "${1:-}" != nopin ] && deployment_exists "$API_DEPLOYMENT"; then
+        local repo
+        repo="$(current_repository "$API_DEPLOYMENT" "$API_DEPLOYMENT")" || exit 1
+        digest="$(running_digest "$API_DEPLOYMENT" "$API_DEPLOYMENT")" || exit 1
+        pin_deployment "$API_DEPLOYMENT" "$repo" "$digest" "$NEW_RUNNER_REF"
+    fi
 }
 
 deploy_scanner() {
@@ -287,10 +503,32 @@ deploy_scanner() {
         -t "$REGISTRY/$PROJECT/$SCANNER_DEPLOYMENT:$APP_VERSION" \
         "$IMPL_DIR/deploy/scanner"
     # Its own manifest only: applying it touches no other deployment.
-    apply_manifest deployment-scanner.yaml
-    rollout "$SCANNER_DEPLOYMENT"
+    render_manifest "$SCRIPT_DIR/deployment-scanner.yaml" | keep_live_images "$SCANNER_DEPLOYMENT" \
+        | oc apply -n "$PROJECT" -f -
+    local digest
+    digest="$(image_digest "$SCANNER_DEPLOYMENT" "$APP_VERSION")" || exit 1
+    pin_deployment "$SCANNER_DEPLOYMENT" "$SCANNER_DEPLOYMENT" "$digest"
     echo -e "${GREEN}$SCANNER_DEPLOYMENT deployed. Point the api at it (once):"
     echo -e "  oc set env deployment/$API_DEPLOYMENT -c $API_DEPLOYMENT WIZARD_MALWARE_SCANNER=$SCANNER_DEPLOYMENT:3310${NC}"
+}
+
+deploy_retention() {
+    # Its own manifest only, like the scanner: applying it touches no deployment.
+    # The job deletes sessions for good, so this shows what its first run would
+    # remove and asks before installing it. Sessions to keep (a regression set, say)
+    # are marked protected first. `all` leaves it out for the same reason.
+    echo -e "${YELLOW}Sessions the nightly removal would delete now (dry run):${NC}"
+    oc exec -n "$PROJECT" "deployment/$API_DEPLOYMENT" -c "$API_DEPLOYMENT" -- \
+        python -m wizard_api.session_admin purge \
+        || { echo -e "${RED}Dry run failed; nothing installed.${NC}"; exit 1; }
+    local answer=""
+    read -r -p "Install $NAME-session-retention, which deletes these every night at 02:40? [y/N] " answer || true
+    if [[ "$answer" != "y" && "$answer" != "Y" ]]; then
+        echo "Not installed."
+        return
+    fi
+    apply_manifest cronjob-session-retention.yaml
+    echo -e "${GREEN}$NAME-session-retention installed.${NC}"
 }
 
 deploy_web() {
@@ -310,7 +548,9 @@ deploy_web() {
         -t "$REGISTRY/$PROJECT/$WEB_DEPLOYMENT:$APP_VERSION" \
         -f "$WEB_DIR/Dockerfile" \
         "$WEB_DIR"
-    rollout "$WEB_DEPLOYMENT"
+    local digest
+    digest="$(image_digest "$WEB_DEPLOYMENT" "$APP_VERSION")" || exit 1
+    pin_deployment "$WEB_DEPLOYMENT" "$WEB_DEPLOYMENT" "$digest"
     echo -e "${GREEN}$WEB_DEPLOYMENT deployed${NC}"
 }
 
@@ -385,6 +625,7 @@ remove_signin() {
 
 verify() {
     echo -e "${YELLOW}Route:${NC}";    oc get route "$WEB_DEPLOYMENT" -n "$PROJECT"
+    show_images
     echo -e "${YELLOW}API env:${NC}";  oc set env deployment/$API_DEPLOYMENT --list -n "$PROJECT"
     echo -e "${YELLOW}API version (baked into the image, GET /health):${NC}"
     oc exec "deployment/$API_DEPLOYMENT" -n "$PROJECT" -- \
@@ -414,7 +655,9 @@ case "$1" in
     web)        check_docker; require_pushed_commit; deploy_web ;;
     poc-runner) check_docker; require_pushed_commit; deploy_poc_runner ;;
     scanner)    check_docker; require_pushed_commit; deploy_scanner ;;
-    all)        check_docker; require_pushed_commit; deploy_scanner; deploy_manifests; deploy_api; deploy_web; deploy_poc_runner ;;
+    retention)  deploy_retention ;;
+    all)        check_docker; require_pushed_commit; deploy_scanner; deploy_manifests; deploy_poc_runner nopin; deploy_api; deploy_web ;;
+    pin)        [ $# -le 2 ] || { print_usage; exit 1; }; pin_stack "${2:-}" ;;
     signin)     deploy_signin ;;
     signin-off) remove_signin ;;
     verify)     verify ;;

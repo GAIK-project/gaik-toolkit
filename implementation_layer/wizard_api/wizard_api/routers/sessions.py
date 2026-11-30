@@ -25,6 +25,7 @@ from fastapi import (
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.exc import ObjectDeletedError
 from starlette.background import BackgroundTask
 
 from wizard_api import config, ops_metrics, telemetry
@@ -44,6 +45,7 @@ from wizard_api.ownership import (
 )
 from wizard_api.schemas.blueprint import SessionDetailResponse
 from wizard_api.schemas.session import (
+    RecordingAnswer,
     SessionCreate,
     SessionListResponse,
     SessionResponse,
@@ -60,6 +62,7 @@ from wizard_api.services import (
 from wizard_api.services import blueprint_edit_service as edits
 from wizard_api.session_state import (
     GATE_KEYS,
+    RECORDING_STORED,
     GateNotApprovedError,
     furthest_step_before_pending_gate,
 )
@@ -123,6 +126,10 @@ MAX_BPMN_XML_CHARS = 2_000_000
 
 class BpmnSyncRequest(BaseModel):
     xml: str = Field(min_length=1, max_length=MAX_BPMN_XML_CHARS)
+    #: The version the canvas was drawn from. Required when the save goes to the
+    #: agent's draft (422 ``base_version_required``); a save over a newer one is
+    #: refused (409 ``changed_elsewhere``).
+    base_version: int | None = None
 
 
 @router.patch("/{session_id}/blueprint", response_model=SessionDetailResponse)
@@ -140,8 +147,11 @@ def patch_blueprint(
     integration targets, a step's component and settings, a data object's
     label) carried into the draft. Only what the draft has no place for is
     refused, with 422 ``unsupported_edit``. Without a draft the content is
-    stored as it is. ``base_version``, when given, refuses a save over a newer
-    version (409 ``changed_elsewhere``).
+    stored as it is. ``base_version``, the version the edit was made on, is
+    required for a save to the draft (422 ``base_version_required``) and
+    refuses a save over a newer version (409 ``changed_elsewhere``). A save
+    with more than ``MAX_EDIT_STEPS`` steps is refused with 422
+    ``too_many_steps`` before it is compared with the draft.
     """
     session = session_service.get_session(db, session_id)
     if session is None:
@@ -149,6 +159,11 @@ def patch_blueprint(
     if payload.base_version is not None and payload.base_version != session.active_version:
         raise edits.changed_elsewhere()
     if _edits_the_draft(session):
+        steps = payload.content.get("steps")
+        if isinstance(steps, list) and len(steps) > edits.MAX_EDIT_STEPS:
+            raise edits.too_many_steps()
+        if payload.base_version is None:
+            raise edits.base_version_required()
         active = blueprint_service.get_active_version(db, session)
         shown = dict(active.content or {}) if active is not None else {}
         if payload.content != shown:
@@ -354,7 +369,10 @@ def sync_session_bpmn(
     generator draws for something other than a step) is refused with 422
     ``unsupported_edit``; a renamed data object becomes its artifact's label,
     and a gateway's name is not kept. ``data_objects`` is the option the canvas was drawn
-    with. Without a draft the synced blueprint is stored as it is.
+    with. ``base_version`` is required for a save to the draft and checked
+    under the session's lock, and a canvas with more than ``MAX_EDIT_STEPS``
+    tasks is refused (422 ``too_many_steps``) before it is compared. Without a
+    draft the synced blueprint is stored as it is.
     """
     from wizard_api.services import bpmn_service
 
@@ -362,7 +380,13 @@ def sync_session_bpmn(
     if session is None:
         raise HTTPException(status_code=404, detail="session not found")
     if _edits_the_draft(session):
-        return _sync_bpmn_into_draft(db, session, payload.xml, bool(data_objects))
+        if payload.base_version is None:
+            raise edits.base_version_required()
+        if _canvas_task_count(payload.xml) > edits.MAX_EDIT_STEPS:
+            raise edits.too_many_steps()
+        return _sync_bpmn_into_draft(
+            db, session, payload.xml, bool(data_objects), payload.base_version
+        )
     detail = session_service.session_detail(db, session)
     current = detail.blueprint.model_dump()
     try:
@@ -431,8 +455,23 @@ def _unnamed_data_objects(xml: str) -> list[str]:
 _CANVAS_PLACEHOLDER_DESCRIPTION = "Added from BPMN canvas"
 
 
+def _canvas_task_count(xml: str) -> int:
+    """How many tasks the canvas has (the elements the sync reads as steps),
+    counted before the locks are taken.
+
+    A canvas that cannot be read counts none: the sync refuses it as before.
+    """
+    from solution_wizard.bpmn_sync import TASK_TAGS, _parse
+
+    try:
+        root = _parse(xml)
+    except Exception:  # noqa: BLE001 - the sync's own reading reports the error
+        return 0
+    return sum(1 for el in root.iter() if el.tag in TASK_TAGS)
+
+
 def _sync_bpmn_into_draft(
-    db: Session, session, xml: str, include_data_objects: bool
+    db: Session, session, xml: str, include_data_objects: bool, base_version: int
 ) -> SessionDetailResponse:
     from wizard_api.services import bpmn_service
 
@@ -471,7 +510,11 @@ def _sync_bpmn_into_draft(
         return edit
 
     edits.apply_edit(
-        db, session, base_version=None, operations_for=operations_for, note="BPMN canvas sync"
+        db,
+        session,
+        base_version=base_version,
+        operations_for=operations_for,
+        note="BPMN canvas sync",
     )
     return session_service.session_detail(db, session)
 
@@ -612,7 +655,7 @@ def list_poc_files(session_id: uuid.UUID, db: Session = Depends(get_db)) -> dict
     poc = _poc_dir(session.output_dir)
     if not poc or not os.path.isdir(poc):
         return {"generated": False, "files": []}
-    from wizard_api.services import bpmn_service, poc_service
+    from wizard_api.services import bpmn_service, nextjs_starter, poc_service
 
     # The record of which inputs the user added is the api's own, not a file of the package.
     files = [
@@ -635,6 +678,7 @@ def list_poc_files(session_id: uuid.UUID, db: Session = Depends(get_db)) -> dict
         "solution_files": poc_service.solution_file_names(
             session.output_dir, can_draw=bpmn_service.solution_wizard_available()
         ),
+        "supports_frontend": nextjs_starter.supports_nextjs_starter(poc),
         "ready": not problems,
         "problems": problems,
         "version": poc_service.package_version(poc),
@@ -1084,6 +1128,37 @@ def get_session(session_id: uuid.UUID, db: Session = Depends(get_db)) -> Session
     return session_service.session_detail(db, session)
 
 
+@router.post("/{session_id}/recording", response_model=SessionDetailResponse)
+def answer_recording(
+    session_id: uuid.UUID, payload: RecordingAnswer, db: Session = Depends(get_db)
+) -> SessionDetailResponse:
+    """The user's answer to whether the session's data may be stored for AIOps.
+
+    A session the web app starts was not asked yet: its chat asks before the
+    first reply, and the answer is given here, once. The same answer again is
+    accepted; another one is refused with the answer that stands
+    (``aiops_recording`` in the 409's detail), as it is not changed afterwards.
+    Until a session is answered ``stored``, none of its spans leave the pod
+    (``telemetry.Recording``), this request's included.
+    """
+    session = session_service.get_session(db, session_id)
+    if session is None:
+        raise HTTPException(status_code=404, detail="session not found")
+    in_force = session_service.answer_recording(db, session, payload.aiops_recording)
+    if in_force != payload.aiops_recording:
+        # The refusal says which answer stands, so the page can tell the user.
+        raise api_error(
+            409,
+            "recording_answered",
+            "The session's recording question is already answered.",
+            aiops_recording=in_force,
+        )
+    if in_force == RECORDING_STORED:
+        # From here on: a turn the answer lets start is recorded from its first span.
+        telemetry.recording.allow(session.id)
+    return session_service.session_detail(db, session)
+
+
 @router.get("/{session_id}/export")
 def export_session(session_id: uuid.UUID, db: Session = Depends(get_db)) -> FileResponse:
     """Everything held for the session, as a zip for the person it belongs to."""
@@ -1213,14 +1288,8 @@ def _gate_span(session, payload: SessionUpdate) -> Iterator[None]:
     with telemetry.tracer.start_as_current_span(
         "wizard.gate", record_exception=False, set_status_on_exception=False
     ) as span:
-        span.set_attributes(
-            {
-                "gaik.session.id": str(session.id),
-                "gaik.gate": ", ".join(changes),
-                "gaik.gate.from": ", ".join(old for old, _ in changes.values()),
-                "gaik.gate.to": ", ".join(new for _, new in changes.values()),
-            }
-        )
+        span.set_attributes(telemetry.gate_attributes(session.id, changes))
+        telemetry.name_blueprint_version(session.active_version, span)
         try:
             yield
         except HTTPException as exc:
@@ -1464,6 +1533,8 @@ def append_messages(
         session,
         payload.user_content,
         payload.assistant_content,
+        # Written by the caller, not by the agent: never read back as its own words.
+        from_client=True,
     )
     return session_service.session_detail(db, updated)
 
@@ -1590,12 +1661,16 @@ async def chat(
             # versions from before the drafts were kept) left that file behind.
             if user_changed and blueprint_service.get_active_draft(db, session) is None:
                 blueprint_note = _user_blueprint_note(session.active_version, view_written)
-        told_blueprint_edits = session_service.pending_user_edits(session.session_metadata)
-        blueprint_edits_note = _blueprint_edits_note(told_blueprint_edits)
+        # Only the changes the note tells are cleared after the turn: one it
+        # left out for length is told with the next message.
+        blueprint_edits_note, told_blueprint_edits = _blueprint_edits_told(
+            session_service.pending_user_edits(session.session_metadata)
+        )
         package_note = await asyncio.to_thread(_package_note, session)
         lang = (payload.locale or "fi").split("-")[0].lower()
         reopened_note = _reopened_gate_note(session, lang)
         gate1_note = await asyncio.to_thread(_gate1_missing_note, session)
+        references_note = await asyncio.to_thread(_process_references_note, session)
         edits_note, seen_edit = _user_edits_note(session)
         notes = [
             note
@@ -1603,6 +1678,7 @@ async def chat(
                 _stopped_reply_note(session),
                 reopened_note,
                 gate1_note,
+                references_note,
                 run_note,
                 package_note,
                 edits_note,
@@ -1626,6 +1702,7 @@ async def chat(
             "gaik.gate_statuses": ",".join(
                 f"{key}={value}" for key, value in sorted(session.gate_statuses.items())
             ),
+            telemetry.BLUEPRINT_VERSION: session.active_version,
         }
         # This request's own database session is not needed while the reply
         # streams: ending its transaction gives its connection back to the
@@ -1793,6 +1870,20 @@ async def chat(
                 "artifacts of session %s could not be adopted", session_id, exc_info=True
             )
             await asyncio.to_thread(turn_db.rollback)
+        # The agent's draft may have become a new version, saved also when a
+        # later step of the sync failed: the turn's span names the version the
+        # turn ended with. Read in the thread: a commit or a rollback expired
+        # the row, and reading it again is a query.
+        try:
+            turn_attributes[telemetry.BLUEPRINT_VERSION] = await asyncio.to_thread(
+                lambda: turn_session.active_version
+            )
+        except ObjectDeletedError:
+            pass  # deleted meanwhile: the span keeps the version the turn started from
+        except Exception:  # noqa: BLE001
+            # No session id in the message: it comes from the request (CodeQL,
+            # log injection); the turn's trace already names its session.
+            logger.warning("the blueprint version of a turn could not be read", exc_info=True)
 
     # The request's database session closes with the request and the turn can
     # outlive it, so the turn opens its own, the way the request got its one.
@@ -2055,10 +2146,17 @@ def _blueprint_edits_note(summaries: list[str]) -> str | None:
     changes are told until ``MAX_BLUEPRINT_EDITS_NOTE_CHARS``; "…" says more
     were left out.
     """
+    return _blueprint_edits_told(summaries)[0]
+
+
+def _blueprint_edits_told(summaries: list[str]) -> tuple[str | None, list[str]]:
+    """``_blueprint_edits_note`` and the summaries it tells, the first ones of
+    ``summaries``: only those are cleared after the turn, so a change the note
+    left out is told with the next one."""
     from wizard_api.services import run_context
 
     if not summaries:
-        return None
+        return None, []
     more = "; …"
     parts: list[str] = []
     size = 0
@@ -2072,11 +2170,15 @@ def _blueprint_edits_note(summaries: list[str]) -> str | None:
     told = "; ".join(parts)
     if len(parts) < len(summaries):
         told = f"{told}{more}" if parts else "…"
-    return (
+    note = (
         f"[The user changed the solution in the workspace: {told}. These changes are already "
         f"in {artifact_sync.DRAFT_BLUEPRINT_FILE}; read it again before you edit it, and keep "
         "them.]"
     )
+    # A first change too long to quote even alone (its escapes outgrow the cut)
+    # is told as "…" and still cleared: kept, it would hold back every change
+    # after it.
+    return note, summaries[: max(len(parts), 1)]
 
 
 def _user_blueprint_note(version: int, view_written: bool) -> str:
@@ -2090,7 +2192,7 @@ def _user_blueprint_note(version: int, view_written: bool) -> str:
     draft = artifact_sync.DRAFT_BLUEPRINT_FILE
     # The prompt says the server writes the user's workspace edits into the
     # draft; this note is said only when it could not (no draft kept).
-    prefix = f"[This time the server could not write your changes into {draft}: "
+    prefix = f"[This time the server could not write the user's changes into {draft}: "
     if not view_written:
         return (
             f"{prefix}the user changed the blueprint in the workspace after your {draft} was last "
@@ -2206,6 +2308,63 @@ def _gate1_missing_note(session) -> str | None:
         "has answered it, write the answer there; if you infer it, write it and record "
         "a clearly labelled assumption; otherwise ask the user for it. Do not ask the "
         "user to approve Gate 1 until it is filled in.]"
+    )
+
+
+#: How many of the draft's decision and path problems one note names.
+MAX_PROCESS_REFERENCE_PROBLEMS = 10
+
+
+def _process_references_note(session) -> str | None:
+    """The line naming the draft's decisions and paths the diagram cannot draw, while any.
+
+    The diagram generator leaves out a decision with no step before it or fewer
+    than two branches, a branch to no step, and a path on no step, without a
+    word: in an invoice run the first diagram lacked the auto-approval and the
+    rejection path the agent meant to write, and the agent did not know. A
+    choice written twice (a decision point beside a step of type "decision"
+    that makes the same choice, or two points after one step) is drawn twice
+    and is named here too. Told
+    with every message while the draft has such a problem, like Gate 1's line.
+    The names and ids are the agent's own, possibly taken from a document, so
+    they are quoted as data.
+    """
+    from wizard_api.services import run_context
+
+    if not session.output_dir:
+        return None
+    try:
+        draft = artifact_sync.read_draft_blueprint(session.output_dir)
+        problems = session_service.process_reference_problems(draft)
+    except Exception:  # noqa: BLE001 - best-effort, like the package's line
+        logger.warning("decisions and paths could not be read for the agent", exc_info=True)
+        return None
+    if not problems:
+        return None
+    told_parts = []
+    for path, name, problem in problems[:MAX_PROCESS_REFERENCE_PROBLEMS]:
+        told_parts.append(
+            f"{path} {run_context.quoted(name, 120)}: "
+            f"{run_context.quoted(problem, session_service.MAX_PROCESS_REFERENCE_PROBLEM_CHARS)}"
+        )
+    told = "; ".join(told_parts)
+    if len(problems) > MAX_PROCESS_REFERENCE_PROBLEMS:
+        told = f"{told}; and {len(problems) - MAX_PROCESS_REFERENCE_PROBLEMS} more"
+    draft_file = artifact_sync.DRAFT_BLUEPRINT_FILE
+    return (
+        f"[The diagram cannot draw these parts of {draft_file} as written, so they are "
+        f"missing from it or drawn twice: {told}. Fix them in {draft_file}: each "
+        'choice once (a step of type "decision" or a decision point, one decision point '
+        'after a step); a decision point needs "after" '
+        "set to the id of the step it follows and at least two branches, each written as "
+        '{"condition": "...", "target": "<step id or end>"} (no other keys: "label" or "to" '
+        'are not read); a path in exceptions needs "attached_to" set to the id of its '
+        'step, and a "loop_to:" outcome a step id. A branch that should produce and deliver '
+        "the result targets the step that writes the report (or the first step that sends "
+        'it). A branch to "end" stops the whole case at once, parallel work included: no '
+        "later report or delivery runs, so use it only to stop the case. A case that ends "
+        "without a result (rejected, duplicate, discarded) is a rejection path with outcome "
+        '"end".]'
     )
 
 
@@ -2448,6 +2607,7 @@ def create_poc_run(session_id: uuid.UUID, db: Session = Depends(get_db)) -> dict
     session = session_service.get_session(db, session_id)
     if session is None:
         raise HTTPException(status_code=404, detail="session not found")
+    telemetry.name_blueprint_version(session.active_version, telemetry.current_span())
 
     if session.gate_statuses.get("gate_2") != "approved":
         raise HTTPException(
@@ -2521,6 +2681,7 @@ def create_poc_check(session_id: uuid.UUID, db: Session = Depends(get_db)) -> di
     session = session_service.get_session(db, session_id)
     if session is None:
         raise HTTPException(status_code=404, detail="session not found")
+    telemetry.name_blueprint_version(session.active_version, telemetry.current_span())
     poc = _poc_dir(session.output_dir)
     if not poc or not os.path.isdir(poc):
         raise HTTPException(status_code=409, detail="no PoC package to check yet")
@@ -2907,10 +3068,14 @@ async def upload_poc_input(
         # Same check as a case input: what the file is, from its bytes, and
         # only the types the session's input contract asks for.
         allowed = input_content.allowed_kinds(read_draft_blueprint(session.output_dir))
-        await asyncio.to_thread(input_content.check, file.filename or "", data, allowed)
+        kind = await input_content.check_in_pool(file.filename or "", data, allowed)
         # Then the malware check; a file it reports, or one it could not
         # check, is never written.
         await malware_scan.check_upload(data)
+        # An image is stored without the text its file carries besides the
+        # pixels, so neither the agent nor the PoC's model reads that text.
+        # Before the limits below, so they count the bytes that are stored.
+        data, removed = await asyncio.to_thread(input_content.without_image_metadata, kind, data)
         # Within the limits a case's input has, and counted with the cases'. Off the
         # event loop: it waits for the session's input lock and writes the file.
         name = await asyncio.to_thread(
@@ -2926,22 +3091,72 @@ async def upload_poc_input(
     except malware_scan.ScannerUnavailableError as exc:
         raise api_error(503, "scanner_unavailable", malware_scan.UNAVAILABLE_MESSAGE) from exc
     except poc_service.InputRejectedError as exc:
-        raise api_error(422, "input_rejected", str(exc)) from exc
+        raise api_error(422, "input_rejected", str(exc), reason=exc.reason) from exc
 
-    return {"name": name, "bytes": len(data), "path": f"sample_input/{name}", "uploaded": True}
+    return {
+        "name": name,
+        "bytes": len(data),
+        "path": f"sample_input/{name}",
+        "uploaded": True,
+        "metadata_removed": list(removed),
+    }
+
+
+class PocSampleInputRequest(BaseModel):
+    kind: str | None = Field(default=None, max_length=64)
+    slot_index: int | None = Field(default=None, ge=0, strict=True)
 
 
 @router.get("/{session_id}/poc/input")
 def list_poc_inputs(session_id: uuid.UUID, db: Session = Depends(get_db)) -> dict:
-    from wizard_api.services import poc_service
+    from wizard_api.services import input_content, poc_service
+    from wizard_api.services.artifact_sync import read_draft_blueprint
+
+    session = session_service.get_session(db, session_id)
+    if session is None:
+        raise HTTPException(status_code=404, detail="session not found")
+    draft = read_draft_blueprint(session.output_dir)
+    accepted = input_content.accepted(input_content.allowed_kinds(draft))
+    poc = _poc_dir(session.output_dir)
+    if not poc or not os.path.isdir(poc):
+        return {"files": [], "expected_inputs": [], "accepted_inputs": accepted}
+    return {
+        "files": poc_service.list_sample_inputs(poc),
+        "expected_inputs": poc_service.expected_poc_inputs(poc, draft),
+        "accepted_inputs": accepted,
+    }
+
+
+@router.post("/{session_id}/poc/input/sample", status_code=201)
+def create_poc_sample_input(
+    session_id: uuid.UUID,
+    payload: PocSampleInputRequest | None = None,
+    db: Session = Depends(get_db),
+) -> dict:
+    """Create a synthetic sample input file for a document/text/table slot."""
+    from wizard_api.services import input_content, poc_service
+    from wizard_api.services.artifact_sync import read_draft_blueprint
 
     session = session_service.get_session(db, session_id)
     if session is None:
         raise HTTPException(status_code=404, detail="session not found")
     poc = _poc_dir(session.output_dir)
     if not poc or not os.path.isdir(poc):
-        return {"files": []}
-    return {"files": poc_service.list_sample_inputs(poc)}
+        raise HTTPException(status_code=409, detail="generate the PoC package first")
+    draft = read_draft_blueprint(session.output_dir)
+    try:
+        return poc_service.create_synthetic_sample(
+            poc,
+            draft,
+            kind=payload.kind if payload else None,
+            slot_index=payload.slot_index if payload else None,
+        )
+    except input_content.UnsupportedInputError as exc:
+        raise api_error(415, "input_type_not_accepted", str(exc)) from exc
+    except poc_service.InputRejectedError as exc:
+        if exc.reason == "sample_not_supported":
+            raise api_error(422, "sample_not_supported", str(exc)) from exc
+        raise api_error(422, "input_rejected", str(exc), reason=exc.reason) from exc
 
 
 @router.delete("/{session_id}/poc/input/{filename}", status_code=204)
@@ -3061,8 +3276,85 @@ def _package_bpmn(db: Session, session: Any) -> tuple[str | None, dict[str, Any]
         return ai_marking.mark_xml(fh.read()), {"made_from": source}
 
 
+def _solution_made_from(
+    diagram: str | None, diagram_source: dict[str, Any], solution: list[tuple[str, str]]
+) -> dict[str, dict[str, Any]]:
+    """What each file beside ``poc/`` was made from, for the package's AI marker."""
+    # The blueprint file, the Mermaid diagram and the documents are the agent's;
+    # a save in the workspace since its draft was adopted is in the BPMN only.
+    made_from: dict[str, dict[str, Any]] = {}
+    if diagram is not None:
+        from wizard_api.services import poc_service
+
+        made_from[poc_service.SOLUTION_BPMN_NAME] = diagram_source
+    made_from.update({name: {"made_from": "agent_draft"} for name, _ in solution})
+    return made_from
+
+
+def _solution_marker_json(db: Session, session: Any, made_from: dict[str, dict[str, Any]]) -> str:
+    """The AI marker at the root of the deployable package (``AI-GENERATED.json``)."""
+    from wizard_api.services import ai_marking
+
+    return ai_marking.marker_json(
+        session,
+        "solution-files-deployable",
+        agent_draft_matches_blueprint=not artifact_sync.user_changed_blueprint(db, session),
+        files=made_from,
+    )
+
+
+@router.get("/{session_id}/solution/file")
+def read_solution_file(
+    session_id: uuid.UUID,
+    path: str = _POC_FILE_PATH,
+    db: Session = Depends(get_db),
+) -> Response:
+    """One file the deployable package carries beside ``poc/``, as text, read only.
+
+    For the PoC tab's file list, which shows the package as it is handed over:
+    the documents, the AI Act screening, the blueprint and the diagrams, and the
+    AI marker at the root. ``path`` is the file's name in the package
+    (``docs/user_guide.md``). Only the names the package carries are served
+    (``poc_service.read_solution_file``); the BPMN diagram and the marker are
+    given as the download draws them. Nothing here is saved: a change to these
+    files goes through the wizard.
+    """
+    from wizard_api.services import ai_marking, poc_service
+
+    session = session_service.get_session(db, session_id)
+    if session is None:
+        raise HTTPException(status_code=404, detail="session not found")
+    try:
+        if path in (poc_service.SOLUTION_BPMN_NAME, ai_marking.MARKER_FILE):
+            diagram, diagram_source = _package_bpmn(db, session)
+            if path == poc_service.SOLUTION_BPMN_NAME:
+                if diagram is None:
+                    raise poc_service.PackageFileError(404, "not_found", "file not found")
+                data = diagram.encode()
+            else:
+                solution = poc_service.solution_files(session.output_dir)
+                made_from = _solution_made_from(diagram, diagram_source, solution)
+                data = _solution_marker_json(db, session, made_from).encode()
+            answer = poc_service.solution_file_answer(path, data)
+        else:
+            answer = poc_service.read_solution_file(session.output_dir, path)
+    except poc_service.PackageFileError as exc:
+        raise _package_file_error(exc) from exc
+    return JSONResponse(answer, headers={"Cache-Control": "no-store"})
+
+
 @router.get("/{session_id}/poc/deployable")
-def download_deployable_poc(session_id: uuid.UUID, db: Session = Depends(get_db)) -> Response:
+def download_deployable_poc(
+    session_id: uuid.UUID,
+    include_frontend: bool = Query(
+        False,
+        description=(
+            "Include an opt-in Next.js App Router starter under frontend/ wired to "
+            "poc/app.py so a coding agent or developer can tailor the UI to this use case."
+        ),
+    ),
+    db: Session = Depends(get_db),
+) -> Response:
     """The package as someone else receives it, after a run has proved it (#143).
 
     Two things separate this from the development zip. It is gated on a run that
@@ -3139,12 +3431,7 @@ def download_deployable_poc(session_id: uuid.UUID, db: Session = Depends(get_db)
     package_config = poc_service.config_with_model_timeout(poc)
     diagram, diagram_source = _package_bpmn(db, session)
     solution = poc_service.solution_files(session.output_dir)
-    # The blueprint file, the Mermaid diagram and the documents are the agent's;
-    # a save in the workspace since its draft was adopted is in the BPMN only.
-    made_from: dict[str, dict[str, Any]] = {}
-    if diagram is not None:
-        made_from[poc_service.SOLUTION_BPMN_NAME] = diagram_source
-    made_from.update({name: {"made_from": "agent_draft"} for name, _ in solution})
+    made_from = _solution_made_from(diagram, diagram_source, solution)
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
         for relative in _deployable_entries(poc):
@@ -3161,21 +3448,25 @@ def download_deployable_poc(session_id: uuid.UUID, db: Session = Depends(get_db)
             zf.writestr(poc_service.SOLUTION_BPMN_NAME, diagram)
         for name, source in solution:
             zf.write(source, name)
-        zf.writestr(
-            ai_marking.MARKER_FILE,
-            ai_marking.marker_json(
-                session,
-                "solution-files-deployable",
-                agent_draft_matches_blueprint=not artifact_sync.user_changed_blueprint(db, session),
-                files=made_from,
-            ),
-        )
+        # Asked for, and only for a package with the test page the starter calls.
+        frontend_added = False
+        if include_frontend:
+            from wizard_api.services import nextjs_starter
+
+            if nextjs_starter.supports_nextjs_starter(poc):
+                for rel_path, content in nextjs_starter.frontend_files(poc).items():
+                    zf.writestr(rel_path, content)
+                    made_from[rel_path] = {"made_from": "nextjs_starter"}
+                frontend_added = True
+        zf.writestr(ai_marking.MARKER_FILE, _solution_marker_json(db, session, made_from))
     return Response(
         content=buf.getvalue(),
         media_type="application/zip",
         headers={
             "Content-Disposition": f'attachment; filename="poc-{session_id}-deployable.zip"',
             "X-Wizard-Run-Id": str(run_id),
+            # What the zip carries beside the package, for the web app's audit line.
+            **({"X-Wizard-Frontend": "included"} if frontend_added else {}),
             "Cache-Control": "no-store",
             **ai_marking.headers(),
         },

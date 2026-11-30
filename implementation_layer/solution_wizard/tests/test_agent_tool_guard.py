@@ -879,3 +879,18 @@ def test_a_script_folder_outside_the_wizard_is_refused(tmp_path, folder):
     path.write_text(json.dumps(table), encoding="utf-8")
     with pytest.raises(ValueError, match="folder"):
         agent_tool_guard.load_folders(path)
+
+
+@pytest.mark.parametrize(
+    "continued",
+    [
+        '--blueprint "{s}/x\\\n/use_case.blueprint.json"',
+        "--blueprint '{s}/use_case.blueprint.json\\\n'",
+        "--blueprint {s}/..\\\n/use_case.blueprint.json",
+        "--blueprint \\\r\n{s}/use_case.blueprint.json",
+    ],
+)
+def test_a_continued_line_is_read_only_where_it_separates_words(guard, continued) -> None:
+    """Joined any other way, the guard would check another path than bash opens."""
+    command = "python scripts/validate_blueprint.py " + continued.format(s=guard.output.as_posix())
+    assert guard.check("Bash", {"command": command})
