@@ -1158,7 +1158,8 @@ def answer_recording(
     A session the web app starts was not asked yet: its chat asks before the
     first reply, and the answer is given here, once. The same answer again is
     accepted; another one is refused with the answer that stands
-    (``aiops_recording`` in the 409's detail), as it is not changed afterwards.
+    (``aiops_recording`` in the 409's detail, with the ``aiops_notice_version``
+    it was given to), as it is not changed afterwards.
     ``notice_version`` says which notice the user was shown; it is kept with the
     first answer and decides whether the session's message text may be stored.
     Until a session is answered ``stored``, none of its spans leave the pod
@@ -1173,12 +1174,14 @@ def answer_recording(
         db, session, payload.aiops_recording, payload.notice_version
     )
     if in_force != payload.aiops_recording:
-        # The refusal says which answer stands, so the page can tell the user.
+        # The refusal says which answer stands, and to which notice it was given,
+        # so the page can tell the user what is stored.
         raise api_error(
             409,
             "recording_answered",
             "The session's recording question is already answered.",
             aiops_recording=in_force,
+            aiops_notice_version=session.aiops_notice_version,
         )
     if in_force == RECORDING_STORED:
         # From here on: a turn the answer lets start is recorded from its first span.

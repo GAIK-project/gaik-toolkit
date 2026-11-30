@@ -490,7 +490,8 @@ reply, in a box above the message field, and holds every message until one of th
 answers is pressed. The answer is given with `POST /sessions/{id}/recording`
 (`{"aiops_recording": "stored" | "not_stored"}`), which takes it once: the same answer
 again is accepted, the other one is refused with 409 `recording_answered`, whose detail
-names the answer that stands (`aiops_recording`). It is one conditional update, so two
+names the answer that stands (`aiops_recording`) and the notice it was given to
+(`aiops_notice_version`). It is one conditional update, so two
 answers given at the same moment cannot both be taken. A session
 that was never asked (made before the question existed, or through the API) is asked
 the next time it is opened in the web app. An API client can also give the answer when

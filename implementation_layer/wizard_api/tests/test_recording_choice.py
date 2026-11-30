@@ -354,8 +354,9 @@ def test_a_session_that_was_not_asked_takes_its_answer_once(client, answer):
     )
     assert changed.status_code == 409
     assert changed.json()["detail"]["error"] == "recording_answered"
-    # The refusal says which answer stands.
+    # The refusal says which answer stands, and which notice it was given to.
     assert changed.json()["detail"]["aiops_recording"] == answer
+    assert changed.json()["detail"]["aiops_notice_version"] == 1
     assert client.get(f"/sessions/{sid}", headers=headers).json()["aiops_recording"] == answer
 
 
@@ -451,6 +452,28 @@ def test_the_answer_keeps_the_version_of_the_notice_it_was_given_to(client):
     assert given.status_code == 200
     assert given.json()["aiops_notice_version"] == 2
     assert client.get(f"/sessions/{sid}", headers=headers).json()["aiops_notice_version"] == 2
+
+
+@requires_postgres
+def test_a_refused_answer_is_told_the_notice_the_standing_one_was_given_to(client):
+    # So the page can say whether the session's text is stored.
+    sid = _create(client, None)
+    headers = {"X-Wizard-User-Id": "rec-user"}
+    client.post(
+        f"/sessions/{sid}/recording",
+        json={"aiops_recording": "stored", "notice_version": 2},
+        headers=headers,
+    )
+
+    refused = client.post(
+        f"/sessions/{sid}/recording",
+        json={"aiops_recording": "not_stored", "notice_version": 2},
+        headers=headers,
+    )
+
+    assert refused.status_code == 409
+    assert refused.json()["detail"]["aiops_recording"] == "stored"
+    assert refused.json()["detail"]["aiops_notice_version"] == 2
 
 
 @requires_postgres
