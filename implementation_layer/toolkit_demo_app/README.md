@@ -123,7 +123,7 @@ can switch among the server's own models without a key. `GET /api/model-settings
 lists them, and the API checks the `x-gaik-server-model` header against that list.
 Everyone signed in may run the open models: GPT-6 Luna, Claude Haiku 5.5 and the CSC Aitta
 models (Gemma 4 31B, gpt-oss 120B), which CSC hosts at no cost. Every other model (GPT-6 Sol,
-GPT-6.1 and 6.2 Sol, GPT-6 Astra, Claude Sonnet 5.5 and Opus 5.5, the Gemini models) is
+GPT-6.2 Sol, GPT-6.2 Astra, Claude Sonnet 5.5 and Opus 5.5, the Gemini models) is
 for the GAIK team only: the admin, and among approved accounts the `DEMO_USER_NAME`
 account, `haaga-helia.fi` addresses and anyone in `MODEL_STAFF_EMAILS`. Sign-up does not
 confirm the address, so an account waiting for approval gets the open models whatever its
@@ -155,8 +155,7 @@ names), whatever credentials the server has; speech-to-text models are not limit
 offer the Vision Extractor's model list; the Report Writer, Report Writer v2, Source
 Normalizer, Knowledge Curator and Knowledge Synthesis offer the server's model, the
 listed models on the same provider and `DEMO_EXTRA_CHAT_MODELS` (default
-`gpt-6-luna,gpt-5.5-deployment`, the Report Writer page's writer default and a review
-deployment for the team), and for
+`gpt-6-luna`, the Report Writer page's writer default), and for
 transcription `DEMO_TRANSCRIPTION_MODELS` (default
 `gpt-4o-transcribe,gpt-4o-mini-transcribe,whisper-1,whisper`).
 Another name is refused with a 422, which lists the names that work, before any model call.
@@ -217,8 +216,8 @@ OpenAI and Aitta endpoints are fixed. Azure accepts public HTTPS resource hosts 
 
 Server defaults accept `DEMO_LLM_PROVIDER` and `DEMO_LLM_MODEL`; otherwise the toolkit's
 provider environment model is preserved. The library default for OpenAI/Azure is `gpt-6-luna`; the demo server runs `gpt-6-sol` through `DEMO_LLM_MODEL`.
-Azure model values are deployment names. `gpt-6-sol`, `gpt-6-astra`, and the `gpt-5.6`
-family can be selected where available. Vision Extractor's server-side menu can be set
+Azure model values are deployment names, so the server's Azure resource needs a deployment
+named like each GPT model in the menu. Vision Extractor's server-side menu can be set
 with comma-separated `DEMO_OPENAI_MODELS`, `DEMO_CLAUDE_MODELS`, and `DEMO_GOOGLE_MODELS`
 (default `gemini-3.8-flash,gemini-4-argon,gemini-4-carbon`, the Gemini 4 models for the team
 only). With a CSC Aitta model picked, the Vision Extractor refuses to run: on 2026-11-19 Gemma 4

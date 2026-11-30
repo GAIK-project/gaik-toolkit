@@ -25,9 +25,9 @@ from .model_settings import (
 # Speech-to-text models the report demos may name: the Report Writer offers the
 # first two, and "whisper" is the toolkit's own default.
 _TRANSCRIPTION_DEFAULT = "gpt-4o-transcribe,gpt-4o-mini-transcribe,whisper-1,whisper"
-# Further chat deployments the report demos may name beside the server catalogue:
-# the Report Writer page's writer default, and a review deployment for the team.
-_EXTRA_CHAT_DEFAULT = "gpt-6-luna,gpt-5.5-deployment"
+# A further chat deployment the report demos may name beside the server catalogue:
+# the Report Writer page's writer default.
+_EXTRA_CHAT_DEFAULT = "gpt-6-luna"
 
 
 def _env_list(name: str, default: str) -> list[str]:
