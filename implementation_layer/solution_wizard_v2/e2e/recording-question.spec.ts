@@ -439,4 +439,57 @@ test.describe("the recording question in a chat beside the workspace", () => {
     await expect(field(other)).not.toHaveAttribute("readonly", "");
     await other.close();
   });
+
+  test("a first message that waited until another tab answered goes out once, also after a refused turn and a reload", async ({
+    page,
+  }) => {
+    const sent: string[] = [];
+    await page.route("**/api/sessions/*/chat", (route) => {
+      if (route.request().method() !== "POST") return route.fallback();
+      sent.push((route.request().postDataJSON() as { message: string }).message);
+      return route.fulfill({ status: 409, contentType: "application/json", body: '{"error":"agent_busy"}' });
+    });
+    const sid = await startUnanswered(page);
+    const other = await page.context().newPage();
+    await other.goto(`/sessions/${sid}`);
+    await hydrated(other);
+    await decline(other).click();
+    await expect(question(other)).toHaveCount(0);
+    await other.close();
+
+    await (await openAccountMenu(page)).locator('button[name="locale"][value="en"]').click();
+    await expect(question(page)).toHaveCount(0);
+    await expect.poll(() => sent.length).toBe(1);
+    // Refused: the words are back in the field.
+    await expect(field(page)).toHaveValue(TEXT);
+
+    await page.reload();
+    await hydrated(page);
+    await expect(field(page)).toHaveValue(TEXT);
+    await page.waitForTimeout(500);
+    expect(sent.length).toBe(1);
+  });
+
+  test("a first message that waited while the conversation began in another tab is left in the field", async ({
+    page,
+  }) => {
+    const sent = await chatPosts(page);
+    const sid = await startUnanswered(page);
+    const other = await page.context().newPage();
+    await other.goto(`/sessions/${sid}`);
+    await hydrated(other);
+    await decline(other).click();
+    await field(other).fill("Aloitetaan laskuista.");
+    const reply = other.waitForResponse((r) => /\/chat$/.test(r.url()) && r.request().method() === "POST");
+    await field(other).press("Enter");
+    // The conversation is stored once its reply is whole.
+    await (await reply).finished();
+    await other.close();
+
+    await (await openAccountMenu(page)).locator('button[name="locale"][value="en"]').click();
+    await expect(question(page)).toHaveCount(0);
+    await expect(field(page)).toHaveValue(TEXT);
+    await page.waitForTimeout(500);
+    expect(sent()).toEqual([]);
+  });
 });

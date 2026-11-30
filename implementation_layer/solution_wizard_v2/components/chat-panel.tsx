@@ -649,6 +649,13 @@ export function ChatPanel({
     if (!next || streaming || needsAnswer || takenId.current === next.id) return;
     takenId.current = next.id;
     onQueuedTaken?.(next.id);
+    // A first message that waited while the conversation began in another tab was
+    // not written for it: the user's words wait in the field instead of going out.
+    if (next.restoreOnFail && (initialMessages.length > 0 || pendingTurn)) {
+      dropFirstMessage(sessionId);
+      if (!latestInput.current.trim()) onInputChange(withoutStartLines(next.text));
+      return;
+    }
     void sendText(
       next.text,
       next.restoreOnFail
