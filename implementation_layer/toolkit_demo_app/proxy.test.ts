@@ -103,7 +103,7 @@ beforeAll(() => {
       return Response.json(user);
     if (url.startsWith(`${SUPABASE_URL}/rest/v1/access_requests`))
       return Response.json(accessRow);
-    if (url.startsWith(REDIS_URL)) {
+    if (new URL(url).origin === REDIS_URL) {
       redisBodies.push(String(init?.body));
       const answer = { result: [messagesUsed, 40] };
       return Response.json(url.endsWith("/pipeline") ? [answer] : answer);
