@@ -107,8 +107,8 @@ record on the same trace, all with a user id, a client IP and prompt and respons
 - **MLflow:** *Experiments*, *Default*, *Traces*: the trace with that id. On the spans,
   `enduser.pseudo.id` is a 64-character hash and `enduser.id` is gone, `client.address` is
   `192.0.2.0`, and the LLM-call span has no `gen_ai.input.messages` or `gen_ai.output.messages` and no
-  `mlflow.spanInputs` or `mlflow.spanOutputs` (the collector passes those two from `wizard-v2-api`
-  only), so the trace's Request and Response are empty.
+  `mlflow.spanInputs` or `mlflow.spanOutputs` (the collector passes those two from `wizard-v2-api`'s
+  chat spans only), so the trace's Request and Response are empty.
 - **Grafana** (as admin): switch to the *Security* organisation, *Audit trail* dashboard, *Latest events*: the
   row with the same `trace_id`, its actor a hash and its client address `192.0.2.0`.
 
@@ -164,6 +164,8 @@ the text (the wizard API's README, "Message and reply text on a turn's spans"):
 oc set env deployment/wizard-v2-s4-api -n gaik -c wizard-v2-s4-api WIZARD_AIOPS_RECORD_TEXT=1
 ```
 
+Switching it on records text from the next turn on, also for a session already in progress whose
+user answered the question that names the text while the switch was off.
 `WIZARD_AIOPS_RECORD_TEXT-` in the same command switches it off again; later turns carry no text, and
 what MLflow already stored stays. The collector must run the configuration that passes the wizard
 API's span inputs and outputs, or the text is dropped on the way.
