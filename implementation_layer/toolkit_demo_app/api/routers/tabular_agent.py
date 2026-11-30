@@ -66,7 +66,7 @@ router = APIRouter()
 ALLOWED_EXTENSIONS = {".csv", ".tsv", ".txt", ".xlsx", ".xlsm", ".xls", ".parquet", ".json"}
 # Uploads are throwaway. Keeping a handful alive is enough for the demo, and
 # bounding both count and age stops a public page from filling the pod's disk.
-MAX_SESSIONS = 20
+MAX_SESSIONS = 60
 # Counted from the last question, not from the upload: a session in use stays.
 SESSION_TTL_SECONDS = 30 * 60
 SESSION_SWEEP_SECONDS = 300

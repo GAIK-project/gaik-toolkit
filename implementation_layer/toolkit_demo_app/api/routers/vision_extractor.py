@@ -134,7 +134,7 @@ EXAMPLE_REQUIREMENTS_PATH = EXAMPLE_SCHEMA_DIR / "requirements.json"
 DEMO_EXAMPLES_DIR = Path(__file__).parent.parent / "schemas" / "vision_extractor_examples"
 DEMO_EXAMPLE_PREFIX = "example:"
 
-TEMPORARY_SCHEMA_LIMIT = 32
+TEMPORARY_SCHEMA_LIMIT = 500
 
 
 @dataclass(frozen=True)

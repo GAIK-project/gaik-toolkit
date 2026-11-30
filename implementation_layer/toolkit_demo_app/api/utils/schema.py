@@ -5,16 +5,19 @@ Handles numeric normalization, schema persistence, and schema code generation.
 
 import hashlib
 import importlib.util
-import io
 import json
 import logging
 import re
-from contextlib import redirect_stdout
 from decimal import Decimal
 from pathlib import Path
 from typing import Any, get_args, get_origin
 
 from pydantic import BaseModel, field_validator
+
+try:
+    from utils.captured_stdout import captured_stdout
+except ImportError:
+    from api.utils.captured_stdout import captured_stdout
 
 logger = logging.getLogger(__name__)
 
@@ -259,8 +262,7 @@ def schema_to_python_source(model: type[BaseModel]) -> str:
     """Render a model as importable Python without writing it to disk."""
     from gaik.software_components.extractor.schema import print_pydantic_schema
 
-    buffer = io.StringIO()
-    with redirect_stdout(buffer):
+    with captured_stdout() as buffer:
         print_pydantic_schema(model, title="Saved Schema")
 
     schema_code = _escape_description_quotes(
