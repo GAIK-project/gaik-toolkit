@@ -2211,7 +2211,7 @@ const fi: Dict = {
     unavailable: "Kirjautuminen ei ole nyt käytettävissä.",
     signup: "Rekisteröinti epäonnistui.",
     pending:
-      "Tunnuksellasi ei vielä ole pääsyä wizardiin. Vahvista sähköpostiosoitteesi ja odota, että GAIK-demon ylläpito hyväksyy tunnuksen.",
+      "Tunnuksellasi ei ole nyt pääsyä wizardiin. Pääsy avautuu, kun sähköpostiosoite on vahvistettu ja GAIK-demon ylläpito on hyväksynyt tunnuksen. Aiemmat sessiosi säilyvät.",
   },
   loginMessages: {
     "signed-up":
@@ -3309,7 +3309,7 @@ const en: Dict = {
     unavailable: "Signing in is not available right now.",
     signup: "Sign-up failed.",
     pending:
-      "Your account does not have access to the wizard yet. Confirm your email address and wait for the GAIK demo's administrators to approve the account.",
+      "Your account does not have access to the wizard now. Access opens once the email address is confirmed and the GAIK demo's administrators have approved the account. Any sessions you have are kept.",
   },
   loginMessages: {
     "signed-up":

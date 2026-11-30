@@ -166,6 +166,9 @@ describe("a waiting account's time in the wizard (WIZARD_SUPABASE_PENDING_HOURS)
     for (const value of ["", "0", "-5", "1.5", "48h", "soon", "Infinity"])
       expect(pendingHours(env({ WIZARD_SUPABASE_PENDING_HOURS: value }))).toBe(0);
     expect(pendingHours(env({ WIZARD_SUPABASE_PENDING_HOURS: " 48 " }))).toBe(48);
+    // A slip of the keyboard does not open it for years.
+    for (const value of ["721", "4800000", "9".repeat(400)])
+      expect(pendingHours(env({ WIZARD_SUPABASE_PENDING_HOURS: value }))).toBe(720);
   });
 
   it("lets a pending account in until the hours have passed, and not after", async () => {

@@ -162,7 +162,7 @@ describe("dev sign-in attempts are bounded", () => {
 describe("Supabase sign-in on a dev-login image", () => {
   const user = { id: "u1", email: "ada@example.test", email_confirmed_at: "2026-11-20T10:00:00Z" };
 
-  function supabaseWith(row: unknown) {
+  function supabaseWith(row: unknown, account: object = user) {
     const signOut = vi.fn(async () => ({}));
     const query = {
       select: () => query,
@@ -171,7 +171,7 @@ describe("Supabase sign-in on a dev-login image", () => {
     };
     vi.mocked(createClient).mockResolvedValue({
       auth: {
-        signInWithPassword: vi.fn(async () => ({ data: { user }, error: null })),
+        signInWithPassword: vi.fn(async () => ({ data: { user: account }, error: null })),
         signOut,
       },
       from: () => query,
@@ -187,6 +187,22 @@ describe("Supabase sign-in on a dev-login image", () => {
     (await import("@/lib/supabase-auth")).forgetAccessReads();
     delete process.env.WIZARD_AUTH_MODE;
     delete process.env.WIZARD_SUPABASE_ACCESS;
+    delete process.env.WIZARD_SUPABASE_PENDING_HOURS;
+  });
+
+  it("signs in a waiting account within WIZARD_SUPABASE_PENDING_HOURS, and not after", async () => {
+    process.env.WIZARD_SUPABASE_PENDING_HOURS = "48";
+    const row = { status: "pending", email: "ada@example.test" };
+    const signedUp = (hoursAgo: number) => ({
+      ...user,
+      created_at: new Date(Date.now() - hoursAgo * 3_600_000).toISOString(),
+    });
+    supabaseWith(row, signedUp(1));
+    expect(await attempt("ada@example.test", "right-pw")).toBe("/");
+    (await import("@/lib/supabase-auth")).forgetAccessReads();
+    const signOut = supabaseWith(row, signedUp(49));
+    expect(await attempt("ada@example.test", "right-pw")).toBe("/login?error=pending");
+    expect(signOut).toHaveBeenCalled();
   });
 
   it("signs in through Supabase, not with the dev accounts", async () => {

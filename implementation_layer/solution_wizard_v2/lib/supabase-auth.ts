@@ -102,14 +102,17 @@ export function rowGrantsAccess(row: AccessRow | null | undefined, email: string
 /** A signed-in Supabase user, with the id their access_requests row is keyed by. */
 export type SupabaseUser = AuthUser & { id?: string; created_at?: string | null };
 
+/** The most WIZARD_SUPABASE_PENDING_HOURS may open: 30 days. */
+const MAX_PENDING_HOURS = 720;
+
 /**
  * Hours after sign-up an account still waiting for approval may use the wizard:
- * WIZARD_SUPABASE_PENDING_HOURS. Off unless it is a whole number above 0, so an
- * unreadable value opens nothing.
+ * WIZARD_SUPABASE_PENDING_HOURS, at most 720. Off unless it is a whole number
+ * above 0, so an unreadable value opens nothing.
  */
 export function pendingHours(env: NodeJS.ProcessEnv = process.env): number {
   const raw = env.WIZARD_SUPABASE_PENDING_HOURS?.trim();
-  return raw && /^\d+$/.test(raw) ? Number(raw) : 0;
+  return raw && /^\d+$/.test(raw) ? Math.min(Number(raw), MAX_PENDING_HOURS) : 0;
 }
 
 /**
