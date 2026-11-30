@@ -40,6 +40,7 @@ import {
   withSessionCookies,
 } from "@/lib/supabase/proxy";
 import { takeTrialRun } from "@/lib/trial";
+import { wizardMessageRefusal } from "@/lib/wizard-limit";
 import { recordWizardUse, wizardUseKind } from "@/lib/wizard-usage";
 import { attachCsp, isPagePath, setCsp } from "@/lib/csp";
 import { maintenanceGate, maintenanceSettings } from "@/lib/maintenance";
@@ -229,6 +230,22 @@ async function route(request: NextRequest): Promise<NextResponse> {
         console.warn(
           `[api-gate] ${refusal.status} ${request.method} ${pathname} loggedIn=${state.loggedIn} approved=${state.approved} pending=${state.pending}`,
         );
+        return reply(
+          NextResponse.json(
+            { error: refusal.error },
+            { status: refusal.status },
+          ),
+        );
+      }
+    }
+
+    // A message to the first wizard also counts against its user's day
+    // (lib/wizard-limit.ts), once every gate above let it through.
+    if (wizardApi && wizardUseKind(request.method, pathname) === "message") {
+      const { userId } = await accessState();
+      const refusal = userId ? await wizardMessageRefusal(userId) : null;
+      if (refusal) {
+        console.warn(`[wizard-limit] ${refusal.status} user=${userId}`);
         return reply(
           NextResponse.json(
             { error: refusal.error },
