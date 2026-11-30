@@ -428,7 +428,7 @@ def test_a_routine_deploy_does_not_install_the_retention_job() -> None:
 
     assert "deploy_retention" not in all_line
     assert "session_admin purge" in body and "--apply" not in body
-    assert body.index("read -r") < body.index("cronjob-session-retention.yaml")
+    assert body.index("read -r") < body.index("apply_manifest cronjob-session-retention.yaml")
 
 
 # A cluster whose api keeps sessions for 180 days; `apply` keeps what it was given.
@@ -477,6 +477,7 @@ def test_the_retention_job_keeps_the_period_its_dry_run_showed(tmp_path: Path) -
     env = {e["name"]: e.get("value") for e in container["env"]}
     assert env["WIZARD_SESSION_RETENTION_DAYS"] == "180"
     assert "180 days" in result.stdout
+    assert "privacy notice" in result.stdout
 
 
 @pytest.mark.parametrize("days", ["", "Traceback (most recent call last):"])
@@ -502,6 +503,7 @@ def test_the_retention_job_removes_old_sessions_through_its_own_api(instance) ->
     assert container["command"][-3:] == ["wizard_api.session_admin", "purge", "--apply"]
     assert container["image"].endswith(f"/{PROJECT}/{name}-api:latest")
     assert env["WIZARD_API_LOCAL_URL"]["value"] == f"http://{name}-api:8100"
+    assert env["WIZARD_SESSION_RETENTION_DAYS"]["value"] == "90"
     assert env["WIZARD_DATABASE_URL"]["valueFrom"]["secretKeyRef"]["name"] == f"{name}-db"
     assert env["WIZARD_API_TOKEN"]["valueFrom"]["secretKeyRef"]["name"] == f"{name}-token"
     assert pod["automountServiceAccountToken"] is False

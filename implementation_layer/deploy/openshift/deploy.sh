@@ -94,7 +94,7 @@ print_usage() {
     echo "  web        Build, push and roll out $WEB_DEPLOYMENT"
     echo "  poc-runner Build and push $POC_RUNNER_IMAGE and point the api at it (restarts the api)"
     echo "  scanner    Build and push $SCANNER_DEPLOYMENT, apply and roll it out (upload malware check)"
-    echo "  retention  Show a dry run, then on yes apply the nightly removal of sessions unchanged for 90 days"
+    echo "  retention  Show a dry run, then on yes apply the nightly removal of sessions past the api's retention period"
     echo "  all        manifests, then poc-runner, api and web (retention is installed on its own)"
     echo "  pin [tag]  Pin every image of this stack by digest to what runs now (or api and web to <tag>)"
     echo "  signin     Put the Keycloak sign-in proxy in front of $WEB_DEPLOYMENT (signin-proxy.yaml)"
@@ -195,12 +195,14 @@ ensure_buildx_builder() {
 
 render_manifest() {
     # Substitute the image-registry project and the instance name prefix.
-    # The same two placeholders appear in secrets.yaml(.example).
-    sed -e "s/PROJECT_PLACEHOLDER/$PROJECT/g" -e "s/NAME_PLACEHOLDER/$NAME/g" "$1"
+    # The same two placeholders appear in secrets.yaml(.example). $2 is the
+    # period `retention` read from the api; `render` prints the default.
+    sed -e "s/PROJECT_PLACEHOLDER/$PROJECT/g" -e "s/NAME_PLACEHOLDER/$NAME/g" \
+        -e "s/RETENTION_DAYS_PLACEHOLDER/${2:-90}/g" "$1"
 }
 
 apply_manifest() {
-    render_manifest "$SCRIPT_DIR/$1" | oc apply -n "$PROJECT" -f -
+    render_manifest "$SCRIPT_DIR/$1" "${2:-}" | oc apply -n "$PROJECT" -f -
 }
 
 # --- Images by digest ---------------------------------------------------------
@@ -531,14 +533,16 @@ deploy_retention() {
     oc exec -n "$PROJECT" "deployment/$API_DEPLOYMENT" -c "$API_DEPLOYMENT" -- \
         python -m wizard_api.session_admin purge --older-than "$days" \
         || { echo -e "${RED}Dry run failed; nothing installed.${NC}"; exit 1; }
+    if [[ "$days" != "90" ]]; then
+        echo -e "${YELLOW}The privacy notice and the help page say 90 days: change them to match.${NC}"
+    fi
     local answer=""
     read -r -p "Install $NAME-session-retention, which deletes sessions unchanged for $days days every night at 02:40? [y/N] " answer || true
     if [[ "$answer" != "y" && "$answer" != "Y" ]]; then
         echo "Not installed."
         return
     fi
-    render_manifest "$SCRIPT_DIR/cronjob-session-retention.yaml" \
-        | sed -e "s/RETENTION_DAYS_PLACEHOLDER/$days/g" | oc apply -n "$PROJECT" -f -
+    apply_manifest cronjob-session-retention.yaml "$days"
     echo -e "${GREEN}$NAME-session-retention installed.${NC}"
 }
 

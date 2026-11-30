@@ -7,8 +7,8 @@
 # api (the same delete as the session list's), so it needs no sessions volume.
 # Protected sessions are left out. Installed with `./deploy.sh retention`, which
 # writes the period the api has (WIZARD_SESSION_RETENTION_DAYS, 90 unless set)
-# over RETENTION_DAYS_PLACEHOLDER: the period its dry run showed. After a change
-# of the api's value, run `./deploy.sh retention` again.
+# into the job: the period its dry run showed. After a change of the api's value,
+# run `./deploy.sh retention` again.
 apiVersion: batch/v1
 kind: CronJob
 metadata:
