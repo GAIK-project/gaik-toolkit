@@ -20,6 +20,7 @@ its quota.
 | `create-secrets.sh` | Generates the Secrets on Rahti, once; nothing goes to git |
 | `send-test-event.sh` | Sends one test event and prints its trace id |
 | `otlp-ingress.yaml`, `otlp-ingress-collector.yaml`, `patch-otlp-ingress.yaml` | The token-checked OTLP way in for producers in other projects (M2) |
+| `otlp-wizard-api.yaml` | The wizard API's own token-checked way in: the only one message text passes from |
 
 ## Deploy
 
@@ -107,8 +108,8 @@ record on the same trace, all with a user id, a client IP and prompt and respons
 - **MLflow:** *Experiments*, *Default*, *Traces*: the trace with that id. On the spans,
   `enduser.pseudo.id` is a 64-character hash and `enduser.id` is gone, `client.address` is
   `192.0.2.0`, and the LLM-call span has no `gen_ai.input.messages` or `gen_ai.output.messages` and no
-  `mlflow.spanInputs` or `mlflow.spanOutputs` (the collector passes those two from `wizard-v2-api`'s
-  chat spans only), so the trace's Request and Response are empty.
+  `mlflow.spanInputs` or `mlflow.spanOutputs` (the collector passes those two from the wizard API's
+  chat spans only, and only by its own way in, below), so the trace's Request and Response are empty.
 - **Grafana** (as admin): switch to the *Security* organisation, *Audit trail* dashboard, *Latest events*: the
   row with the same `trace_id`, its actor a hash and its client address `192.0.2.0`.
 
@@ -167,8 +168,29 @@ oc set env deployment/wizard-v2-s4-api -n gaik -c wizard-v2-s4-api WIZARD_AIOPS_
 Switching it on records text from the next turn on, also for a session already in progress whose
 user answered the question that names the text while the switch was off.
 `WIZARD_AIOPS_RECORD_TEXT-` in the same command switches it off again; later turns carry no text, and
-what MLflow already stored stays. The collector must run the configuration that passes the wizard
-API's span inputs and outputs, or the text is dropped on the way.
+what MLflow already stored stays. The instance must send by the wizard API's own way in (next
+section), or the collector drops the text on the way.
+
+## The wizard API's own way in
+
+The collector lets the text of chat messages and replies through from the wizard API alone. The
+service name in the data is the sender's own word and every producer of the shared way in holds the
+same token, so the collector goes by neither: the wizard API has a way in of its own.
+
+- `otlp-wizard-api.yaml`: the Route `otlp-wizard-api`
+  (`https://otlp-wizard-api-gaik-aiops.2.rahtiapp.fi`, edge TLS) to the collector's port 4321, and a
+  router NetworkPolicy for that port.
+- The receiver is in the shared configuration (`deploy/compose/otel-collector.yaml`,
+  `otlp/wizard-api`), so the compose stack has it too. It takes a request only with its own token.
+  The collector marks what comes in there (`gaik.collector.sender`), removes that mark from everything
+  that comes in elsewhere, and keeps span inputs and outputs only with the mark, the service name
+  `wizard-v2-api` and one of the two chat span names. The mark is dropped before anything is stored.
+- The token is in the Secret `aiops-otlp-wizard-api` (`create-secrets.sh`). s4 and staging share it.
+
+Only the wizard's api container gets this token: not its agent container, the web app, a sandbox
+run or any other producer. Whoever holds it is the wizard API to the collector. Everything else the
+wizard API sends (numbers, traces without text, logs) arrives by either way in; other producers
+stay on the shared one and change nothing.
 
 ## Changing Secrets
 
