@@ -273,7 +273,7 @@ test.describe("BPMN decisions", () => {
     await add.click();
     const dialog = page.getByTestId("bpmn-branch-dialog");
     await expect(dialog.getByRole("heading")).toHaveText("Add a decision");
-    await expect(dialog.getByTestId("bpmn-branch-target").first().locator("option").last()).toHaveText("End");
+    await expect(dialog.getByTestId("bpmn-branch-target").first().locator("option").last()).toHaveText("End case");
     await expect(dialog.getByTestId("bpmn-branch-save")).toHaveText("Save the decision");
     await dialog.getByRole("button", { name: "Cancel" }).click();
     await expect(dialog).toHaveCount(0);
