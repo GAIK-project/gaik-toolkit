@@ -2,8 +2,8 @@
 
 Says for every wizard session how it went, without anyone opening it: a job reads the facts the
 wizard already records on its spans and writes them to MLflow as scores. No prompt or response text
-is read: a span of a session whose user allowed storing its text carries it, and the job takes only
-the span's `gaik.*` attributes.
+is used: a span of a session whose user allowed storing its text carries it, MLflow hands the span
+over whole, and the job keeps only the span's `gaik.*` attributes.
 
 ## What you see in MLflow
 

@@ -2,9 +2,9 @@
 
 Everything here is read from numbers and statuses the wizard records
 (``wizard_api/telemetry.py``): gate changes, sandbox results, the cost of each
-turn and when things happened. No prompt or response text is read, and none is
+turn and when things happened. No prompt or response text is used, and none is
 needed: where a span carries the text of a message and its reply, the job
-leaves it out when it reads the span (``job._facts_only``).
+drops it as soon as MLflow has handed the span over (``job._facts_only``).
 """
 
 from __future__ import annotations

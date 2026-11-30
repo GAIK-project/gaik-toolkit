@@ -87,7 +87,8 @@ def _facts_only(attributes) -> dict:
     """The wizard's own ``gaik.*`` attributes of a span, which is all the scores read.
 
     A span may also carry the text of a message and its reply (a session whose
-    user allowed storing it). The job never takes that into memory.
+    user allowed storing it). MLflow hands a span over whole, so the text comes
+    with it; the job drops it here and uses none of it.
     """
     return {key: value for key, value in attributes.items() if key.startswith("gaik.")}
 
