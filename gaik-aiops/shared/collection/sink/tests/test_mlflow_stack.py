@@ -252,6 +252,16 @@ def test_the_wizard_apis_own_way_in_refuses_a_request_without_its_token(signal, 
     assert refused.value.code == 401
 
 
+@pytest.mark.parametrize("signal", ["traces", "logs", "metrics"])
+def test_the_wizard_apis_own_way_in_takes_all_it_sends(signal):
+    # One endpoint setting serves the API's spans, logs and metrics, so its own way in takes all three.
+    req = urllib.request.Request(f"{WIZARD_API_WAY_IN}/v1/{signal}", data=b"{}",
+                                 headers={"Content-Type": "application/json",
+                                          "Authorization": f"Bearer {WIZARD_API_TOKEN}"})
+    with urllib.request.urlopen(req, timeout=5) as resp:
+        assert resp.status == 200
+
+
 def test_span_text_on_another_span_of_the_wizard_api_is_dropped():
     # The exception is for the chat turn and the chat request, not for the service's every span.
     trace_id, spans = _wizard_chat_trace()
