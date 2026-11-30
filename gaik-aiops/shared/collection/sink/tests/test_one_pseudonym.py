@@ -119,6 +119,19 @@ def test_only_the_wizard_apis_own_way_in_leaves_the_mark(name, config):
                 if key != "traces/in-wizard-api" and "transform/sender-wizard-api" in p.get("processors", [])]
 
 
+@pytest.mark.parametrize("name,config", _configs(), ids=[name for name, _ in _configs()])
+def test_the_wizard_apis_own_way_in_asks_for_its_own_token(name, config):
+    receiver = config["receivers"]["otlp/wizard-api"]["protocols"]
+    assert list(receiver) == ["http"]
+    authenticator = receiver["http"]["auth"]["authenticator"]
+    assert config["extensions"][authenticator] == {"scheme": "Bearer", "token": "${env:OTLP_WIZARD_API_TOKEN}"}
+    assert authenticator in config["service"]["extensions"]
+    # No other receiver shares that token.
+    others = [key for key, r in config["receivers"].items() if key != "otlp/wizard-api"
+              and authenticator in json.dumps(r)]
+    assert others == []
+
+
 def _post(path: str, body: dict) -> None:
     req = urllib.request.Request(f"{OTLP}{path}", data=json.dumps(body).encode(),
                                  headers={"Content-Type": "application/json"})
