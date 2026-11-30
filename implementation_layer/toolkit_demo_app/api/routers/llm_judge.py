@@ -463,7 +463,8 @@ async def panel_text_pair(request: PanelTextPairRequest):
 
     for label, judge in built_judges:
         try:
-            verdict = judge.judge_text_pair(
+            verdict = await run_in_threadpool(
+                judge.judge_text_pair,
                 extracted_text=request.extracted_text,
                 expected_text=request.expected_text,
                 field_name=request.field_name,

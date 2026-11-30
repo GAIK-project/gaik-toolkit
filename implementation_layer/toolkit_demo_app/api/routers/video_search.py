@@ -9,6 +9,7 @@ proxy (``proxy.ts``) forwards them for a signed-in user only and then sets
 ``x-gaik-signed-in``; a request without it gets no link.
 """
 
+import asyncio
 import logging
 import os
 
@@ -248,13 +249,13 @@ async def search_videos(
         if search_type == "keyword":
             results = store.search_keyword(query, top_k=top_k, filters=filters)
         elif search_type == "semantic":
-            query_embedding = embedder.embed_query(query)
+            query_embedding = await asyncio.to_thread(embedder.embed_query, query)
             results = store.search_semantic(
                 query_embedding, top_k=top_k, threshold=0.0, filters=filters
             )
         else:
             # Hybrid with adaptive weights
-            query_embedding = embedder.embed_query(query)
+            query_embedding = await asyncio.to_thread(embedder.embed_query, query)
             word_count = len(query.split())
             if word_count <= 2:
                 sem_w, kw_w = 0.3, 0.7

@@ -1097,7 +1097,7 @@ async def audio_pipeline_stream(
                             transcription.enhanced_transcript or transcription.raw_transcript
                         )
                         pdf_data = [{"transcript": transcript}]
-                    pdf_generator.run(pdf_data, pdf_path)
+                    await asyncio.to_thread(pdf_generator.run, pdf_data, pdf_path)
 
                     PDF_STORAGE[job_id] = pdf_path
                     PDF_TIMESTAMPS[job_id] = datetime.now()
@@ -1216,7 +1216,8 @@ async def text_pipeline_stream(
 
             from gaik.software_components.extractor.extractor import DataExtractor
 
-            extraction_model, requirements, generated_new_schema = _get_or_create_schema(
+            extraction_model, requirements, generated_new_schema = await asyncio.to_thread(
+                _get_or_create_schema,
                 config=config,
                 user_requirements=user_requirements,
                 schema_key=schema_key,
@@ -1239,7 +1240,8 @@ async def text_pipeline_stream(
             )
             # Each value comes with a quote, so a person can see where it was read.
             traced_model, traced_task = ask_for_sources(extraction_model, user_requirements)
-            extracted_data = extractor.extract(
+            extracted_data = await asyncio.to_thread(
+                extractor.extract,
                 extraction_model=traced_model,
                 requirements=requirements,
                 user_requirements=traced_task,
@@ -1274,7 +1276,7 @@ async def text_pipeline_stream(
 
                     # Use extracted_data if available, otherwise create from input text
                     pdf_data = extracted_data if extracted_data else [{"input_text": text}]
-                    pdf_generator.run(pdf_data, pdf_path)
+                    await asyncio.to_thread(pdf_generator.run, pdf_data, pdf_path)
 
                     PDF_STORAGE[job_id] = pdf_path
                     PDF_TIMESTAMPS[job_id] = datetime.now()
@@ -1531,7 +1533,7 @@ async def document_pipeline_stream(
                         if extracted_data
                         else [{"parsed_content": parsed_content or "No content extracted"}]
                     )
-                    pdf_generator.run(pdf_data, pdf_path)
+                    await asyncio.to_thread(pdf_generator.run, pdf_data, pdf_path)
 
                     PDF_STORAGE[job_id] = pdf_path
                     PDF_TIMESTAMPS[job_id] = datetime.now()
