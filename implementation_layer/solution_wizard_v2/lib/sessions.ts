@@ -33,7 +33,12 @@ import {
   type WizardSession,
 } from "@/lib/mock-sessions";
 import * as mock from "@/lib/mock-sessions";
-import { FIRST_RECORDING_NOTICE, noticeVersion } from "@/lib/recording-notice";
+import {
+  FIRST_RECORDING_NOTICE,
+  UNKNOWN_NOTICE,
+  noticeVersion,
+  type StandingNotice,
+} from "@/lib/recording-notice";
 
 export {
   GATE_STEPS,
@@ -291,11 +296,11 @@ export async function createSession(
 
 /**
  * "answered": the session already has the other answer, `inForce`, given to the
- * wording of version `notice`.
+ * wording of version `notice`, or to a wording this app does not know.
  */
 export type RecordingAnswerResult =
   | { status: "ok" }
-  | { status: "answered"; inForce: SessionRecording | null; notice: number }
+  | { status: "answered"; inForce: SessionRecording | null; notice: StandingNotice }
   | { status: "failed" };
 
 function answerInForce(value: unknown): SessionRecording | null {
@@ -334,8 +339,9 @@ export async function answerSessionRecording(
     return {
       status: "answered",
       inForce: answerInForce(body?.detail?.aiops_recording),
-      // An API that names none, or one this app does not know: the first wording, no text.
-      notice: noticeVersion(body?.detail?.aiops_notice_version) ?? FIRST_RECORDING_NOTICE,
+      // An API that names none answered the first wording. One that names a wording this app
+      // does not know (a newer API) is passed on as that: the page claims nothing of the text.
+      notice: noticeVersion(body?.detail?.aiops_notice_version) ?? UNKNOWN_NOTICE,
     };
   } catch {
     return { status: "failed" };
