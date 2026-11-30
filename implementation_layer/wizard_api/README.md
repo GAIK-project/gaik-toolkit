@@ -720,6 +720,11 @@ the address, which needs the web app's key in the command's environment
 (`WIZARD_PSEUDONYM_KEY=… python -m …`). `owner-id <e-mail>` prints the id, and
 `move-owners [--apply]` moves the sessions still saved under an address.
 
+Deleting a session does not remove what was stored of it for monitoring (its traces in MLflow, where the user
+allowed storing). When a user asks for that too, note the session's id before deleting: the removal goes by it
+(`gaik-aiops/deploy/k8s/stack/overlays/rahti/README.md`, "Removing one session's traces"), and once the
+session is gone the account no longer leads to the id.
+
 `--reason` is one of `data-subject-request`, `owner-left` or `other`, and it goes to the log with the session id. Deleting removes the database row and blueprint versions, the session folder, the session's sandbox Jobs and the agent's conversation files. It does not reach backups or logs already written. A session in mid-turn or a protected session is refused.
 
 ### Sessions past the retention period
