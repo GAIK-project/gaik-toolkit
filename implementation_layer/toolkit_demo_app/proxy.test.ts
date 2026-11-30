@@ -71,6 +71,10 @@ function refreshTokenIn(response: NextResponse): string | null {
 
 let refreshes: string[] = [];
 let backendCalls = 0;
+// What the Redis of the first wizard's daily limit answers, and what it was asked.
+const REDIS_URL = "https://redis.test";
+let messagesUsed = 0;
+let redisBodies: string[] = [];
 let backendHeaders: Headers | null = null;
 // The signed-in user's access_requests row.
 let accessRow = { status: "approved", wizard_access: false };
@@ -99,6 +103,11 @@ beforeAll(() => {
       return Response.json(user);
     if (url.startsWith(`${SUPABASE_URL}/rest/v1/access_requests`))
       return Response.json(accessRow);
+    if (url.startsWith(REDIS_URL)) {
+      redisBodies.push(String(init?.body));
+      const answer = { result: [messagesUsed, 40] };
+      return Response.json(url.endsWith("/pipeline") ? [answer] : answer);
+    }
     backendCalls += 1;
     backendHeaders = new Headers(init?.headers);
     if (url.includes("/unreachable"))
@@ -298,6 +307,54 @@ test("a granted user's wizard request is forwarded with the user's id", async ()
   expect(read.status).toBe(200);
   expect(backendHeaders?.get("x-gaik-wizard-user")).toBe("u1");
   expect(backendCalls).toBe(2);
+});
+
+test("without Redis a granted user's message is forwarded", async () => {
+  accessRow = { status: "approved", wizard_access: true };
+  const response = await post("https://demo.test/api/wizard/message/abc", {
+    cookie: sessionCookie("r1", fresh()),
+  });
+  expect(response.status).toBe(200);
+  expect(backendCalls).toBe(1);
+});
+
+test("a wizard message over the user's day is refused before the backend", async () => {
+  accessRow = { status: "approved", wizard_access: true };
+  process.env.UPSTASH_REDIS_REST_URL = REDIS_URL;
+  process.env.UPSTASH_REDIS_REST_TOKEN = "test-token";
+  redisBodies = [];
+  const cookie = sessionCookie("r1", fresh());
+  const message = () =>
+    post("https://demo.test/api/%77izard/message/abc", { cookie });
+  try {
+    messagesUsed = 40;
+    expect((await message()).status).toBe(200);
+    expect(backendCalls).toBe(1);
+    // Counted for the signed-in user.
+    expect(redisBodies.some((b) => b.includes("gaik-demo:wizard-day:u1"))).toBe(
+      true,
+    );
+
+    messagesUsed = 41;
+    const refused = await message();
+    expect(refused.status).toBe(429);
+    expect(refused.headers.has("x-ratelimit-reset")).toBe(false);
+    expect((await refused.json()).error).toContain("today's messages");
+    expect(backendCalls).toBe(1);
+
+    // A new session and the session's files are no message.
+    const start = await post("https://demo.test/api/wizard/start", { cookie });
+    expect(start.status).toBe(200);
+    const files = await proxy(
+      new NextRequest("https://demo.test/api/wizard/files/abc", {
+        headers: { cookie },
+      }),
+    );
+    expect(files.status).toBe(200);
+  } finally {
+    delete process.env.UPSTASH_REDIS_REST_URL;
+    delete process.env.UPSTASH_REDIS_REST_TOKEN;
+  }
 });
 
 test("the grant alone does not run the wizard for a user who is not approved", async () => {
