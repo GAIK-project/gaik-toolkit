@@ -323,6 +323,9 @@ test("a wizard message over the user's day is refused before the backend", async
   process.env.UPSTASH_REDIS_REST_URL = REDIS_URL;
   process.env.UPSTASH_REDIS_REST_TOKEN = "test-token";
   redisBodies = [];
+  // A user of this run's own: the limiter remembers who is over the limit.
+  const { id } = user;
+  user.id = `limited-${crypto.randomUUID()}`;
   const cookie = sessionCookie("r1", fresh());
   const message = () =>
     post("https://demo.test/api/%77izard/message/abc", { cookie });
@@ -330,10 +333,12 @@ test("a wizard message over the user's day is refused before the backend", async
     messagesUsed = 40;
     expect((await message()).status).toBe(200);
     expect(backendCalls).toBe(1);
-    // Counted for the signed-in user.
-    expect(redisBodies.some((b) => b.includes("gaik-demo:wizard-day:u1"))).toBe(
-      true,
+    // Counted for the signed-in user, against the default of 40 in a day.
+    const counted = redisBodies.find((b) =>
+      b.includes(`gaik-demo:wizard-day:${user.id}`),
     );
+    expect(counted).toMatch(/\b40\b/);
+    expect(counted).toContain("86400000");
 
     messagesUsed = 41;
     const refused = await message();
@@ -352,6 +357,7 @@ test("a wizard message over the user's day is refused before the backend", async
     );
     expect(files.status).toBe(200);
   } finally {
+    user.id = id;
     delete process.env.UPSTASH_REDIS_REST_URL;
     delete process.env.UPSTASH_REDIS_REST_TOKEN;
   }
