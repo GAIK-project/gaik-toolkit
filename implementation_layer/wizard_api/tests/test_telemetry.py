@@ -717,6 +717,48 @@ def test_a_chat_request_that_names_no_user_records_no_text(client, monkeypatch, 
 
 
 @requires_postgres
+def test_the_recorded_reply_is_the_one_the_transcript_keeps_with_its_stopped_note(
+    client, monkeypatch, spans
+):
+    import json
+
+    async def fake_get_or_create_session(session_id, output_dir, locale=None, **kwargs):
+        return {"lock": asyncio.Lock()}
+
+    async def stopped_stream(agent, message, parts):
+        parts.append("Aloitan työn")
+        yield agent_service.sse({"delta": "Aloitan työn"})
+        yield agent_service.sse({"stopped": True, "tool": None})
+
+    monkeypatch.setattr(agent_service, "get_or_create_session", fake_get_or_create_session)
+    monkeypatch.setattr(agent_service, "stream_turn_for", stopped_stream)
+    monkeypatch.setenv("WIZARD_AIOPS_RECORD_TEXT", "1")
+    headers = {"X-Wizard-User-Id": "text-user"}
+    sid = client.post(
+        "/sessions",
+        json={
+            "user_id": "text-user",
+            "title": "T",
+            "aiops_recording": "stored",
+            "aiops_notice_version": 2,
+        },
+    ).json()["id"]
+
+    client.post(
+        f"/sessions/{sid}/chat", json={"message": "Tee tämä", "locale": "fi"}, headers=headers
+    )
+
+    user, reply = client.get(f"/sessions/{sid}", headers=headers).json()["metadata"]["messages"]
+    assert reply["content"] == f"Aloitan työn\n\n{agent_service.stopped_note('fi')}"
+    (turn,) = spans("wizard.turn")
+    (said,) = json.loads(turn.attributes["mlflow.spanInputs"])["messages"]
+    (answered,) = json.loads(turn.attributes["mlflow.spanOutputs"])["messages"]
+    # The same two texts the user sees in the conversation, the server's note included.
+    assert said["content"] == user["content"] == "Tee tämä"
+    assert answered["content"] == reply["content"]
+
+
+@requires_postgres
 def test_a_session_answered_in_its_chat_records_text_by_the_notice_it_answered(
     client, monkeypatch, spans
 ):
