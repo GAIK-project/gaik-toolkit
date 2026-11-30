@@ -36,8 +36,9 @@ Collector processing is a backstop, not the primary control.
 
 The one exception is the wizard API (`wizard-v2-api`): on a chat turn's spans it sends the text of the
 user's message and of the reply as `mlflow.spanInputs` and `mlflow.spanOutputs`, and only for a session
-whose user allowed storing that text. The collector passes those two attributes from that service on
-those two spans, and deletes them everywhere else.
+whose user allowed storing that text. The collector passes those two attributes on those two spans
+when they come in by the wizard API's own token-checked way in (port 4321), and deletes them
+everywhere else: the service name alone, which any producer can write, does not keep them.
 
 ## Storage guarantees
 
