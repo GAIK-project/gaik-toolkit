@@ -99,6 +99,30 @@ def find_questions(sample_dir: Path) -> tuple:
     return questions, names
 
 
+def answer_citations(result) -> list:
+    """The passages the answer cites, as {"document", "page", "quote"}; [] when it cites none.
+
+    Read with care: a gaik release without citations, or with a value of another
+    shape, gives [] and the answer is still written.
+    """
+    found = getattr(result, "citations", None)
+    if not isinstance(found, (list, tuple)):
+        return []
+    shown = []
+    for item in found[:20]:
+        name = getattr(item, "document_name", None)
+        page = getattr(item, "page_number", None)
+        text = getattr(getattr(item, "document", None), "page_content", None)
+        shown.append(
+            {
+                "document": name if isinstance(name, str) else "",
+                "page": page if isinstance(page, (int, str)) and not isinstance(page, bool) else None,
+                "quote": " ".join(text.split())[:300] if isinstance(text, str) else "",
+            }
+        )
+    return shown
+
+
 def generate_synthetic_docs(sample_dir: Path) -> list:
     """Generate minimal synthetic PDF documents for testing.
 
@@ -217,7 +241,11 @@ def main() -> None:
             print(f"\nAnswer: {len(str(answer))} characters (run with --verbose to print it)")
         output_path = output_dir / "query_result.json"
         output_path.write_text(
-            json.dumps({"query": args.query, "answer": answer}, indent=2, ensure_ascii=False),
+            json.dumps(
+                {"query": args.query, "answer": answer, "citations": answer_citations(result)},
+                indent=2,
+                ensure_ascii=False,
+            ),
             encoding="utf-8",
         )
         print(f"\nResult saved to: {output_path}")
@@ -233,7 +261,9 @@ def main() -> None:
                 print(f"\nAnswer: {answer}")
             else:
                 print(f"\nAnswer: {len(str(answer))} characters (run with --verbose to print it)")
-            session_results.append({"query": query, "answer": answer})
+            session_results.append(
+                {"query": query, "answer": answer, "citations": answer_citations(result)}
+            )
 
         if questions is not None:
             # Nobody types these questions here: as with --query, the answers go to
