@@ -192,6 +192,69 @@ run or any other producer. Whoever holds it is the wizard API to the collector. 
 wizard API sends (numbers, traces without text, logs) arrives by either way in; other producers
 stay on the shared one and change nothing.
 
+### Switching over
+
+Nothing stops while this is done. The shared way in stays open, and an instance keeps sending there
+until its own step; what it sends there in the meantime arrives as before, without message text.
+Run from `gaik-aiops/`, logged in to both projects.
+
+1. **The token**, before the collector is rolled out: its new pod does not start without the Secret
+   (the old pod keeps running meanwhile). The script adds what is missing and keeps every Secret
+   that exists:
+
+   ```bash
+   oc project gaik-aiops
+   deploy/k8s/stack/overlays/rahti/create-secrets.sh        # "created aiops-otlp-wizard-api", the rest "kept"
+   ```
+
+2. **The collector**: apply the overlay and wait for the new pod.
+
+   ```bash
+   oc kustomize --load-restrictor LoadRestrictionsNone deploy/k8s/stack/overlays/rahti | oc apply -f -
+   oc rollout status deployment/otel-collector
+   ```
+
+3. **Check both ways in.** The shared one still takes a test event (`send-test-event.sh` with
+   `OTLP_ENDPOINT=https://otlp-gaik-aiops.2.rahtiapp.fi` and `OTLP_TOKEN`, as before), and the new
+   one answers 401 to a request without a token:
+
+   ```bash
+   curl -s -o /dev/null -w '%{http_code}\n' -X POST -H 'Content-Type: application/json' -d '{}' \
+     https://otlp-wizard-api-gaik-aiops.2.rahtiapp.fi/v1/traces
+   ```
+
+   The wizard's dashboards keep showing every instance: none has been touched yet.
+
+4. **s4**: copy the token into the wizard's project as a Secret of its own, without printing it, and
+   point the api container at the new address and the new Secret in one command (one rollout):
+
+   ```bash
+   printf 'apiVersion: v1\nkind: Secret\nmetadata:\n  name: wizard-v2-api-otlp\ntype: Opaque\nstringData:\n  OTEL_EXPORTER_OTLP_HEADERS: "Authorization=Bearer%%20%s"\n' \
+     "$(oc extract secret/aiops-otlp-wizard-api -n gaik-aiops --keys=token --to=-)" | oc create -n gaik -f -
+   oc set env deployment/wizard-v2-s4-api -n gaik -c wizard-v2-s4-api --from=secret/wizard-v2-api-otlp \
+     OTEL_EXPORTER_OTLP_ENDPOINT=https://otlp-wizard-api-gaik-aiops.2.rahtiapp.fi
+   oc rollout status deployment/wizard-v2-s4-api -n gaik
+   ```
+
+   Then use s4 once and check that it still arrives: the *Wizard operations* dashboard with
+   Environment `s4` shows the requests, and MLflow's `wizard-v2-api` experiment has the new trace
+   (``tags.`deployment.environment.name` = 's4'``).
+
+5. **staging**, after announcing it: the same `oc set env` on its api deployment, with the same
+   Secret (create it the same way if that instance runs in another project), and the same check.
+
+6. **Message text**, only now and one instance at a time: `WIZARD_AIOPS_RECORD_TEXT=1` as above. A
+   chat turn of a session whose user allowed storing the text then shows its Request and Response in
+   MLflow.
+
+To go back at any step, point the instance at the shared way in again: the same `oc set env` with
+its earlier Secret and `OTEL_EXPORTER_OTLP_ENDPOINT=https://otlp-gaik-aiops.2.rahtiapp.fi`. Its
+numbers and traces arrive as before; its message text is dropped again.
+
+A new instance of the wizard API starts at step 4. To change the token, replace
+`aiops-otlp-wizard-api`, restart the collector, and give each instance's Secret the new value; in
+between, the instances are refused (401) and their monitoring pauses, so do it in one go.
+
 ## Changing Secrets
 
 `create-secrets.sh` never replaces a Secret. The database passwords are set when Postgres first
