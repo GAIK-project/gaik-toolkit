@@ -87,7 +87,8 @@ test.describe("BPMN decisions (stack)", () => {
       return [attr("sourceRef"), attr("targetRef"), attr("name")].join(" ");
     });
     expect(flows).toContain(`${GATEWAY} Activity_review Varma`);
-    expect(flows).toContain(`${GATEWAY} EndEvent_success Epävarma`);
+    // A branch to "end" stops the case in its own end event, not in the success end.
+    expect(flows).toContain(`${GATEWAY} EndEvent_decision_varma Epävarma`);
     await page.getByTestId("flow-step-list").locator("li").nth(1).getByRole("button").first().click();
     await expect(page.locator('.djs-context-pad .entry[data-action="append"]')).toBeVisible();
     await expect(page.locator('.djs-context-pad .entry[data-action="gaik-add-decision"]')).toHaveCount(0);
