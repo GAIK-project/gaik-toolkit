@@ -83,12 +83,12 @@ def test_provider_model_allowlists(monkeypatch) -> None:
         "openai": (
             "gpt-6-luna",
             "gpt-6-sol",
-            "gpt-5.6-terra",
+            "gpt-6.2-sol",
         ),
         "azure": (
             "gpt-6-luna",
             "gpt-6-sol",
-            "gpt-5.6-terra",
+            "gpt-6.2-sol",
         ),
         "claude": ("claude-sonnet-5-5", "claude-haiku-5-5"),
         "google": ("gemini-3.8-flash", "gemini-4-argon", "gemini-4-carbon"),

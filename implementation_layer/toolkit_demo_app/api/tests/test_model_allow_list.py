@@ -65,17 +65,17 @@ def test_a_model_the_route_does_not_offer_is_refused(server_env):
 
 
 def test_a_team_only_model_needs_the_team_tier(server_env):
-    assert allow.is_team_only("gpt-6-astra")
+    assert allow.is_team_only("gpt-6.2-astra")
     offered = allow.chat_models()
-    assert offered[0] == "gpt-6-luna" and "gpt-6-astra" in offered
+    assert offered[0] == "gpt-6-luna" and "gpt-6.2-astra" in offered
     # The report demos run on the server's provider only.
     assert not any(m.startswith("claude-") for m in offered)
     with pytest.raises(HTTPException) as refused:
-        allow.check_model("gpt-6-astra", offered)
+        allow.check_model("gpt-6.2-astra", offered)
     assert refused.value.status_code == 403
     token = settings._staff.set(True)
     try:
-        allow.check_model("gpt-6-astra", offered)
+        allow.check_model("gpt-6.2-astra", offered)
     finally:
         settings._staff.reset(token)
 
@@ -86,9 +86,9 @@ def test_a_team_only_model_stays_so_without_its_providers_credentials(server_env
     assert allow.is_team_only("claude-sonnet-5-5")  # only GPT-6 Luna and Haiku are open
     assert not allow.is_team_only("claude-haiku-5-5")
     assert allow.is_team_only("gpt-5.6-terra")  # not in any list: for the team too
-    monkeypatch.setenv("DEMO_SERVER_MODELS", "azure:gpt-6-sol,azure:gpt-6-astra")
+    monkeypatch.setenv("DEMO_SERVER_MODELS", "azure:gpt-6-sol,azure:gpt-6.2-astra")
     assert allow.is_team_only("claude-opus-5-5")  # not listed: not open
-    assert not allow.is_team_only("gpt-6-astra")  # listed without :staff
+    assert not allow.is_team_only("gpt-6.2-astra")  # listed without :staff
     assert not allow.is_team_only("gpt-6-luna")  # the server's own model
 
 
@@ -131,7 +131,7 @@ def test_a_team_default_stays_where_the_provider_has_no_open_model(server_env, m
 
 
 def test_the_report_demos_keep_their_defaults(server_env):
-    assert "gpt-5.5-deployment" in allow.chat_models()  # Report Writer review default
+    assert "gpt-6-luna" in allow.chat_models()  # Report Writer writer default
     assert {"gpt-4o-transcribe", "whisper-1"} <= set(allow.transcription_models())
 
 
@@ -166,7 +166,7 @@ async def test_the_vision_catalogue_lists_team_only_models_for_the_team(server_e
     assert everyone["openai"] == ["gpt-6-luna"]
     assert everyone["claude"] == ["claude-haiku-5-5"]
     assert "claude-sonnet-5-5" in team["claude"]
-    assert {"gpt-6-sol", "gpt-5.6-terra"} <= set(team["openai"])
+    assert {"gpt-6-sol", "gpt-6.2-sol"} <= set(team["openai"])
 
 
 @pytest.mark.asyncio
@@ -183,7 +183,7 @@ async def test_a_report_run_refuses_a_writer_model_the_demo_does_not_offer(serve
     assert response.status_code == 422
     detail = response.json()["detail"]
     assert "writer model" in detail and "gpt-6-luna" in detail
-    assert "gpt-6-astra" not in detail  # team-only names are listed for the team only
+    assert "gpt-6.2-astra" not in detail  # team-only names are listed for the team only
 
 
 @pytest.mark.asyncio
@@ -201,7 +201,7 @@ async def test_the_model_list_names_what_the_report_fields_accept(server_env, mo
     assert everyone["chat"][0] == "gpt-6-luna"
     # A further deployment is for the team, like any model outside the open list.
     assert "extra-deployment" in team["chat"] and "extra-deployment" not in everyone["chat"]
-    assert "gpt-6-astra" in team["chat"] and "gpt-6-astra" not in everyone["chat"]
+    assert "gpt-6.2-astra" in team["chat"] and "gpt-6.2-astra" not in everyone["chat"]
     assert set(everyone["chat"]) == {m for m in team["chat"] if not allow.is_team_only(m)}
     assert "gpt-4o-transcribe" in everyone["transcription"]
     for name in everyone["chat"]:

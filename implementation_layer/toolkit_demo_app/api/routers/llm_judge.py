@@ -64,7 +64,7 @@ ScoringMode = Literal["severity", "likert_1_5", "additive"]
 DEFAULT_PANEL_JUDGES: tuple[dict[str, str], ...] = (
     {"provider": "openai", "model": "gpt-6-luna"},
     {"provider": "openai", "model": "gpt-6-sol"},
-    {"provider": "openai", "model": "gpt-5.6-terra"},
+    {"provider": "openai", "model": "gpt-6.2-sol"},
 )
 # One panel request is one demo run, also on the trial allowance, so it calls a
 # bounded number of judges; the demo's own panel sends three.
