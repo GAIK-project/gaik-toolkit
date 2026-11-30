@@ -964,3 +964,16 @@ def test_an_ended_span_is_not_named_an_agent(spans):
 
     (request,) = spans("request")
     assert "gaik.agent.model" not in request.attributes
+
+
+@pytest.mark.parametrize(
+    ("value", "on"), [(None, False), ("", False), ("0", False), ("true", False), ("1", True)]
+)
+def test_message_text_is_off_unless_the_deployment_switches_it_on(monkeypatch, value, on):
+    from wizard_api import config
+
+    if value is None:
+        monkeypatch.delenv("WIZARD_AIOPS_RECORD_TEXT", raising=False)
+    else:
+        monkeypatch.setenv("WIZARD_AIOPS_RECORD_TEXT", value)
+    assert config.trace_text_enabled() is on
