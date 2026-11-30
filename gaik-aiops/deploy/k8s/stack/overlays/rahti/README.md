@@ -21,6 +21,7 @@ its quota.
 | `send-test-event.sh` | Sends one test event and prints its trace id |
 | `otlp-ingress.yaml`, `otlp-ingress-collector.yaml`, `patch-otlp-ingress.yaml` | The token-checked OTLP way in for producers in other projects (M2) |
 | `otlp-wizard-api.yaml` | The wizard API's own token-checked way in: the only one message text passes from |
+| `remove_session_traces.py` | Finds one wizard session's traces in MLflow and deletes them, for a user's removal request |
 
 ## Deploy
 
@@ -264,6 +265,79 @@ A new instance of the wizard API starts at step 4. To change the token, replace
 then give the Secret in the wizard's project the new value and restart every api deployment that
 reads it (`oc rollout restart deployment/<api> -n gaik`): a pod reads its Secret only when it
 starts. In between, the instances are refused (401) and their monitoring pauses, so do it in one go.
+
+## Removing one session's traces
+
+A user can ask for what was stored of a session for monitoring to be removed; the wizard's privacy
+notice sends them to its contact for that. A trace in MLflow names no account and no session id. It
+carries the session's pseudonym, the keyed hash the collector makes of the session id, so removal
+goes by session id, one session at a time.
+
+### What is needed from the user
+
+- **The session's id.** It is the last part of the session's address (`/sessions/<id>`), and
+  `session_id` in the `session.json` of the session's download.
+- **Or the account's e-mail address and the environment** (s4, staging), while the session still
+  exists: `python -m wizard_api.session_admin list <e-mail>` in that instance's api pod lists the
+  account's sessions with their ids (the wizard API's README, "Deleting a session").
+- The time of the conversation is not needed to find the traces. It is a check that those found are
+  the ones meant: the tool prints each trace's time.
+
+If the user also wants the session itself deleted, note its id first and delete it after: once it is
+gone, the account no longer leads to the id.
+
+### When the session is already gone
+
+A session is removed by its user, by an operator, or by the nightly clean-up when nobody has
+changed it for 90 days. What was stored for monitoring stays in MLflow.
+
+- **With the session's id, removal works as before.** The pseudonym is made from the id and the
+  key; the session itself is not looked up.
+- **Without the id, it cannot be done.** The wizard's database no longer has the session, and
+  nothing in MLflow names an account, so the session's traces cannot be told from other users'.
+  They stay until traces are removed by age. Tell the user so; do not guess from times or wording.
+
+It also needs the pseudonym key that was in use when the traces were stored: a changed key
+("Changing Secrets") cuts the link to everything stored before it.
+
+### Steps
+
+Run from `gaik-aiops/`, as a member of the `gaik-aiops` project. MLflow's public address refuses
+deletes, so the tool goes through a port-forward. The key is read from the Secret into the
+command's environment; it is neither typed nor printed.
+
+1. In a second terminal: `oc port-forward svc/mlflow 5000:5000 -n gaik-aiops`.
+2. **List**, which deletes nothing:
+
+   ```bash
+   PSEUDONYM_KEY="$(oc extract secret/aiops-pseudonym -n gaik-aiops --keys=key --to=-)" \
+     python3 deploy/k8s/stack/overlays/rahti/remove_session_traces.py <session id>
+   ```
+
+   It prints the session's pseudonym and every trace MLflow holds under it, with its time and
+   experiment, never the text. Compare the number and the times with what the user told you.
+   "0 trace(s)" means that nothing of that session is stored: its user did not allow storing, the id
+   is another session's, or the traces were stored under an earlier key.
+3. **Delete**: the same command with `--apply` at the end. It deletes the traces listed, searches
+   again and ends with "Checked: MLflow holds no trace under this session now." If any trace is
+   still there it names it and exits with an error; run it again, and look at MLflow's log if that
+   repeats.
+4. **Confirm**: run the listing of step 2 once more; it says "0 trace(s)".
+5. Stop the port-forward. Record the request where the organisation keeps such requests: who
+   asked, the session id, the day, and how many traces were deleted. Not the text.
+
+### What this removes, and what it does not
+
+- Removed: the session's traces, with the text of messages and replies on them, their numbers and
+  the scores stored on them. Tried on the compose stack: after the delete, neither the traces' ids
+  nor their text were left in MLflow's database or its file store, and another session's traces
+  were untouched.
+- Not touched: the stack's other stores (log and audit records in Postgres, numbers in
+  Prometheus). They hold no message text by design.
+- A backup or snapshot of MLflow's database or volume taken before the removal still holds the
+  traces until it expires. This stack's manifests make none.
+- The conversation in the wizard's own database is the session itself; it goes when the session is
+  deleted.
 
 ## Changing Secrets
 
