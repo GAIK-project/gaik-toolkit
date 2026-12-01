@@ -20,6 +20,7 @@ import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { modelLabel } from "@/lib/model-labels";
 import { apiFetch, RateLimitError } from "@/lib/api-client";
 import { downloadBlob } from "@/lib/download";
 import { parseSSEEvents } from "@/lib/sse";
@@ -870,11 +871,11 @@ document = result.to_markdown()  # "Source: <url>" per page`}
                       <p className="text-muted-foreground text-xs">
                         {table.rows.length}{" "}
                         {table.rows.length === 1 ? "record" : "records"} from{" "}
-                        {pages.length} pages (
+                        {pages.length} {pages.length === 1 ? "page" : "pages"} (
                         {state.extraction.documentChars.toLocaleString("en")}{" "}
                         characters)
                         {state.extraction.model
-                          ? ` · ${state.extraction.model}`
+                          ? ` · ${modelLabel(state.extraction.model)}`
                           : ""}
                       </p>
                     </>
@@ -1045,7 +1046,8 @@ document = result.to_markdown()  # "Source: <url>" per page`}
           {state.phase === "done" && pages.length > 0 && !state.error && (
             <p className="text-muted-foreground flex items-center gap-1.5 text-xs">
               <Check className="size-3.5 text-teal-600" />
-              Crawled {pages.length} pages in {state.stats?.durationS ?? 0} s
+              Crawled {pages.length} {pages.length === 1 ? "page" : "pages"} in{" "}
+              {state.stats?.durationS ?? 0} s
               {skipped.length ? `, skipped ${skipped.length}` : ""}. Click a
               node or a page to read its Markdown.
             </p>

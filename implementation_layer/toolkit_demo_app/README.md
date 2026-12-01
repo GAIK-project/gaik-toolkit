@@ -81,9 +81,16 @@ text layer. It roughly triples the output tokens of an extraction.
     and another user's session answers 404.
   - At most `WIZARD_MAX_SESSIONS` (3) sessions run at once, one per user, each with at
     most `WIZARD_MAX_MESSAGES` (60) messages. A session idle for 30 minutes is ended.
+  - A user sends at most `WIZARD_MESSAGES_PER_DAY` (40, set on the frontend) messages a
+    day (UTC), whatever the number of sessions; `proxy.ts` counts them in Upstash Redis
+    (`lib/wizard-limit.ts`).
   - `WIZARD_AGENT_MAX_BUDGET_USD`, off unless set, stops a session's agent when the CLI's
     estimated cost reaches it; the session then takes no more messages, and its files
     stay to download.
+  - The admin account (`DEMO_USER_NAME`) has no cost limit and no daily limit.
+  - `/admin` shows each granted user's sessions, messages and estimated cost, and the
+    cost of all users, and resets a user's messages of the day. The cost is the CLI's
+    estimate; a session's last reply, cut off midway, may be missing from it.
   - Attachments (5 per message, 10 MB each) are checked for type, size and content
     before a parser or a model reads them, and reach the agent marked as data.
   - A session's workspace and download archives are removed when it ends or goes idle.
@@ -116,7 +123,7 @@ can switch among the server's own models without a key. `GET /api/model-settings
 lists them, and the API checks the `x-gaik-server-model` header against that list.
 Everyone signed in may run the open models: GPT-6 Luna, Claude Haiku 5.5 and the CSC Aitta
 models (Gemma 4 31B, gpt-oss 120B), which CSC hosts at no cost. Every other model (GPT-6 Sol,
-GPT-6.1 and 6.2 Sol, GPT-6 Astra, Claude Sonnet 5.5 and Opus 5.5, the Gemini models) is
+GPT-6.2 Sol, GPT-6.2 Astra, Claude Sonnet 5.5 and Opus 5.5, the Gemini models) is
 for the GAIK team only: the admin, and among approved accounts the `DEMO_USER_NAME`
 account, `haaga-helia.fi` addresses and anyone in `MODEL_STAFF_EMAILS`. Sign-up does not
 confirm the address, so an account waiting for approval gets the open models whatever its
@@ -148,8 +155,7 @@ names), whatever credentials the server has; speech-to-text models are not limit
 offer the Vision Extractor's model list; the Report Writer, Report Writer v2, Source
 Normalizer, Knowledge Curator and Knowledge Synthesis offer the server's model, the
 listed models on the same provider and `DEMO_EXTRA_CHAT_MODELS` (default
-`gpt-6-luna,gpt-5.5-deployment`, the Report Writer page's writer default and a review
-deployment for the team), and for
+`gpt-6-luna`, the Report Writer page's writer default), and for
 transcription `DEMO_TRANSCRIPTION_MODELS` (default
 `gpt-4o-transcribe,gpt-4o-mini-transcribe,whisper-1,whisper`).
 Another name is refused with a 422, which lists the names that work, before any model call.
@@ -210,8 +216,8 @@ OpenAI and Aitta endpoints are fixed. Azure accepts public HTTPS resource hosts 
 
 Server defaults accept `DEMO_LLM_PROVIDER` and `DEMO_LLM_MODEL`; otherwise the toolkit's
 provider environment model is preserved. The library default for OpenAI/Azure is `gpt-6-luna`; the demo server runs `gpt-6-sol` through `DEMO_LLM_MODEL`.
-Azure model values are deployment names. `gpt-6-sol`, `gpt-6-astra`, and the `gpt-5.6`
-family can be selected where available. Vision Extractor's server-side menu can be set
+Azure model values are deployment names, so the server's Azure resource needs a deployment
+named like each GPT model in the menu. Vision Extractor's server-side menu can be set
 with comma-separated `DEMO_OPENAI_MODELS`, `DEMO_CLAUDE_MODELS`, and `DEMO_GOOGLE_MODELS`
 (default `gemini-3.8-flash,gemini-4-argon,gemini-4-carbon`, the Gemini 4 models for the team
 only). With a CSC Aitta model picked, the Vision Extractor refuses to run: on 2026-11-19 Gemma 4

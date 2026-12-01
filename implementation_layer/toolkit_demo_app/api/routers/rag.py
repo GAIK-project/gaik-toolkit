@@ -71,7 +71,7 @@ _USAGE: dict[str, list] = {}
 # when the visitor asks. One left behind goes after an hour without use, and the number
 # kept is capped, so the pod's memory stays bounded.
 COLLECTION_IDLE_SECONDS = 60 * 60
-MAX_COLLECTIONS = 40
+MAX_COLLECTIONS = 100
 COLLECTION_SWEEP_SECONDS = 600
 
 # Concurrency control: per-collection locks to prevent race conditions

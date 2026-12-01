@@ -903,7 +903,10 @@ export default function KnowledgeCuratorPage() {
                       {dropped.length} dropped
                     </Badge>
                   )}
-                  <Badge variant="outline" className="font-normal">
+                  <Badge
+                    variant="outline"
+                    className="max-w-full shrink font-normal whitespace-normal"
+                  >
                     {usage && Object.keys(usage).length > 0
                       ? Object.entries(usage)
                           .map(([k, v]) => `${k} ${v.toLocaleString("en-US")}`)

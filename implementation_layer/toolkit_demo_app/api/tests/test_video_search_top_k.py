@@ -45,3 +45,35 @@ def test_a_top_k_in_range_reaches_the_store(client):
 
     assert response.status_code == 200
     assert seen == [5]
+
+
+@pytest.mark.parametrize(
+    ("similar", "keyword", "expected"), [([], [], 0), (["hit"], [], 1), ([], ["hit"], 1)]
+)
+def test_hybrid_search_returns_nothing_when_neither_search_has_a_hit(
+    monkeypatch, similar, keyword, expected
+):
+    thresholds = []
+
+    def search_semantic(embedding, *, top_k, threshold, filters=None):
+        thresholds.append(threshold)
+        return similar
+
+    document = SimpleNamespace(page_content="text", metadata={"start_seconds": 0, "end_seconds": 1})
+    store = SimpleNamespace(
+        search_semantic=search_semantic,
+        search_keyword=lambda query, *, top_k, filters=None: keyword,
+        search_hybrid=lambda *args, **kwargs: [(document, 0.008)],
+    )
+    monkeypatch.setattr(video_search, "_get_store", lambda: store)
+    monkeypatch.setattr(
+        video_search, "_get_embedder", lambda: SimpleNamespace(embed_query=lambda query: [0.0])
+    )
+    app = FastAPI()
+    app.include_router(video_search.router, prefix="/video")
+
+    response = TestClient(app).post("/video/search", data={"query": "xqzvbn plmokn"})
+
+    assert response.status_code == 200, response.text
+    assert response.json()["total_results"] == expected
+    assert thresholds == [video_search.MIN_SIMILARITY]

@@ -17,6 +17,25 @@ logger = logging.getLogger("demo_api.errors")
 _COMPONENT_MESSAGE_MAX = 300
 
 
+UNREADABLE_PDF = "The PDF could not be opened. It may be damaged: save it again and upload it."
+
+
+def is_unreadable_pdf(exc: BaseException | None) -> bool:
+    """True when ``exc``, or what it was raised from, is PyMuPDF failing to open a file."""
+    seen: set[int] = set()
+    while exc is not None and id(exc) not in seen:
+        if type(exc).__name__ in {"FileDataError", "EmptyFileError"}:
+            return True
+        seen.add(id(exc))
+        exc = exc.__cause__ or exc.__context__
+    return False
+
+
+def error_status(exc: BaseException) -> int:
+    """422 for a file the user has to replace, 500 for anything else."""
+    return 422 if is_unreadable_pdf(exc) else 500
+
+
 def public_error(exc: BaseException, what: str = "The request") -> str:
     """Log ``exc`` with a new error id and return a message that names only the id."""
     from .model_settings import request_model_settings

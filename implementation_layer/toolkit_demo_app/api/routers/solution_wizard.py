@@ -183,6 +183,8 @@ ZIP_DIR = Path(tempfile.gettempdir()) / "gaik-wizard-downloads"
 # Set by the frontend proxy (proxy.ts) from the signed-in user, never by the
 # browser: the proxy builds the backend request's headers itself.
 WIZARD_USER_HEADER = "x-gaik-wizard-user"
+# Set by the proxy for the team's own admin account: no cost limit.
+WIZARD_UNLIMITED_HEADER = "x-gaik-wizard-unlimited"
 
 
 def _count_env(name: str, default: int) -> int:
@@ -211,10 +213,15 @@ _NOT_A_COMMAND = "​"
 
 def _as_user_text(text: str) -> str:
     """The user's text as it goes to the agent: never one of the CLI's commands."""
-    return _NOT_A_COMMAND + text if text.lstrip().startswith("/") else text
+    # The CLI's trim also drops a byte order mark, which str.lstrip keeps.
+    return _NOT_A_COMMAND + text if re.match(r"[\s\ufeff]*/", text) else text
 
 
-BUDGET_STOP = "This session reached its cost limit. Download its files, then start a new session."
+BUDGET_STOP = (
+    "This session reached its cost limit. Download its files, then start a new session, "
+    "or run the wizard on your own computer with your own Claude account "
+    "(Both wizards, How to run it)."
+)
 
 
 def _agent_budget_usd() -> float | None:
@@ -449,7 +456,6 @@ def _extract_text(original_name: str, ext: str, file_bytes: bytes) -> str:
 
 
 NOT_CONFIGURED = "The first wizard is not set up on this server."
-
 # The agent's process needs the Foundry settings to reach its model and the
 # Azure OpenAI settings for the wizard's schema generation script. The API's
 # other credentials (databases, object storage, parser and speech services,
@@ -485,6 +491,9 @@ def _agent_env() -> dict[str, str]:
     env["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"] = (
         os.getenv("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC") or "1"
     )
+    # A message is text for the model only. File access goes through the agent's
+    # tools, where the guard decides; always on, whatever the environment says.
+    env["CLAUDE_CODE_DISABLE_FILE_MENTIONS"] = "1"
     return env
 
 
@@ -502,7 +511,12 @@ def _cli_home(session_id: str) -> Path:
     return WORKSPACES_DIR / ".cli" / session_id
 
 
-def _build_options(output_dir: Path, cli_home: Path) -> ClaudeAgentOptions:
+def _build_options(
+    output_dir: Path,
+    cli_home: Path,
+    *,
+    unlimited: bool = False,
+) -> ClaudeAgentOptions:
     if _TOOL_GUARD is None:
         logger.error("Solution Wizard is not configured: no agent_tool_guard.py in WIZARD_DIR")
         raise HTTPException(status_code=503, detail=NOT_CONFIGURED)
@@ -529,12 +543,14 @@ def _build_options(output_dir: Path, cli_home: Path) -> ClaudeAgentOptions:
         # the CLI's own approval, so it also decides the calls the CLI would
         # approve by itself.
         permission_mode="bypassPermissions",
+        # Prompts go to the model as written: the CLI expands nothing in them.
+        verbatim_prompts=True,
         # A hook that fails or times out refuses the call instead of letting it run.
         hooks={"PreToolUse": [HookMatcher(hooks=[guard.hook], on_failure="block")]},
         setting_sources=[],
         # Only the MCP servers given here, which is none.
         strict_mcp_config=True,
-        max_budget_usd=_agent_budget_usd(),
+        max_budget_usd=None if unlimited else _agent_budget_usd(),
         include_partial_messages=True,  # token-level streaming
     )
 
@@ -674,6 +690,23 @@ async def _receive_with_heartbeat(client: ClaudeSDKClient):
         drain_task.cancel()
 
 
+def _turn_cost_usd(session: dict, message: ResultMessage) -> float | None:
+    """What the session has cost since its last counted turn, or None for nothing.
+
+    ``total_cost_usd`` is the agent's running total and the CLI's estimate, so a turn
+    that was cut off is counted once a later one ends; the last one of a session
+    may stay uncounted.
+    """
+    total = getattr(message, "total_cost_usd", None)
+    if not isinstance(total, (int, float)) or not math.isfinite(total):
+        return None
+    cost = total - session.get("cost_usd", 0.0)
+    if cost <= 0:
+        return None
+    session["cost_usd"] = total
+    return cost
+
+
 async def _stream_turn(session: dict, *, _silent_retries: int = 0) -> AsyncGenerator[str, None]:
     """Stream one wizard turn as SSE. Ends at the turn's ResultMessage.
 
@@ -719,6 +752,9 @@ async def _stream_turn(session: dict, *, _silent_retries: int = 0) -> AsyncGener
                             {"name": block.name, "summary": _tool_summary(block)},
                         )
             elif isinstance(message, ResultMessage):
+                if (cost := _turn_cost_usd(session, message)) is not None:
+                    # Read by the proxy, which keeps each user's sum for /admin.
+                    yield sse_event("cost", {"usd": cost})
                 if message.is_error and message.subtype == "error_max_budget_usd":
                     # The CLI stopped the agent at its cost limit. The session
                     # takes no more messages; its files stay to download.
@@ -808,6 +844,7 @@ def _owned_session(session_id: str, owner: str) -> dict:
 @router.post("/start")
 async def start_session(
     owner: str = Header("", alias=WIZARD_USER_HEADER),
+    unlimited: str = Header("", alias=WIZARD_UNLIMITED_HEADER),
 ) -> StreamingResponse:
     """Create a session and stream the wizard's opening turn.
 
@@ -840,7 +877,7 @@ async def start_session(
         cli_home = _cli_home(session_id)
         # The options, and the guard with them, before anything is created: a
         # guard that cannot be built leaves nothing behind.
-        options = _build_options(output_dir, cli_home)
+        options = _build_options(output_dir, cli_home, unlimited=unlimited == "1")
         output_dir.mkdir(parents=True, exist_ok=True)
         cli_home.mkdir(parents=True, exist_ok=True)
 

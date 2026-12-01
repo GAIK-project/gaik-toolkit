@@ -209,6 +209,20 @@ export function parseBlocks(markdown: string): Block[] {
 const INLINE =
   /(!?\[([^\]]*)\]\(([^)\s]*)[^)]*\))|(\*\*([^*]+)\*\*)|(__([^_]+)__)|(`([^`]+)`)|(\*([^*\s][^*]*)\*)/g;
 
+// The characters a parser writes as HTML entities in its markdown.
+const ENTITIES: Record<string, string> = {
+  "&amp;": "&",
+  "&lt;": "<",
+  "&gt;": ">",
+  "&quot;": '"',
+  "&#39;": "'",
+  "&nbsp;": " ",
+};
+
+function decodeEntities(text: string): string {
+  return text.replace(/&(?:amp|lt|gt|quot|#39|nbsp);/g, (e) => ENTITIES[e]);
+}
+
 /** The inline marks of one line of text: bold, italic, code and links. */
 export function parseInline(text: string): Inline[] {
   const out: Inline[] = [];
@@ -228,7 +242,14 @@ export function parseInline(text: string): Inline[] {
     last = start + match[0].length;
   }
   if (last < text.length) out.push({ t: "text", text: text.slice(last) });
-  return out;
+  // Code keeps its entities and tags, as in markdown. A <br> is a line break.
+  return out.map((part) => {
+    if (part.t === "code") return part;
+    const text = decodeEntities(part.text.replace(BR_TAG, "\n"));
+    return part.t === "link"
+      ? { ...part, text, href: decodeEntities(part.href) }
+      : { ...part, text };
+  });
 }
 
 // A table cell writes its line breaks as <br>: markup, not text.
@@ -286,7 +307,10 @@ export function outlineOf(blocks: Block[]): Outline[] {
           {
             id: block.id,
             level: block.level,
-            text: block.text.replace(/[*_`]/g, ""),
+            text: parseInline(block.text)
+              .map((part) => part.text)
+              .join("")
+              .replace(/\n/g, " "),
           },
         ]
       : [],

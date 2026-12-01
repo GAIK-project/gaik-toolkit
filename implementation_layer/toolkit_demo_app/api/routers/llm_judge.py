@@ -64,7 +64,7 @@ ScoringMode = Literal["severity", "likert_1_5", "additive"]
 DEFAULT_PANEL_JUDGES: tuple[dict[str, str], ...] = (
     {"provider": "openai", "model": "gpt-6-luna"},
     {"provider": "openai", "model": "gpt-6-sol"},
-    {"provider": "openai", "model": "gpt-5.6-terra"},
+    {"provider": "openai", "model": "gpt-6.2-sol"},
 )
 # One panel request is one demo run, also on the trial allowance, so it calls a
 # bounded number of judges; the demo's own panel sends three.
@@ -353,7 +353,7 @@ async def validate_pdf(
             tmp_path = Path(tmp.name)
 
         try:
-            pages = _render_pdf_pages(content)
+            pages = await run_in_threadpool(_render_pdf_pages, content)
         except Exception as e:
             logger.warning("Cannot render the PDF: %s", type(e).__name__)
             raise HTTPException(
@@ -463,7 +463,8 @@ async def panel_text_pair(request: PanelTextPairRequest):
 
     for label, judge in built_judges:
         try:
-            verdict = judge.judge_text_pair(
+            verdict = await run_in_threadpool(
+                judge.judge_text_pair,
                 extracted_text=request.extracted_text,
                 expected_text=request.expected_text,
                 field_name=request.field_name,

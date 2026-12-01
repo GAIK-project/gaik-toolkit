@@ -11,6 +11,7 @@ from __future__ import annotations
 import fitz
 import pytest
 from api.routers import parser as route
+from api.utils.errors import UNREADABLE_PDF, is_unreadable_pdf
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from gaik.software_components.parsers import docling_api_client
@@ -156,3 +157,29 @@ def test_other_parsers_return_no_html(client) -> None:
     response = _post(client, "doc.pdf", _pdf(1), "application/pdf", "pymupdf")
 
     assert "html" not in response.json()
+
+
+def test_a_damaged_pdf_is_the_users_to_replace(client: TestClient, monkeypatch) -> None:
+    class FileDataError(RuntimeError):
+        """Named as PyMuPDF's: it keeps the file open on Windows until it is collected."""
+
+    async def run_parser(*args, **kwargs):
+        raise ValueError("PyMuPDF extraction failed") from FileDataError("/tmp/secret.pdf")
+
+    monkeypatch.setattr(route, "run_parser", run_parser)
+
+    response = _post(client, "broken.pdf", _pdf(1), "application/pdf", "pymupdf")
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == UNREADABLE_PDF
+
+
+def test_only_a_file_that_cannot_be_opened_is_called_damaged() -> None:
+    assert not is_unreadable_pdf(ValueError("PDF has no text layer"))
+    try:
+        try:
+            fitz.open(stream=b"%PDF-1.4 garbage", filetype="pdf")
+        except Exception as exc:
+            raise ValueError("wrapped") from exc
+    except ValueError as wrapped:
+        assert is_unreadable_pdf(wrapped)

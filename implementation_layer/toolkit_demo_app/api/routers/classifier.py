@@ -22,9 +22,9 @@ except ImportError:
     from api.utils.upload_check import upload_problem, without_image_metadata
 
 try:
-    from utils.errors import error_detail
+    from utils.errors import error_detail, error_status
 except ImportError:
-    from api.utils.errors import error_detail
+    from api.utils.errors import error_detail, error_status
 
 router = APIRouter()
 
@@ -106,6 +106,6 @@ async def classify_document(
             status_code=500, detail=error_detail(e, "Loading the classifier")
         ) from e
     except Exception as e:
-        raise HTTPException(status_code=500, detail=provider_error_detail(e)) from e
+        raise HTTPException(status_code=error_status(e), detail=provider_error_detail(e)) from e
     finally:
         Path(tmp_path).unlink(missing_ok=True)

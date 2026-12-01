@@ -35,7 +35,7 @@ export function deploymentFor(configured: string, staff: boolean): string {
 
 /**
  * The GAIK team may run every server model; everyone else the open ones
- * (openModels). The team: the admin, and among approved accounts the shared demo
+ * (openModels). The team: the admin, and among approved accounts the team's own
  * account (DEMO_USER_NAME), haaga-helia.fi addresses and anyone listed in
  * MODEL_STAFF_EMAILS (comma-separated, set on the deployment, not in the repo).
  *

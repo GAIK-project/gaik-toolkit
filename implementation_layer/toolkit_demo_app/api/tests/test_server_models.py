@@ -55,7 +55,7 @@ def test_lists_only_providers_with_credentials_default_first(server_env, monkeyp
     assert not any(i.startswith(("vertex:", "google:")) for i in ids)
     assert models["anthropic_foundry:claude-haiku-5-5"].label == "Claude Haiku 5.5"
     assert models["anthropic_foundry:claude-haiku-5-5"].audio is False
-    assert models["azure:gpt-6-astra"].staff and not models["azure:gpt-6-luna"].staff
+    assert models["azure:gpt-6.2-astra"].staff and not models["azure:gpt-6-luna"].staff
     # Open to everyone: GPT-6 Luna and Claude Haiku; the rest is for the team.
     assert models["azure:gpt-6-sol"].staff and models["anthropic_foundry:claude-sonnet-5-5"].staff
     assert not models["anthropic_foundry:claude-haiku-5-5"].staff
@@ -76,26 +76,26 @@ def test_lists_only_providers_with_credentials_default_first(server_env, monkeyp
 
 def test_env_list_overrides_and_still_needs_credentials(server_env, monkeypatch):
     monkeypatch.setenv(
-        "DEMO_SERVER_MODELS", "azure:gpt-6-sol, vertex:gemini-x, azure:gpt-6-astra:staff"
+        "DEMO_SERVER_MODELS", "azure:gpt-6-sol, vertex:gemini-x, azure:gpt-6.2-astra:staff"
     )
     models = settings.server_models()
     # The server's own model (AZURE_DEPLOYMENT) always leads, even when unlisted.
     assert [(m.id, m.staff) for m in models] == [
         ("azure:gpt-6-luna", False),
         ("azure:gpt-6-sol", False),
-        ("azure:gpt-6-astra", True),
+        ("azure:gpt-6.2-astra", True),
     ]
 
 
 def test_a_team_model_as_server_default_leads_for_the_team_only(server_env, monkeypatch):
     # Outside the team a request with no choice runs on GPT-6 Luna, which leads the list.
-    monkeypatch.setenv("DEMO_LLM_MODEL", "gpt-6-astra")
+    monkeypatch.setenv("DEMO_LLM_MODEL", "gpt-6.2-astra")
     models = settings.server_models()
     assert models[0].id == "azure:gpt-6-luna" and not models[0].staff
-    assert next(m for m in models if m.id == "azure:gpt-6-astra").staff
+    assert next(m for m in models if m.id == "azure:gpt-6.2-astra").staff
     token = settings._staff.set(True)
     try:
-        assert settings.server_models()[0].id == "azure:gpt-6-astra"
+        assert settings.server_models()[0].id == "azure:gpt-6.2-astra"
     finally:
         settings._staff.reset(token)
 
@@ -180,15 +180,15 @@ async def test_unknown_server_model_is_refused(server_env):
 async def test_team_models_need_the_staff_tier(server_env):
     observed = []
     app = _app(observed)
-    refused = await _call(app, "POST", "/extract", {SERVER: "azure:gpt-6-astra"})
+    refused = await _call(app, "POST", "/extract", {SERVER: "azure:gpt-6.2-astra"})
     assert refused.status_code == 403
-    allowed = await _call(app, "POST", "/extract", {SERVER: "azure:gpt-6-astra", TIER: "staff"})
+    allowed = await _call(app, "POST", "/extract", {SERVER: "azure:gpt-6.2-astra", TIER: "staff"})
     assert allowed.status_code == 200
-    assert observed == [("azure", "gpt-6-astra")]
+    assert observed == [("azure", "gpt-6.2-astra")]
 
     listed = (await _call(app, "GET", "/model-settings/server", {})).json()
     flags = {m["id"]: m["allowed"] for m in listed["models"]}
-    assert flags["azure:gpt-6-luna"] and not flags["azure:gpt-6-astra"]
+    assert flags["azure:gpt-6-luna"] and not flags["azure:gpt-6.2-astra"]
     listed = (await _call(app, "GET", "/model-settings/server", {TIER: "staff"})).json()
     assert all(m["allowed"] for m in listed["models"])
 
@@ -222,7 +222,7 @@ async def test_rag_never_builds_a_collection_on_a_team_model(server_env):
     # A collection is queried later without the team check, so it stays on the default.
     observed = []
     app = _app(observed)
-    pick = {SERVER: "azure:gpt-6-astra", TIER: "staff"}
+    pick = {SERVER: "azure:gpt-6.2-astra", TIER: "staff"}
     assert (await _call(app, "POST", "/rag/index", pick)).status_code == 200
     assert [model for model, _ in observed] == ["gpt-6-luna"]
 

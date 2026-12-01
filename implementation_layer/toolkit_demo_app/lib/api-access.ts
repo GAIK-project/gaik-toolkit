@@ -62,6 +62,9 @@ export function isWizardApiPath(pathname: string): boolean {
 /** The backend header that names the user a wizard session belongs to. */
 export const WIZARD_USER_HEADER = "x-gaik-wizard-user";
 
+/** The backend header of the team's admin account: no cost limit. Only the proxy sets it. */
+export const WIZARD_UNLIMITED_HEADER = "x-gaik-wizard-unlimited";
+
 /**
  * The signed-in user a request is forwarded for. The API records it next to a
  * generated result (PDF, subtitles, tabular session) and serves the result only

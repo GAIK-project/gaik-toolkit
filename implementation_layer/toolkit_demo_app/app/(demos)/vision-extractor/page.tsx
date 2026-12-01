@@ -31,6 +31,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { modelLabel } from "@/lib/model-labels";
 import { apiFetch, RateLimitError } from "@/lib/api-client";
 import { cn, formatFileSize } from "@/lib/utils";
 import { openFileInNewTab } from "@/components/demo/file-upload";
@@ -837,7 +838,7 @@ export default function VisionExtractorPage() {
               results={[result.data]}
               documentCount={result.documents_processed}
               seconds={result.duration_s}
-              detail={result.model}
+              detail={modelLabel(result.model) ?? result.model}
               verification={includeVerification ? result.verification : null}
               extraTabs={[
                 ...(result.sources

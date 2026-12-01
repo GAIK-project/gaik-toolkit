@@ -6,9 +6,13 @@ import {
 } from "@/lib/ai-act-screening/agent";
 import { userTextsOf } from "@/lib/ai-act-screening/verify";
 import { clientIp } from "@/lib/client-ip";
-import { checkRateLimit, ratelimit } from "@/lib/rate-limit";
+import { checkRequestLimits } from "@/lib/rate-limit";
 import { ADMIN_COOKIE_NAME, isModelStaff } from "@/lib/model-tier";
-import { getAccessState } from "@/lib/supabase/proxy";
+import {
+  type AccessState,
+  getAccessState,
+  withSessionCookies,
+} from "@/lib/supabase/proxy";
 import { accessRefusal } from "@/lib/api-access";
 import { takeTrialRun } from "@/lib/trial";
 
@@ -27,21 +31,28 @@ const MAX_USER_CHARS = 8000;
 const MAX_BODY_BYTES = 300_000;
 
 export async function POST(request: NextRequest) {
-  const limited = await checkRateLimit(
-    ratelimit,
-    `ai-act-screening:${clientIp(request.headers)}`,
+  let access: AccessState | undefined;
+  const accessState = async () => (access ??= await getAccessState(request));
+  const limited = await checkRequestLimits(
+    clientIp(request.headers),
+    async () => (await accessState()).userId,
     "Too many requests. Try again in a minute.",
     "[ai-act-screening]",
+    "ai-act-screening:",
   );
   if (limited) {
-    return NextResponse.json(
-      { error: limited.error },
-      { status: limited.status, headers: limited.headers },
+    // Reading the user may have refreshed the session: the browser keeps it.
+    return withSessionCookies(
+      NextResponse.json(
+        { error: limited.error },
+        { status: limited.status, headers: limited.headers },
+      ),
+      access,
     );
   }
 
-  const access = await getAccessState(request);
-  const refusal = await accessRefusal(access, takeTrialRun);
+  const state = await accessState();
+  const refusal = await accessRefusal(state, takeTrialRun);
   if (refusal) {
     return NextResponse.json(
       { error: refusal.error },
@@ -95,9 +106,9 @@ export async function POST(request: NextRequest) {
     agent: createScreeningAgent(
       userTexts,
       isModelStaff(
-        access.email,
+        state.email,
         request.cookies.get(ADMIN_COOKIE_NAME)?.value,
-        access.approved,
+        state.approved,
       ),
     ),
     uiMessages: messages,

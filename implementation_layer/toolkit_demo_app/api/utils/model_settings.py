@@ -20,7 +20,7 @@ import httpx
 from fastapi import HTTPException
 from starlette.responses import JSONResponse
 
-from .errors import public_error
+from .errors import UNREADABLE_PDF, is_unreadable_pdf, public_error
 
 HEADER = b"x-gaik-model-settings"
 _AZURE_HOST = re.compile(
@@ -103,6 +103,7 @@ _LABELS = {
     "gpt-6.1-sol": "GPT-6.1 Sol",
     "gpt-6.2-sol": "GPT-6.2 Sol",
     "gpt-6-astra": "GPT-6 Astra",
+    "gpt-6.2-astra": "GPT-6.2 Astra",
     "google/gemma-4-31b-it": "Gemma 4 31B",
     "Qwen/Qwen3.8-27B": "Qwen 3.8 27B",
     "Qwen/Qwen3.6-35B-A3B": "Qwen 3.6 35B",
@@ -123,9 +124,8 @@ _OPEN_FAMILIES = ("aitta",)
 _DEFAULT_MODELS = (
     ("gpt", "gpt-6-luna"),
     ("gpt", "gpt-6-sol"),
-    ("gpt", "gpt-6.1-sol"),
     ("gpt", "gpt-6.2-sol"),
-    ("gpt", "gpt-6-astra"),
+    ("gpt", "gpt-6.2-astra"),
     ("claude", "claude-haiku-5-5"),
     ("claude", "claude-sonnet-5-5"),
     ("claude", "claude-opus-5-5"),
@@ -635,6 +635,8 @@ def provider_error_detail(exc: Exception, what: str = "The request") -> str:
         return detail
     if isinstance(exc, HTTPException):
         return str(exc.detail)
+    if is_unreadable_pdf(exc):
+        return UNREADABLE_PDF
     if getattr(exc, "status_code", None) == 413:
         # CSC Aitta answers a large scanned page this way.
         return (

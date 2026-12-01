@@ -25,6 +25,8 @@ import {
   resetReportUsage,
   setReportLimitOverride,
   getReportWriterMaxReports,
+  getWizardTotalCost,
+  resetWizardDay,
   resendApprovalEmail,
   approvalEmailEnabled,
   type AdminResult,
@@ -72,6 +74,7 @@ export type AccessRequest = {
   wizard_use: {
     sessions: number;
     messages: number;
+    costUsd: number;
     lastAt: string | null;
   } | null;
 };
@@ -500,6 +503,17 @@ function WizardUseRow({
   onUpdate: () => void;
 }) {
   const use = request.wizard_use;
+  const [isPending, startTransition] = useTransition();
+  const [note, setNote] = useState<string | null>(null);
+
+  function resetDay(): void {
+    setNote(null);
+    startTransition(async () => {
+      const result = await resetWizardDay(request.user_id);
+      setNote(result.error ?? "Reset.");
+    });
+  }
+
   return (
     <tr className="border-border/50 border-b">
       <td className="px-4 py-3 text-sm">{request.email}</td>
@@ -510,10 +524,34 @@ function WizardUseRow({
       <td className="px-4 py-3 text-sm tabular-nums">
         {use ? use.messages.toLocaleString("en-US") : "-"}
       </td>
+      <td className="px-4 py-3 text-sm tabular-nums">
+        {use ? `$${use.costUsd.toFixed(2)}` : "-"}
+      </td>
       <td className="text-muted-foreground px-4 py-3 text-sm">
         {use?.lastAt
           ? new Date(use.lastAt).toLocaleString("en-US")
           : "Not used"}
+      </td>
+      <td className="px-4 py-3">
+        <div className="flex items-center gap-2">
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={resetDay}
+            disabled={isPending}
+            title="Give this user today's messages back"
+            aria-label={`Reset today's messages of ${request.email}`}
+          >
+            {isPending ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <RotateCcw className="h-4 w-4" />
+            )}
+          </Button>
+          <span role="status" className="text-muted-foreground text-xs">
+            {note}
+          </span>
+        </div>
       </td>
       <td className="px-4 py-3">
         <WizardAccessButton request={request} onUpdate={onUpdate} />
@@ -560,6 +598,7 @@ function Dashboard() {
   // True until the first load only: a refresh after an action keeps the rows in place.
   const [loading, setLoading] = useState(true);
   const [maxReports, setMaxReports] = useState(5);
+  const [wizardCost, setWizardCost] = useState<number | null>(null);
   const [emailOn, setEmailOn] = useState<boolean | null>(null);
   const [query, setQuery] = useState("");
   const [loggingOut, startLogout] = useTransition();
@@ -579,6 +618,7 @@ function Dashboard() {
 
   useEffect(() => {
     getReportWriterMaxReports().then(setMaxReports);
+    getWizardTotalCost().then(setWizardCost);
     approvalEmailEnabled().then(setEmailOn);
   }, []);
 
@@ -806,9 +846,11 @@ function Dashboard() {
                 <CardDescription>
                   Its agent has shell tools on the demo API server: grant it
                   only to people you trust.
-                  {wizardCounted
+                  {wizardCounted || wizardCost !== null
                     ? " Sessions and messages are counted from 16 Nov 2026."
                     : " Use is not counted: the counter store did not answer."}
+                  {wizardCost !== null &&
+                    ` Estimated cost of all users from 30 Nov 2026: $${wizardCost.toFixed(2)}.`}
                 </CardDescription>
               </CardHeader>
               <CardContent>
@@ -828,7 +870,9 @@ function Dashboard() {
                         <th className={TH}>Name</th>
                         <th className={TH}>Sessions</th>
                         <th className={TH}>Messages</th>
+                        <th className={TH}>Est. cost</th>
                         <th className={TH}>Last used</th>
+                        <th className={TH}>Daily limit</th>
                         <th className={TH}>Grant</th>
                       </tr>
                     </thead>

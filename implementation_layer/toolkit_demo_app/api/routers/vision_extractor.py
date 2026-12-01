@@ -96,7 +96,7 @@ ReasoningEffort = Literal["low", "medium", "high"]
 
 _OPENAI_MODELS = tuple(
     value.strip()
-    for value in os.getenv("DEMO_OPENAI_MODELS", "gpt-6-luna,gpt-6-sol,gpt-5.6-terra").split(",")
+    for value in os.getenv("DEMO_OPENAI_MODELS", "gpt-6-luna,gpt-6-sol,gpt-6.2-sol").split(",")
     if value.strip()
 )
 PROVIDER_MODELS: dict[str, tuple[str, ...]] = {
@@ -134,7 +134,7 @@ EXAMPLE_REQUIREMENTS_PATH = EXAMPLE_SCHEMA_DIR / "requirements.json"
 DEMO_EXAMPLES_DIR = Path(__file__).parent.parent / "schemas" / "vision_extractor_examples"
 DEMO_EXAMPLE_PREFIX = "example:"
 
-TEMPORARY_SCHEMA_LIMIT = 32
+TEMPORARY_SCHEMA_LIMIT = 500
 
 
 @dataclass(frozen=True)

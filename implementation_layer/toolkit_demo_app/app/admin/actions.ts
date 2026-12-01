@@ -4,6 +4,8 @@ import { cookies, headers } from "next/headers";
 import { z } from "zod";
 import { createServiceClient } from "@/lib/supabase/server";
 import { getReportWriterLimits } from "@/lib/report-writer/limits";
+import { resetWizardMessages } from "@/lib/wizard-limit";
+import { readWizardTotalCost } from "@/lib/wizard-usage";
 import {
   ADMIN_COOKIE_NAME,
   ADMIN_SESSION_MAX_AGE_SECONDS,
@@ -259,6 +261,41 @@ export async function resetReportUsage(userId: string): Promise<AdminResult> {
   }
 
   return { success: true };
+}
+
+/** Give one user today's first-wizard messages back. Admin-only. */
+export async function resetWizardDay(userId: string): Promise<AdminResult> {
+  const result = resetUsageSchema.safeParse({ userId });
+  if (!result.success) {
+    return { error: result.error.issues[0].message };
+  }
+
+  const unauthorized = await requireAdmin(
+    "reset-wizard-day",
+    result.data.userId,
+    "",
+  );
+  if (unauthorized) return unauthorized;
+
+  try {
+    if (await resetWizardMessages(result.data.userId)) return { success: true };
+    return { error: "Messages are not counted here." };
+  } catch (error) {
+    console.error(
+      "Failed to reset the wizard's day:",
+      error instanceof Error ? error.message : error,
+    );
+    return { error: "Failed to reset." };
+  }
+}
+
+/**
+ * Every user's estimated cost in the first wizard together, in US dollars; null
+ * when it is not known or the caller is no admin.
+ */
+export async function getWizardTotalCost(): Promise<number | null> {
+  if (!(await currentAdminSessionId())) return null;
+  return readWizardTotalCost();
 }
 
 /** Expose the configured per-user report cap to the (client) admin dashboard. */

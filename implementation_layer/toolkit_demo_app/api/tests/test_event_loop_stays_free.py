@@ -13,7 +13,7 @@ import threading
 from types import SimpleNamespace
 
 import pytest
-from api.routers import diary, pipeline, rag, transcriber
+from api.routers import diary, llm_judge, pipeline, rag, transcriber, video_search
 from api.utils.result_owner import remember_owner
 from fastapi import UploadFile
 from langchain_core.documents import Document
@@ -150,6 +150,72 @@ def test_pipeline_text(monkeypatch, threads) -> None:
     assert response.error is None
     assert response.extracted_data == [{"name": "x"}]
     threads.assert_off_the_loop("schema", "extract")
+
+
+def test_pipeline_text_stream(monkeypatch, threads) -> None:
+    _fake_extraction(monkeypatch, pipeline, threads)
+    monkeypatch.setattr(pipeline, "field_name_mapping", lambda model, requirements: {})
+
+    async def run() -> str:
+        response = await pipeline.text_pipeline_stream(
+            text="Some text",
+            user_requirements="name",
+            generate_pdf=False,
+            pdf_title="Report",
+            schema_key=None,
+            regenerate_schema=False,
+            schema_id=None,
+            user="user-1",
+        )
+        return await _events(response)
+
+    events = asyncio.run(run())
+
+    assert "event: result" in events, events
+    threads.assert_off_the_loop("schema", "extract")
+
+
+def test_llm_judge_panel(monkeypatch, threads) -> None:
+    class Judge:
+        def judge_text_pair(self, **kwargs):
+            threads.mark("judge")
+            return SimpleNamespace(
+                equivalent=True, severity="none", reason="same", score=1.0, usage=None
+            )
+
+    monkeypatch.setattr(llm_judge, "_make_judge", lambda provider, model: Judge())
+
+    result = asyncio.run(
+        llm_judge.panel_text_pair(
+            llm_judge.PanelTextPairRequest(extracted_text="a", expected_text="a")
+        )
+    )
+
+    assert result and "judge" in threads.seen
+    threads.assert_off_the_loop("judge")
+
+
+def test_video_search(monkeypatch, threads) -> None:
+    class Embedder:
+        def embed_query(self, query):
+            threads.mark("embed")
+            return [0.0]
+
+    store = SimpleNamespace(
+        search_semantic=lambda *a, **k: [],
+        search_keyword=lambda *a, **k: [],
+        search_hybrid=lambda *a, **k: [],
+    )
+    monkeypatch.setattr(video_search, "_get_store", lambda: store)
+    monkeypatch.setattr(video_search, "_get_embedder", lambda: Embedder())
+
+    for search_type in ("semantic", "hybrid"):
+        threads.seen.clear()
+        found = asyncio.run(
+            video_search.search_videos(query="x", top_k=1, video_id=None, search_type=search_type)
+        )
+        assert found.total_results == 0
+        threads.assert_off_the_loop("embed")
 
 
 def test_pipeline_document(monkeypatch, threads) -> None:
