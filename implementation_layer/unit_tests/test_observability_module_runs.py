@@ -10,7 +10,9 @@ import contextvars
 import gc
 import inspect
 import sys
+import threading
 from concurrent.futures import ThreadPoolExecutor
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from types import SimpleNamespace
 
 import pytest
@@ -23,6 +25,7 @@ from . import test_observability_tracing as tracing_tests
 # The in-memory exporter and its fixtures are shared with the tracing tests.
 spans, off = tracing_tests.spans, tracing_tests.off
 trace, needs_otel, _values = tracing_tests.trace, tracing_tests.needs_otel, tracing_tests._values
+needs_exporter = tracing_tests.needs_exporter
 
 SECRET = "Matti Virtanen, henkilötunnus 010101-123X"
 
@@ -644,3 +647,85 @@ def test_a_component_scope_is_a_no_op_while_tracing_is_off(monkeypatch, off):
         result = "reviewed"
     assert result == "reviewed"
     assert tracing._current_component.get() is None
+
+
+# -- sent by gaik itself, to the address a user sets --------------------------
+
+
+@pytest.fixture
+def receiver():
+    """A local OTLP/HTTP receiver: the bodies posted to it. Loopback only."""
+    bodies: list[bytes] = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            bodies.append(self.rfile.read(int(self.headers["Content-Length"])))
+            self.send_response(200)
+            self.send_header("Content-Type", "application/x-protobuf")
+            self.end_headers()
+
+        def log_message(self, *args):
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    yield f"http://127.0.0.1:{server.server_port}", bodies
+    server.shutdown()
+    server.server_close()
+    thread.join(timeout=5)
+
+
+def _received(bodies: list[bytes]) -> list[tuple[str, object]]:
+    """Every span in the posted bodies, with the service name it was sent under."""
+    from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import ExportTraceServiceRequest
+
+    received = []
+    for body in bodies:
+        request = ExportTraceServiceRequest()
+        request.ParseFromString(body)
+        for resource_spans in request.resource_spans:
+            resource = {a.key: a.value.string_value for a in resource_spans.resource.attributes}
+            for scope_spans in resource_spans.scope_spans:
+                received += [(resource.get("service.name"), span) for span in scope_spans.spans]
+    return received
+
+
+@needs_exporter
+def test_with_an_endpoint_a_run_and_its_calls_are_sent_as_one_trace(monkeypatch, off, receiver):
+    endpoint, bodies = receiver
+    monkeypatch.setenv("OTEL_EXPORTER_OTLP_ENDPOINT", endpoint)
+    monkeypatch.setenv("OTEL_SERVICE_NAME", "gaik-module-test")
+    before = trace.get_tracer_provider()
+    client = _client()
+
+    def curate(section: int) -> str:
+        with component_scope("KnowledgeCurator"):
+            return client.chat([{"role": "user", "content": SECRET}]).text
+
+    @module_span("ReportWriter")
+    def run() -> list[str]:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            return list(pool.map(in_module_run(curate), range(2)))
+
+    try:
+        assert run() == ["Asiakas valittaa"] * 2
+        assert trace.get_tracer_provider() is before  # gaik's own provider, not the global one
+        assert tracing._provider.force_flush()
+    finally:
+        tracing._provider.shutdown()
+
+    received = _received(bodies)
+    assert {service for service, _ in received} == {"gaik-module-test"}
+    names = sorted(span.name for _, span in received)
+    assert names == ["ReportWriter.run", "chat gpt-4.1", "chat gpt-4.1"]
+    (root,) = [span for _, span in received if span.name == "ReportWriter.run"]
+    assert root.parent_span_id == b""
+    for _, span in received:
+        attributes = {a.key: a.value.string_value for a in span.attributes}
+        assert attributes["gaik.module.name"] == "ReportWriter"
+        assert span.trace_id == root.trace_id
+        if span is not root:
+            assert span.parent_span_id == root.span_id
+            assert attributes["gaik.component.name"] == "KnowledgeCurator"
+    assert all(b"Matti" not in body and b"010101" not in body for body in bodies)
