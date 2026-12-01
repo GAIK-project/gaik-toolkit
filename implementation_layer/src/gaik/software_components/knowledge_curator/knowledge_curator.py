@@ -15,6 +15,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from gaik.observability import component_scope, in_module_run
 from gaik.software_components.llm import create_llm_client
 from gaik.software_components.llm.base import usage_since
 from gaik.software_components.source_material import (
@@ -321,10 +322,10 @@ class KnowledgeCurator:
         pool = ThreadPoolExecutor(max_workers=self.max_workers)
         try:
             cited = _Cited(sources)
+            # A worker thread does not inherit a module's run: bind the work to it.
+            curate_section = in_module_run(self._curate_section)
             futures = [
-                pool.submit(
-                    self._curate_section, sources, cited, s, instructions, progress_callback
-                )
+                pool.submit(curate_section, sources, cited, s, instructions, progress_callback)
                 for s in curated
             ]
             results = [f.result() for f in futures]
@@ -336,6 +337,7 @@ class KnowledgeCurator:
         finally:
             pool.shutdown(cancel_futures=True)
 
+    @component_scope("KnowledgeCurator")
     def _curate_section(
         self,
         sources: NormalizedSources,
