@@ -113,3 +113,66 @@ def test_audio_to_structured_data_run_fails_as_before_and_marks_the_run(monkeypa
     run = _one_run(spans, "AudioToStructuredData.run", ["Transcriber", "SchemaGenerator"])
     assert run.attributes["error.type"] == "builtins.RuntimeError"
     assert run.status.status_code is trace.StatusCode.ERROR
+
+
+# -- DocumentsToStructuredData ------------------------------------------------
+
+
+def _documents(monkeypatch, *, convert=None):
+    module = importlib.import_module("gaik.software_modules.documents_to_structured_data.pipeline")
+    monkeypatch.setattr(
+        module,
+        "VisionParser",
+        lambda **kwargs: SimpleNamespace(
+            convert_pdf=convert or _model_call("VisionParser", [SECRET])
+        ),
+    )
+    monkeypatch.setattr(
+        module,
+        "SchemaGenerator",
+        lambda config: SimpleNamespace(
+            item_requirements=object(),
+            generate_schema=_model_call("SchemaGenerator", type("Result", (), {})),
+        ),
+    )
+    monkeypatch.setattr(
+        module,
+        "DataExtractor",
+        lambda config, **kwargs: SimpleNamespace(
+            extract=_model_call("DataExtractor", [{"reporter": SECRET}])
+        ),
+    )
+    return module.DocumentsToStructuredData(api_config=CONFIG)
+
+
+def test_documents_to_structured_data_run_is_one_trace(monkeypatch, spans):
+    result = _documents(monkeypatch).run(
+        file_path="synthetic.pdf", user_requirements="The reporter"
+    )
+    assert result.extracted_fields == [{"reporter": SECRET}]
+    _one_run(
+        spans, "DocumentsToStructuredData.run", ["VisionParser", "SchemaGenerator", "DataExtractor"]
+    )
+
+
+def test_documents_to_structured_data_run_is_unchanged_without_tracing(monkeypatch, off):
+    monkeypatch.setitem(sys.modules, "opentelemetry", None)
+    result = _documents(monkeypatch).run(
+        file_path="synthetic.pdf", user_requirements="The reporter"
+    )
+    assert result.extracted_fields == [{"reporter": SECRET}]
+
+
+def test_documents_to_structured_data_run_fails_as_before_and_marks_the_run(monkeypatch, spans):
+    error = RuntimeError(SECRET)
+
+    def convert(*args, **kwargs):
+        raise error
+
+    with pytest.raises(RuntimeError) as raised:
+        _documents(monkeypatch, convert=convert).run(
+            file_path="synthetic.pdf", user_requirements="The reporter"
+        )
+    assert raised.value is error
+    run = _one_run(spans, "DocumentsToStructuredData.run", [])
+    assert run.attributes["error.type"] == "builtins.RuntimeError"
