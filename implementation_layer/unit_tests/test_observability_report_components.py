@@ -13,6 +13,7 @@ from gaik.observability import module_span
 from gaik.software_components.llm.traced_client import TracedProviderClient
 from gaik.software_components.knowledge_curator.models import SectionSpec
 
+from . import test_draft_reviewer as reviewer_tests
 from . import test_knowledge_curator as curator_tests
 from . import test_observability_tracing as tracing_tests
 
@@ -77,3 +78,37 @@ def test_knowledge_curator_worker_threads_belong_to_the_module_s_run(curator, sp
         assert call.attributes["gaik.module.name"] == "ReportWriter"
         assert call.parent.span_id == run.context.span_id
         assert call.context.trace_id == run.context.trace_id
+
+
+# -- DraftReviewer ------------------------------------------------------------
+
+
+@pytest.fixture
+def reviewer(monkeypatch):
+    """A DraftReviewer on a traced fake client that asks for one edit, then none."""
+    dr = reviewer_tests.dr
+    client = reviewer_tests._FakeClient(
+        [reviewer_tests._edits(reviewer_tests.YEAR), reviewer_tests._edits()]
+    )
+    monkeypatch.setattr(dr, "create_llm_client", lambda config: TracedProviderClient(client))
+    return dr.DraftReviewer(reviewer_tests.CONFIG)
+
+
+def test_draft_reviewer_calls_name_the_component(reviewer, spans):
+    result = reviewer.review(reviewer_tests.DRAFT, reference=reviewer_tests.REFERENCE)
+    assert "opened in 1998" in result.text
+
+    (call,) = _calls(spans)
+    assert call.attributes["gaik.component.name"] == "DraftReviewer"
+    assert "gaik.module.name" not in call.attributes
+    _assert_no_text(spans, "bridge", "1998", "vehicles")
+
+
+def test_draft_reviewer_call_in_a_module_s_run_names_the_module(reviewer, spans):
+    with module_span("ReportWriter", "synthesize"):
+        reviewer.review(reviewer_tests.DRAFT, reference=reviewer_tests.REFERENCE)
+    (run,) = _runs(spans)
+    (call,) = _calls(spans)
+    assert call.attributes["gaik.component.name"] == "DraftReviewer"
+    assert call.attributes["gaik.module.name"] == "ReportWriter"
+    assert call.parent.span_id == run.context.span_id
