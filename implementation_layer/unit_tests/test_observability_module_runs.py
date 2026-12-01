@@ -607,6 +607,23 @@ def test_the_wait_for_a_reader_starts_when_the_run_s_own_work_stops(monkeypatch,
     assert span.attributes["gaik.module.stream.unfinished"] is True
 
 
+def test_an_abandoned_run_ends_where_the_limit_ran_out_not_when_that_is_noticed(monkeypatch, spans):
+    clock = [1000.0]
+    monkeypatch.setattr(tracing, "_now", lambda: clock[0])  # gaik's clock only
+    monkeypatch.setattr(tracing, "_STREAM_IDLE_LIMIT", 0.05)
+    run, stream = _ask(_Answer().chunks())
+    left_at = time.time_ns()
+    time.sleep(0.3)  # nothing happens in the process for much longer than the limit
+    clock[0] += 60
+    tracing._end_abandoned_runs()
+
+    assert run.ended
+    (span,) = _runs(spans)
+    lasted_after_last_use = (span.end_time - left_at) / 1e9
+    assert lasted_after_last_use < 0.2  # the limit, not the 0.3 s until it was noticed
+    assert span.end_time >= span.start_time
+
+
 def test_a_finished_stream_leaves_no_run_waiting(spans):
     run, stream = _ask(_Answer().chunks())
     assert _waiting_runs() == [run]

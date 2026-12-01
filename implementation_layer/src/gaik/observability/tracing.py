@@ -23,7 +23,8 @@ during the run nest under it, so a run is one trace, and each carries the
 module's name (``gaik.module.name``). A run that returns a streamed answer
 ends with the stream. A stream that is dropped, or kept and not read for ten
 minutes (then marked ``gaik.module.stream.unfinished``), ends its run the next
-time gaik starts a span.
+time gaik starts a span or the process exits; the span's end is the moment of
+the drop, or the moment the ten minutes ran out.
 
 Enabled by the standard environment variables:
 
@@ -585,6 +586,7 @@ class ModuleRun:
         self._ended = False
         self._entered = 0  # the ``active`` blocks open now, in any thread
         self._idle_since = 0.0  # when the run was last in use: its block, or a stream's chunk
+        self._idle_since_ns = 0  # the same moment on the wall clock, for the span's end
 
     @property
     def module(self) -> str:
@@ -641,11 +643,11 @@ class ModuleRun:
         else:
             _leave(scope, None)
         finally:
-            now = _now()
+            now, now_ns = _now(), time.time_ns()
             with self._guard:
                 self._entered -= 1
                 # The wait for a stream nobody reads starts when the run's own work stops.
-                self._idle_since = now
+                self._idle_since, self._idle_since_ns = now, now_ns
             _current_run.reset(token)
 
     def bind(self, fn: Callable[..., Any]) -> Callable[..., Any]:
@@ -682,17 +684,18 @@ class ModuleRun:
         A stream that is kept and not read does not hold the run for ever:
         once the run's own block has ended, ``_STREAM_IDLE_LIMIT`` seconds
         without a chunk end the run's span, marked
-        ``gaik.module.stream.unfinished``, the next time gaik starts a span.
+        ``gaik.module.stream.unfinished``. This too is done the next time gaik
+        starts a span, with the moment the limit ran out as the span's end.
         Chunks read later still belong to the run.
         """
         if not isinstance(answer, Iterator) or not self.recording:
             return answer
-        now = _now()
+        now, now_ns = _now(), time.time_ns()
         with self._guard:
             if self._ended:
                 return answer
             self._holds += 1
-            self._idle_since = now
+            self._idle_since, self._idle_since_ns = now, now_ns
         hold = _StreamHold(self, answer)
         with _waiting_lock:
             _waiting.add(hold)
@@ -717,12 +720,12 @@ class ModuleRun:
 
         The span ends at once, or with the last stream the run passed on.
         """
-        now = _now()
+        now, now_ns = _now(), time.time_ns()
         with self._guard:
             if self._closed:
                 return
             self._closed = True
-            self._idle_since = now
+            self._idle_since, self._idle_since_ns = now, now_ns
         self._release()
 
     def _release(self, end_time: int | None = None) -> None:
@@ -735,7 +738,12 @@ class ModuleRun:
         _end(self._span, end_time)
 
     def _end_if_abandoned(self, now: float) -> bool:
-        """End the span when only an unread stream has held it for too long. Never raises."""
+        """End the span when only an unread stream has held it for too long. Never raises.
+
+        The span ends where the limit ran out, not at the later moment this is
+        noticed: a run nobody came back to must not look hours long.
+        """
+        now_ns = time.time_ns()
         with self._guard:
             # Not while the block that opened the run is still at work, nor while a
             # stream is producing a chunk, however long that chunk takes.
@@ -744,12 +752,13 @@ class ModuleRun:
             if self._ended or not idle:
                 return self._ended
             self._ended = True
+            ran_out = self._idle_since_ns + int(max(_STREAM_IDLE_LIMIT, 0.0) * 1e9)
         try:
             if self._span is not None:
                 self._span.set_attribute("gaik.module.stream.unfinished", True)
         except Exception:
             logger.debug("gaik tracing could not mark an unfinished stream", exc_info=True)
-        _end(self._span)
+        _end(self._span, min(ran_out, now_ns))
         return True
 
 
