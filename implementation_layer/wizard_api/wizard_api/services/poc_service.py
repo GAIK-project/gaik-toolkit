@@ -25,6 +25,7 @@ from typing import Any
 import yaml
 
 from wizard_api.services import artifact_sync, blueprint_service, scaffold_guard
+from wizard_api.services.test_page_versions import TEST_PAGE_VERSIONS
 
 try:
     from solution_wizard.blueprint import Blueprint
@@ -599,18 +600,18 @@ def _same_text(data: bytes, other: bytes) -> bool:
 
 
 def _test_page_problems(poc_dir: str) -> list[str]:
-    """A test page file (``app.py``, ``ui/index.html``) that is not the one the wizard writes.
+    """A test page file (``app.py``, ``ui/index.html``) that is not one the wizard wrote.
 
     The README tells the user to start ``app.py``, with the package's keys beside
     it, and the page and its server are the same files in every package. A copy
-    that differs from the template as it is on this server is either from an
-    earlier template or was changed after generation, a change nobody reviewed;
-    the message names both, as the server cannot tell them apart. Only the template counts: the
-    scaffold manifest lives in the session folder, which the agent can write, so
-    a hash recorded there could be made to match any file. A package generated
-    from an earlier template is reported too; generating it again brings the
-    current page. A package without the page (one the agent built, or one from
-    before the page) has nothing to compare.
+    that is neither the template as it is on this server nor an earlier version of
+    it (``TEST_PAGE_VERSIONS``) was changed after generation, a change nobody
+    reviewed. A package keeps the page it was generated with, so after an upgrade a
+    package of an earlier session has an earlier page: that is still the wizard's
+    own and passes. Only lists kept with the server count: the scaffold manifest
+    lives in the session folder, which the agent can write, so a hash recorded
+    there could be made to match any file. A package without the page (one the
+    agent built, or one from before the page) has nothing to compare.
     """
     if _TEMPLATES_DIR is None or not _TEST_PAGE_TEMPLATES:
         return []
@@ -628,10 +629,12 @@ def _test_page_problems(poc_dir: str) -> list[str]:
             continue
         if _same_text(data, expected):
             continue
+        digest = hashlib.sha256(data.replace(b"\r\n", b"\n")).hexdigest()
+        if digest in TEST_PAGE_VERSIONS.get(relative, ()):
+            continue
         problems.append(
-            f"{relative} is not the wizard's current test page: the package was generated "
-            "with an earlier version of it, or the file was changed afterwards. Generate the "
-            "package again to update it"
+            f"{relative} is not a test page the wizard wrote: the file was changed after "
+            "the package was generated. Undo the change, or generate the package again"
         )
     return problems
 

@@ -369,6 +369,13 @@ def test_the_scaffolded_test_page_is_shipped_and_is_no_problem_of_the_package(tm
     assert package_problems(str(poc)) == with_page
 
 
+def _changed(relative: str) -> str:
+    return (
+        f"{relative} is not a test page the wizard wrote: the file was changed after the "
+        "package was generated. Undo the change, or generate the package again"
+    )
+
+
 def _page_package(tmp_path):
     """A complete package with the test page as the scaffolder writes it."""
     import pytest
@@ -393,14 +400,7 @@ def test_a_changed_test_page_is_a_problem_of_the_package(tmp_path):
     page = poc / "ui" / "index.html"
     page.write_bytes(page.read_bytes().replace(b"<body", b"<body data-changed", 1))
 
-    assert package_problems(str(poc)) == [
-        "app.py is not the wizard's current test page: the package was generated with an "
-        "earlier version of it, or the file was changed afterwards. Generate the package "
-        "again to update it",
-        "ui/index.html is not the wizard's current test page: the package was generated "
-        "with an earlier version of it, or the file was changed afterwards. Generate the "
-        "package again to update it",
-    ]
+    assert package_problems(str(poc)) == [_changed("app.py"), _changed("ui/index.html")]
 
 
 def test_the_test_page_with_other_line_ends_is_the_same_page(tmp_path):
@@ -435,11 +435,65 @@ def test_a_manifest_hash_does_not_make_a_changed_test_page_pass(tmp_path):
         encoding="utf-8",
     )
 
-    assert package_problems(str(poc)) == [
-        "app.py is not the wizard's current test page: the package was generated with an "
-        "earlier version of it, or the file was changed afterwards. Generate the package "
-        "again to update it",
-    ]
+    assert package_problems(str(poc)) == [_changed("app.py")]
+
+
+def _earlier_page(relative: str) -> bytes:
+    """A page as an earlier template wrote it: not today's, but one the wizard wrote."""
+    return b"# an earlier version of the wizard's " + relative.encode() + b"\n"
+
+
+def test_a_page_from_an_earlier_template_is_the_wizards_own(tmp_path, monkeypatch):
+    """After an upgrade a package keeps the page it was generated with (R86 on staging:
+    36 of 39 packages with a page, every one an unchanged earlier template, were refused)."""
+    import hashlib
+
+    from wizard_api.services import poc_service
+
+    poc = _page_package(tmp_path)
+    known = {}
+    for relative in ("app.py", "ui/index.html"):
+        data = _earlier_page(relative)
+        (poc / relative).write_bytes(data.replace(b"\n", b"\r\n"))  # written on Windows
+        known[relative] = frozenset({hashlib.sha256(data).hexdigest()})
+    monkeypatch.setattr(poc_service, "TEST_PAGE_VERSIONS", known)
+    assert package_problems(str(poc)) == []
+
+    # Changed after generation, it is no page the wizard wrote.
+    (poc / "app.py").write_bytes(_earlier_page("app.py") + b"print('one more thing')\n")
+    assert package_problems(str(poc)) == [_changed("app.py")]
+
+
+def test_an_earlier_version_of_one_file_is_not_a_version_of_the_other(tmp_path, monkeypatch):
+    import hashlib
+
+    from wizard_api.services import poc_service
+
+    poc = _page_package(tmp_path)
+    (poc / "ui" / "index.html").write_bytes(_earlier_page("app.py"))
+    known = {"app.py": frozenset({hashlib.sha256(_earlier_page("app.py")).hexdigest()})}
+    monkeypatch.setattr(poc_service, "TEST_PAGE_VERSIONS", known)
+    assert package_problems(str(poc)) == [_changed("ui/index.html")]
+
+
+def test_the_list_of_pages_has_the_current_templates():
+    """Changing a page template without running scripts/test_page_versions.py would
+    leave the packages generated with it refused after the next change."""
+    import hashlib
+
+    import pytest
+
+    pytest.importorskip("solution_wizard.scaffolder")
+    from solution_wizard.scaffolder import TEMPLATES_DIR, TEST_PAGE_TEMPLATES
+    from wizard_api.services.test_page_versions import TEST_PAGE_VERSIONS
+
+    assert set(TEST_PAGE_VERSIONS) == set(TEST_PAGE_TEMPLATES)
+    for relative, template in TEST_PAGE_TEMPLATES.items():
+        data = (TEMPLATES_DIR / template).read_bytes().replace(b"\r\n", b"\n")
+        assert hashlib.sha256(data).hexdigest() in TEST_PAGE_VERSIONS[relative], (
+            f"{template} changed: run implementation_layer/wizard_api/scripts/"
+            "test_page_versions.py and commit what it writes"
+        )
 
 
 # ---------------------------------------------------------------------------
