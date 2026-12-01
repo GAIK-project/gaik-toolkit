@@ -3,8 +3,10 @@
 The package check accepts an ``app.py`` or ``ui/index.html`` only if it is a page the
 wizard wrote. A package keeps the page it was generated with, so after an upgrade
 its page is an earlier version of the template, and that is still the wizard's own.
-This lists the SHA-256 of every version of the two templates in the history of the
-current branch, with line ends as LF, as the check compares them.
+This lists the SHA-256 of each version of the two templates that shipped in a release
+tag (``wizard-v2-*``), and of the current one, with line ends as LF, as the check
+compares them. Work-in-progress commits between releases are left out: a page from
+before a later fix is not accepted unless a release carried it.
 
 Run it from the repository root after changing either template, and commit the file
 it writes:
@@ -33,41 +35,51 @@ def _git(*args: str) -> bytes:
     return subprocess.run(["git", *args], cwd=ROOT, check=True, capture_output=True).stdout
 
 
-def versions(path: str) -> dict[str, str]:
-    """SHA-256 of each version of ``path`` in HEAD's history -> the first commit and date."""
-    found: dict[str, str] = {}
-    log = _git("log", "--reverse", "--format=%h %ad", "--date=short", "HEAD", "--", path)
-    for line in log.decode().splitlines():
-        commit, day = line.split()
+def _digest(data: bytes) -> str:
+    return hashlib.sha256(data.replace(b"\r\n", b"\n")).hexdigest()
+
+
+def releases() -> dict[tuple[str, ...], str]:
+    """The page as each release tag and the working tree have it: its files' SHA-256
+    in TEMPLATES order -> where it is from. The files are listed together, as a
+    release shipped them, so an app.py of one release beside the index.html of
+    another is no page the wizard wrote."""
+    found: dict[tuple[str, ...], str] = {}
+    tags = _git("tag", "-l", "wizard-v2-*", "--sort=creatordate", "--format=%(refname:short)")
+    for tag in tags.decode().split():
         try:
-            data = _git("show", f"{commit}:{path}")
+            page = tuple(_digest(_git("show", f"{tag}:{path}")) for path in TEMPLATES.values())
         except subprocess.CalledProcessError:
-            continue  # the commit removed the file
-        digest = hashlib.sha256(data.replace(b"\r\n", b"\n")).hexdigest()
-        found.setdefault(digest, f"{commit} {day}")
+            continue  # the release had no test page
+        found.setdefault(page, tag)
+    current = tuple(_digest((ROOT / path).read_bytes()) for path in TEMPLATES.values())
+    found.setdefault(current, "this branch")
     return found
 
 
 def main() -> None:
+    names = ", ".join(f'"{name}"' for name in TEMPLATES)
     lines = [
-        '"""Every test page the wizard has written, by SHA-256 with LF line ends.',
+        '"""The test pages the wizard has released, by SHA-256 with LF line ends.',
         "",
         "Written by scripts/test_page_versions.py; run it after changing a page template.",
-        "A package's app.py or ui/index.html passes the package check when it is one of",
-        "these (poc_service._test_page_problems). The comment is the first commit and day",
-        'of each version.',
+        "A package's app.py and ui/index.html pass the package check when together they",
+        "are one of these (poc_service._test_page_problems). The comment is the first",
+        'release that carried each page, or "this branch" for a page not released yet.',
         '"""',
         "",
-        "TEST_PAGE_VERSIONS: dict[str, frozenset[str]] = {",
+        f"TEST_PAGE_FILES: tuple[str, ...] = ({names},)",
+        "",
+        "TEST_PAGE_VERSIONS: frozenset[tuple[str, ...]] = frozenset(",
+        "    {",
     ]
-    for relative, path in TEMPLATES.items():
-        lines.append(f'    "{relative}": frozenset(')
-        lines.append("        {")
-        for digest, origin in versions(path).items():
-            lines.append(f'            "{digest}",  # {origin}')
-        lines.append("        }")
-        lines.append("    ),")
-    lines.append("}")
+    for page, origin in releases().items():
+        lines.append(f"        # {origin}")
+        lines.append("        (")
+        lines.extend(f'            "{digest}",' for digest in page)
+        lines.append("        ),")
+    lines.append("    }")
+    lines.append(")")
     OUT.write_text("\n".join(lines) + "\n", encoding="utf-8")
     print(f"wrote {OUT.relative_to(ROOT)}")
 

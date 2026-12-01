@@ -25,7 +25,7 @@ from typing import Any
 import yaml
 
 from wizard_api.services import artifact_sync, blueprint_service, scaffold_guard
-from wizard_api.services.test_page_versions import TEST_PAGE_VERSIONS
+from wizard_api.services.test_page_versions import TEST_PAGE_FILES, TEST_PAGE_VERSIONS
 
 try:
     from solution_wizard.blueprint import Blueprint
@@ -594,49 +594,58 @@ def _page_trace_problems(poc_dir: str) -> list[str]:
     ]
 
 
-def _same_text(data: bytes, other: bytes) -> bool:
-    """Whether two files have the same content, whichever line ends they were written with."""
-    return data.replace(b"\r\n", b"\n") == other.replace(b"\r\n", b"\n")
+def _page_digest(data: bytes) -> str:
+    return hashlib.sha256(data.replace(b"\r\n", b"\n")).hexdigest()
 
 
 def _test_page_problems(poc_dir: str) -> list[str]:
     """A test page file (``app.py``, ``ui/index.html``) that is not one the wizard wrote.
 
     The README tells the user to start ``app.py``, with the package's keys beside
-    it, and the page and its server are the same files in every package. A copy
-    that is neither the template as it is on this server nor an earlier version of
-    it (``TEST_PAGE_VERSIONS``) was changed after generation, a change nobody
-    reviewed. A package keeps the page it was generated with, so after an upgrade a
-    package of an earlier session has an earlier page: that is still the wizard's
-    own and passes. Only lists kept with the server count: the scaffold manifest
-    lives in the session folder, which the agent can write, so a hash recorded
-    there could be made to match any file. A package without the page (one the
-    agent built, or one from before the page) has nothing to compare.
+    it, and the page and its server are the same files in every package. The page
+    passes when its files are, together, the template as it is on this server or a
+    page a release shipped (``TEST_PAGE_VERSIONS``): a package keeps the page it was
+    generated with, so after an upgrade a package of an earlier session has an
+    earlier page, which is still the wizard's own. Anything else was changed after
+    generation, a change nobody reviewed, and so is a mix of two releases' files.
+    Only lists kept with the server count: the scaffold manifest lives in the
+    session folder, which the agent can write, so a hash recorded there could be
+    made to match any file. A package without the page (one the agent built, or
+    one from before the page) has nothing to compare.
     """
     if _TEMPLATES_DIR is None or not _TEST_PAGE_TEMPLATES:
         return []
-    problems: list[str] = []
-    for relative, template in _TEST_PAGE_TEMPLATES.items():
-        native = os.path.join(*relative.split("/"))
-        path = os.path.join(poc_dir, native)
+    present: dict[str, str] = {}
+    current: list[str] = []
+    for relative in TEST_PAGE_FILES:
+        template = _TEST_PAGE_TEMPLATES.get(relative)
+        try:
+            current.append(_page_digest((_TEMPLATES_DIR / template).read_bytes()))
+        except (OSError, TypeError):
+            return []  # nothing to compare with
+        path = os.path.join(poc_dir, os.path.join(*relative.split("/")))
         if not regular_file(path, poc_dir):
             continue
         try:
             with open(path, "rb") as fh:
-                data = fh.read()
-            expected = (_TEMPLATES_DIR / template).read_bytes()
+                present[relative] = _page_digest(fh.read())
         except OSError:
             continue
-        if _same_text(data, expected):
-            continue
-        digest = hashlib.sha256(data.replace(b"\r\n", b"\n")).hexdigest()
-        if digest in TEST_PAGE_VERSIONS.get(relative, ()):
-            continue
-        problems.append(
-            f"{relative} is not a test page the wizard wrote: the file was changed after "
-            "the package was generated. Undo the change, or generate the package again"
-        )
-    return problems
+    if not present:
+        return []
+    pages = [tuple(current), *TEST_PAGE_VERSIONS]  # today's page first: named on a tie
+
+    def matching(page: tuple[str, ...]) -> list[str]:
+        return [name for name, digest in zip(TEST_PAGE_FILES, page) if present.get(name) == digest]
+
+    closest = max(pages, key=lambda page: len(matching(page)))
+    same = matching(closest)
+    return [
+        f"{relative} is not a test page the wizard wrote: the file was changed after "
+        "the package was generated. Undo the change, or generate the package again"
+        for relative in TEST_PAGE_FILES
+        if relative in present and relative not in same
+    ]
 
 
 CONFIG_NAME = "config.yaml"

@@ -79,6 +79,14 @@ def test_a_later_turn_without_a_change_opens_no_new_cycle():
     assert "same as in the last automatic review" in _refused(state, REVIEW, "t2", "d2")
 
 
+def test_a_review_stored_before_turn_ends_were_recorded_counts_as_finished():
+    """A state from before the "finished" key opens no extra rounds after the upgrade."""
+    state = _allowed(None, REVIEW, "t1", "d1")
+    state = _allowed(state, VERIFY, "t1", "d2")
+    state = {k: v for k, v in state.items() if k not in ("finished", "resumed")}
+    assert "same as in the last automatic review" in _refused(state, REVIEW, "t2", "d2")
+
+
 def test_a_change_corrected_before_the_first_call_still_opens_a_new_cycle():
     # The turn found the workflow broken (d9); the agent restored the reviewed d1
     # before it called the tool.

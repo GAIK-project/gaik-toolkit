@@ -90,7 +90,7 @@ def next_state(
             )
         last = _last_digest(current)
         if digest == last and turn_digest in ("", last):
-            if current.get("finished") is not True:
+            if current.get("finished", True) is False:
                 # The turn that took the snapshot was stopped or hit a limit
                 # before its reply was whole: the review may not have happened.
                 resumed = int(current.get("resumed") or 0)
