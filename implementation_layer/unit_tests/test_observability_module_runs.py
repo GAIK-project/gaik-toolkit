@@ -328,9 +328,10 @@ def test_a_bound_call_leaves_the_worker_thread_without_a_run(spans):
         assert pool.submit(tracing._current_run.get).result() is None
 
 
-def test_binding_is_a_no_op_while_tracing_is_off(monkeypatch, off):
+def test_binding_gives_the_function_itself_while_tracing_is_off(monkeypatch, off):
     monkeypatch.setitem(sys.modules, "opentelemetry", None)
     with module_span("ReportWriter"), ThreadPoolExecutor(max_workers=1) as pool:
+        assert in_module_run(_call) is _call  # nothing is put around the work
         assert pool.submit(in_module_run(_call), "KnowledgeCurator").result() == "KnowledgeCurator"
 
 

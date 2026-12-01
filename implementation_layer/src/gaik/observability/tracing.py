@@ -998,11 +998,13 @@ def in_module_run(fn: Callable[..., Any]) -> Callable[..., Any]:
     For a component that hands work to threads of its own
     (``pool.submit(in_module_run(work), ...)``): a thread does not inherit the
     run, so its model calls would carry no module name and start traces of
-    their own. Never raises.
+    their own. ``fn`` itself outside a run and while tracing is off. Never
+    raises.
     """
     try:
         run = _current_run.get()
-        if run is None or not run.in_use:
+        # Not for a run that is not recorded (tracing off): its calls name nothing.
+        if run is None or not run.in_use or not run.recorded:
             return fn
         return run.bind(fn)
     except Exception:
