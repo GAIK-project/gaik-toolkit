@@ -172,6 +172,35 @@ def test_a_citation_quote_is_the_passage_start_when_nothing_in_it_matches_the_an
     assert len(quote) <= 400
 
 
+OTHER = "[prices.pdf, page 1]"
+PORTAL = "The portal shows the courses that are open for the coming term, with teaching times."
+
+
+@pytest.mark.parametrize(
+    ("answer", "label"),
+    [
+        (f"A late enrolment costs 50 euros. {OTHER} {LABEL}", LABEL),
+        (f"A late enrolment costs 50 euros. {OTHER}, {LABEL}", LABEL),
+        # A document's name may hold brackets of its own.
+        ("A late enrolment costs 50 euros. [guide [v2], page 2]", "[guide [v2], page 2]"),
+        # A label that opens a list item or a heading cites what follows it only.
+        (f"* {OTHER} {PORTAL}\n* {LABEL} Late enrolment: 50 euros.", LABEL),
+        (f"{PORTAL}\n\n**{LABEL}** Late enrolment: 50 euros.", LABEL),
+    ],
+)
+def test_a_label_after_the_full_stop_cites_the_sentence_before_it(tmp_path, answer, label):
+    poc = _scaffold(tmp_path, ["answer"])
+    stub = tmp_path / "stubs" / "gaik" / "software_modules" / "RAG_workflow.py"
+    source = stub.read_text(encoding="utf-8")
+    source = source.replace(f"ANSWER = {ANSWER!r}", f"ANSWER = {answer!r}")
+    stub.write_text(source.replace(f"LABEL = {LABEL!r}", f"LABEL = {label!r}"), encoding="utf-8")
+
+    done = _run(poc, cited=1)
+
+    assert done.returncode == 0, done.stderr
+    assert _citations(poc)[0]["quote"] == "A late enrolment costs a fee of 50 euros."
+
+
 # ---------------------------------------------------------------------------
 # PDF report
 # ---------------------------------------------------------------------------
