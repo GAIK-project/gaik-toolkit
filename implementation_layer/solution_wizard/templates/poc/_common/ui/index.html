@@ -343,6 +343,8 @@
     .layout.with-preview { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
     .layout.with-preview .frow, .layout.with-preview dl.fields.traced .frow { grid-template-columns: minmax(0, 1fr); gap: 4px; }
     .layout.with-preview dd.source { padding-left: 12px; border-left: 1px solid var(--line); }
+    /* One column: a table of rows stays under its label, not in a column of its own. */
+    .layout.with-preview dl.fields.traced dd.value.wide { grid-column: auto; }
   }
   #preview {
     display: block; width: 100%; height: 70vh; min-height: 360px;
@@ -520,6 +522,7 @@
       done: "Done in {time}",
       usedExamples: "The run used the package's example material.",
       noResult: "The run wrote no result the page can show. See the files and the log.",
+      noAnswer: "The run gave no answer the page can show to this question. See the files and the log.",
       noEnv: "No .env file in the package folder yet. Copy .env.example to .env and fill in the keys, unless they are set in the environment already.",
       how: "How it works",
       stepKinds: { input: "Input", ai: "AI", auto: "Automated", review: "Human review", decision: "Decision", step: "Step" },
@@ -582,6 +585,7 @@
       done: "Valmis, kesto {time}",
       usedExamples: "Ajo käytti paketin esimerkkiaineistoa.",
       noResult: "Ajo ei kirjoittanut tulosta, jonka sivu osaa näyttää. Katso tiedostot ja loki.",
+      noAnswer: "Ajo ei antanut tähän kysymykseen vastausta, jonka sivu osaa näyttää. Katso tiedostot ja loki.",
       noEnv: "Paketin kansiossa ei ole vielä .env-tiedostoa. Kopioi .env.example nimelle .env ja täytä avaimet, ellei niitä ole jo asetettu ympäristöön.",
       how: "Näin se toimii",
       stepKinds: { input: "Syöte", ai: "Tekoäly", auto: "Automaattinen", review: "Ihmisen tarkistus", decision: "Päätös", step: "Vaihe" },
@@ -630,6 +634,8 @@
   var VIEWS = ["extraction", "synthesis", "access"];
   var RUN_INPUT = /^\/api\/runs\/[0-9a-f]{16}\/inputs\/[^/]+$/;
   var RUN_FILE = /^\/api\/runs\/[0-9a-f]{16}\/files\//;
+  // The text files a solution that answers questions reads as its questions (app.py).
+  var QUESTION_SUFFIXES = [".txt", ".md"];
   var calm = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   function $(id) { return document.getElementById(id); }
@@ -710,8 +716,11 @@
   function samples() {
     var names = Array.isArray(solution.sample_files) ? solution.sample_files : [];
     var endings = accepted();
-    if (!solution.asks_question || !endings) { return names; }
-    return names.filter(function (name) { return endings.indexOf(suffixOf(String(name))) !== -1; });
+    if (!solution.asks_question) { return names; }
+    return names.filter(function (name) {
+      var suffix = suffixOf(String(name));
+      return QUESTION_SUFFIXES.indexOf(suffix) === -1 && (!endings || endings.indexOf(suffix) !== -1);
+    });
   }
 
   function runLabel() {
@@ -1018,7 +1027,7 @@
     if (current === "synthesis") {
       renderReport(body, answer, outputs);
     } else if (current === "access") {
-      renderConversation(body, result, answer.ok);
+      renderConversation(body, alert, result, answer.ok);
       if (answer.ok) {
         $("question").value = "";
         // The next question goes to the same documents (again): no new upload.
@@ -1094,7 +1103,7 @@
         return typeof o.name === "string" && o.name.slice(-ending.length) === ending && RUN_FILE.test(String(o.url));
       })[0];
     };
-    var reportFile = named("report.md");
+    var reportFile = ownReport(outputs);
     if (reportFile) {
       fetch(String(reportFile.url)).then(function (r) { return r.text(); })
         .then(function (text) { reportInto(report, text); })
@@ -1136,6 +1145,21 @@
     }
   }
 
+  // The run's report: report.md itself (top level first), else the one other
+  // "...report.md" that is not a sample, example or template the run kept beside it.
+  function ownReport(outputs) {
+    var files = outputs.filter(function (o) { return typeof o.name === "string" && RUN_FILE.test(String(o.url)); });
+    var base = function (o) { return o.name.slice(o.name.lastIndexOf("/") + 1); };
+    var exact = files.filter(function (o) { return base(o) === "report.md"; });
+    exact.sort(function (a, b) { return a.name.split("/").length - b.name.split("/").length; });
+    if (exact.length) { return exact[0]; }
+    var others = files.filter(function (o) {
+      var name = base(o).toLowerCase();
+      return name.slice(-9) === "report.md" && !/(^|[^a-z])(sample|example|template)s?([^a-z]|$)/.test(name);
+    });
+    return others.length === 1 ? others[0] : undefined;
+  }
+
   function reportInto(parent, text) {
     var lines = String(text).replace(/\r\n/g, "\n").split("\n");
     var paragraph = [];
@@ -1144,7 +1168,7 @@
         var text = paragraph.join("\n");
         // What gaik's report writer marks for a person to settle: a conflict between
         // sources it could not resolve, and a required item no source covers.
-        var flag = /(^|\n)\s*Unresolved:/.test(text) ? "flag conflict"
+        var flag = /\bUnresolved:/.test(text) ? "flag conflict"
           : /\(missing:[^)]*\)/.test(text) ? "flag gap" : null;
         parent.appendChild(el("p", flag, text));
       }
@@ -1172,7 +1196,7 @@
   }
 
   // The access view: every question asked while the page runs, with its answer.
-  function renderConversation(body, result, ok) {
+  function renderConversation(body, alert, result, ok) {
     if (ok) {
       var answers = isAnswer(result) ? [result] : (Array.isArray(result) ? result.filter(isAnswer) : []);
       if (!answers.length && isObject(result) && typeof result.answer === "string") {
@@ -1184,10 +1208,19 @@
           citations: Array.isArray(result.citations) ? result.citations : result.sources
         }];
       }
+      if (!answers.length) {
+        // The run ended but its result is no answer: the question stays in the
+        // conversation with that said, and the earlier answers are not its answer.
+        answers = [{ query: asked, unanswered: true }];
+        var box = el("div", "msg info");
+        box.setAttribute("role", "status");
+        box.appendChild(icon("alert"));
+        box.appendChild(el("p", null, t.noAnswer));
+        alert.appendChild(box);
+      }
       conversation = conversation.concat(answers).slice(-50);
     }
     conversation.forEach(function (item) { body.appendChild(answerNode(item)); });
-    if (!conversation.length && ok) { body.appendChild(el("p", "muted", t.noResult)); }
   }
 
   function isAnswer(item) {
@@ -1217,6 +1250,10 @@
   function answerNode(item) {
     var block = el("div", "qa");
     block.appendChild(el("h3", null, item.query || item.question));
+    if (item.unanswered) {
+      block.appendChild(el("p", "muted", t.noAnswer));
+      return block;
+    }
     block.appendChild(el("p", "answer", item.answer));
     var citations = Array.isArray(item.citations) ? item.citations.filter(isObject).slice(0, 20) : [];
     if (citations.length) {

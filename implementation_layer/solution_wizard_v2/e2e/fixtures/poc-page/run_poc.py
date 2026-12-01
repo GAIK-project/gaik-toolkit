@@ -25,6 +25,10 @@ if view == "extraction":
         "invoice_number": "LCS-7781",
         "due_date": None,
         "reference": "77810",
+        "line_items": [
+            {"description": "Window cleaning, ground floor and stairwell", "amount": 120},
+            {"description": "Carpet wash, meeting rooms", "amount": 80},
+        ],
     }
     sources = [
         {
@@ -58,6 +62,18 @@ elif view == "synthesis":
     )
     write("sources.json", [{"title": "Leave policy", "document": "policy-leave.pdf", "page": 2}])
     (out / "report.docx").write_bytes(b"PK\x03\x04 synthetic")
+elif view == "synthesis-sample":
+    # A run that keeps a sample report beside its own: the page shows report.md.
+    (out / "a_sample_report.md").write_text(
+        "# Sample\n\nThis is the sample report the solution was shown.\n", encoding="utf-8"
+    )
+    (out / "report.md").write_text(
+        "# Findings\n\n"
+        "The leave days differ. Unresolved: the policy says 25 days, the handbook 20.\n\n"
+        "- Approval: the manager approves.\n"
+        "- Unresolved: the policy names HR, the handbook the team lead.\n",
+        encoding="utf-8",
+    )
 elif view == "access-plain":
     # As an agent-wired pipeline may write it: no "query", sources instead of citations.
     write(
@@ -67,6 +83,11 @@ elif view == "access-plain":
 elif view == "access":
     question_file = sample / "question.txt"
     question = question_file.read_text(encoding="utf-8").strip() if question_file.exists() else ""
+    if "unreadable" in question:
+        # A result the page cannot read as an answer.
+        write("query_result.json", {"status": "done"})
+        print("Wrote the result")
+        raise SystemExit(0)
     write(
         "query_result.json",
         {

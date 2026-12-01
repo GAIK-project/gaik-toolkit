@@ -1689,6 +1689,7 @@ _INPUT_LABELS = {
         "document": "A document",
         "documents": "The documents to search",
         "text": "A text file, or text typed below",
+        "text_file": "A text file",
         "table": "A table file",
         "data": "A data file",
         "file": "The solution's input files",
@@ -1698,6 +1699,7 @@ _INPUT_LABELS = {
         "document": "Asiakirja",
         "documents": "Asiakirjat, joista haetaan",
         "text": "Tekstitiedosto tai alle kirjoitettu teksti",
+        "text_file": "Tekstitiedosto",
         "table": "Taulukkotiedosto",
         "data": "Datatiedosto",
         "file": "Ratkaisun syötetiedostot",
@@ -1849,8 +1851,10 @@ def _solution_description(
     asks_question = pattern == "rag" or plan.view == "access"
     inputs = _page_inputs(blueprint, pattern, ui_language)
     if asks_question:
-        # The question box takes the place of a plain text field.
-        inputs = [item for item in inputs if item["kind"] != "text"] or inputs
+        # The question box takes the place of a plain text field (the page shows none
+        # beside it); the text input stays as the .txt and .md files the solution reads.
+        text_file = _INPUT_LABELS[ui_language]["text_file"]
+        inputs = [{**i, "label": text_file} if i["kind"] == "text" else i for i in inputs]
     settings = plan.settings
     question_label = _QUESTION_LABELS[ui_language] if asks_question else ""
     if asks_question and settings.get("question_label"):

@@ -224,7 +224,32 @@ def test_an_access_view_always_asks_a_question_in_place_of_a_text_input(tmp_path
     assert data["page"]["view"] == "access"
     assert data["asks_question"] is True
     assert data["question_label"] == "Kirjoita kysymyksesi"
-    assert all(item["kind"] != "text" for item in data["inputs"])
+    # The question box is the typed text; the text input stays as the .txt and .md
+    # files the solution reads, so the page and the server take them.
+    assert [(i["kind"], i["label"], i["extensions"]) for i in data["inputs"]] == [
+        (
+            "document",
+            "A document",
+            [".pdf", ".docx", ".doc", ".jpg", ".jpeg", ".png", ".tiff", ".tif"],
+        ),
+        ("text", "A text file", [".txt", ".md"]),
+    ]
+
+
+def test_the_question_view_takes_the_text_files_the_solution_reads(tmp_path):
+    documents_and_text = _hybrid_blueprint()
+    documents_and_text.technical_spec["input_types"] = ["pdf", "text"]
+    served = Page(_scaffold(tmp_path, _with_page(documents_and_text, view="access")))
+    try:
+        for name in ("notes.txt", "notes.md"):
+            status, answer = served.run(
+                files=[("handbook.pdf", b"%PDF"), (name, b"Leave is 25 days.")],
+                question="How many days of leave?",
+            )
+            assert status == 200, answer
+            assert name in answer["result"]["seen"]
+    finally:
+        served.close()
 
 
 def test_a_bad_page_setting_stops_generation_with_its_name(tmp_path):
