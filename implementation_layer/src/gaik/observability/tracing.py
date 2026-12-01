@@ -553,8 +553,9 @@ def component_scope(component: str) -> Iterator[None]:
     For a component that calls its ``ProviderClient`` without an ``llm_span``
     of its own: the client's span cannot know who called it, and takes the
     name from here. A call that names its component keeps its own name. Also a
-    decorator: ``@component_scope("DraftReviewer")``. Makes no span, and
-    threads the block starts do not inherit it.
+    decorator: ``@component_scope("DraftReviewer")``, for a plain function or
+    method only (see ``module_span``). Makes no span, and threads the block
+    starts do not inherit it.
     """
     token = _current_component.set(component)
     try:
@@ -813,6 +814,12 @@ def module_span(module: str, operation: str = "run") -> Iterator[ModuleRun]:
     Every model call made in the block, by any component, carries the module's
     name (``gaik.module.name``) and nests under the run's span, so a run is one
     trace. Also a decorator: ``@module_span("RAGWorkflow", "index_documents")``.
+
+    As a decorator it is for a plain function or method only. On an ``async
+    def`` or a generator function the block would end when the call returns
+    the coroutine or generator, before its body runs: use ``with
+    module_span(...)`` inside an ``async def``, and ``ModuleRun.stream`` for
+    an answer that is read after the method has returned.
 
     Inside another run (a module's method calling another, or a module used by
     a module) the block joins that run and makes no span of its own. The
