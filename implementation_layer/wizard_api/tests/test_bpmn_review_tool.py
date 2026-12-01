@@ -55,6 +55,13 @@ def _snapshot(sid: str, purpose: str = bpmn_review.REVIEW, turn: str = "t1") -> 
     return sessions_router._bpmn_snapshot_for_agent(sid, purpose, turn)
 
 
+def _turn_ended_whole(db_session, sid: str, turn: str) -> None:
+    """What the chat route does when turn ``turn`` ends with a whole reply."""
+    db_session.expire_all()
+    session = session_service.get_session(db_session, uuid.UUID(sid))
+    sessions_router._bpmn_review_done(db_session, session, turn)
+
+
 def _parts(text: str) -> dict:
     """The snapshot's JSON block (everything after its first blank line)."""
     return json.loads(text.split("\n\n", 1)[1])
@@ -217,6 +224,7 @@ def test_a_later_turn_whose_change_the_agent_already_undid_gets_a_new_cycle(clie
     first call, and the workflow was again the one the last cycle had reviewed."""
     sid = _session(client, db_session)["id"]
     reviewed = _parts(_snapshot(sid, bpmn_review.REVIEW, "t1")[0])["digest"]
+    _turn_ended_whole(db_session, sid, "t1")
 
     refused_text, refused = sessions_router._bpmn_snapshot_for_agent(
         sid, bpmn_review.REVIEW, "t2", reviewed
@@ -228,6 +236,36 @@ def test_a_later_turn_whose_change_the_agent_already_undid_gets_a_new_cycle(clie
     )
     assert not refused, text
     assert _parts(text)["cycle"] == 2
+
+
+@requires_postgres
+@requires_solution_wizard
+def test_a_snapshot_handed_out_in_an_interrupted_turn_is_not_told_as_a_finished_review(
+    client, db_session
+):
+    """Review point: handing out the snapshot recorded the review as done, so after a
+    stop or a turn limit the next turn heard that the review "already checked" it."""
+    sid = _session(client, db_session)["id"]
+    reviewed = _parts(_snapshot(sid, bpmn_review.REVIEW, "t1")[0])["digest"]
+    # t1 ends without a whole reply: nothing records its review as done.
+
+    text, refused = sessions_router._bpmn_snapshot_for_agent(
+        sid, bpmn_review.REVIEW, "t2", reviewed
+    )
+
+    assert not refused, text
+    assert "already checked" not in text
+    assert _parts(text)["cycle"] == 2
+    db_session.expire_all()
+    stored = client.get(f"/sessions/{sid}").json()["metadata"][bpmn_review.STATE_KEY]
+    assert stored["finished"] is False and stored["turn"] == "t2"
+
+    # Once a turn has ended whole, an unchanged workflow is not reviewed again.
+    _turn_ended_whole(db_session, sid, "t2")
+    text, refused = sessions_router._bpmn_snapshot_for_agent(
+        sid, bpmn_review.REVIEW, "t3", reviewed
+    )
+    assert refused and "already checked" in text
 
 
 def test_the_tool_is_allowed_and_guarded_like_the_other_wizard_tools():

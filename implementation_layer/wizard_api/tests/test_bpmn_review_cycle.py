@@ -75,6 +75,7 @@ def test_a_later_turn_with_a_changed_workflow_opens_a_new_cycle():
 def test_a_later_turn_without_a_change_opens_no_new_cycle():
     state = _allowed(None, REVIEW, "t1", "d1")
     state = _allowed(state, VERIFY, "t1", "d2")
+    state = bpmn_review.turn_finished(state, "t1")
     assert "same as in the last automatic review" in _refused(state, REVIEW, "t2", "d2")
 
 
@@ -88,6 +89,7 @@ def test_a_change_corrected_before_the_first_call_still_opens_a_new_cycle():
 
 def test_an_unchanged_workflow_at_the_start_and_now_opens_no_new_cycle():
     state = _allowed(None, REVIEW, "t1", "d1")
+    state = bpmn_review.turn_finished(state, "t1")
     refusal = _refused(state, REVIEW, "t2", "d1", "d1")
     assert "same as in the last automatic review" in refusal
 
@@ -97,6 +99,63 @@ def test_a_review_that_needed_no_correction_ends_its_cycle_at_the_next_turn():
     # No corrections, so no verification; the user later asks for a change.
     state = _allowed(state, REVIEW, "t2", "d5")
     assert state["cycle"] == 2
+
+
+# --- a snapshot handed out is not a finished review ----------------------------
+
+
+def test_a_snapshot_handed_out_is_not_a_finished_review_until_its_turn_ends_whole():
+    state = _allowed(None, REVIEW, "t1", "d1")
+    assert state["finished"] is False
+    # Another turn, or no turn, cannot finish it.
+    assert bpmn_review.turn_finished(state, "t2") == state
+    assert bpmn_review.turn_finished(state, "") == state
+    assert bpmn_review.turn_finished(None, "t1") is None
+    done = bpmn_review.turn_finished(state, "t1")
+    assert done == {**state, "finished": True}
+    assert "already checked" in _refused(done, REVIEW, "t2", "d1")
+
+
+@pytest.mark.parametrize("verified", [False, True])
+def test_after_an_interrupted_turn_the_next_one_may_review_the_same_workflow(verified):
+    # t1 took the snapshot (and maybe verified) but was stopped or hit a limit.
+    state = _allowed(None, REVIEW, "t1", "d1")
+    if verified:
+        state = _allowed(state, VERIFY, "t1", "d1")
+    again, refusal = next_state(state, REVIEW, "t2", "d1", "d1")
+    assert refusal is None
+    assert again["cycle"] == 2
+    assert again["stage"] == "reviewed"
+    assert again["turn"] == "t2"
+    assert again["finished"] is False
+
+
+def test_reviews_after_interrupted_turns_are_bounded():
+    state = _allowed(None, REVIEW, "t1", "d1")
+    for n in range(bpmn_review.MAX_RESUMED_REVIEWS):
+        state = _allowed(state, REVIEW, f"r{n}", "d1", "d1")
+        assert state["resumed"] == n + 1
+    refusal = _refused(state, REVIEW, "last", "d1", "d1")
+    assert "interrupted" in refusal
+    assert "already checked" not in refusal
+    assert "Do not say that it was reviewed" in refusal
+
+
+def test_a_resumed_review_that_finishes_ends_the_recovery():
+    state = _allowed(None, REVIEW, "t1", "d1")
+    state = _allowed(state, REVIEW, "t2", "d1", "d1")
+    state = bpmn_review.turn_finished(state, "t2")
+    assert "already checked" in _refused(state, REVIEW, "t3", "d1", "d1")
+
+
+def test_a_changed_workflow_starts_the_count_of_resumed_reviews_again():
+    state = _allowed(None, REVIEW, "t1", "d1")
+    for n in range(bpmn_review.MAX_RESUMED_REVIEWS):
+        state = _allowed(state, REVIEW, f"r{n}", "d1", "d1")
+    state = _allowed(state, REVIEW, "t9", "d2", "d2")
+    assert state["resumed"] == 0
+    state = _allowed(state, REVIEW, "t10", "d2", "d2")
+    assert state["resumed"] == 1
 
 
 def test_no_turn_means_no_new_cycle_can_be_told_apart():
