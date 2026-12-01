@@ -7,6 +7,7 @@ read back through the in-memory exporter of ``test_observability_tracing``.
 
 from __future__ import annotations
 
+import gc
 import importlib
 import sys
 from types import SimpleNamespace
@@ -175,4 +176,93 @@ def test_documents_to_structured_data_run_fails_as_before_and_marks_the_run(monk
         )
     assert raised.value is error
     run = _one_run(spans, "DocumentsToStructuredData.run", [])
+    assert run.attributes["error.type"] == "builtins.RuntimeError"
+
+
+# -- RAGWorkflow --------------------------------------------------------------
+
+
+def _streamed_answer(words=("Asiakas ", "valittaa ", "laskusta")):
+    """An answer stream that makes its model call when first read, as AnswerGenerator's does."""
+    with llm_span("AnswerGenerator", provider="openai", model="gpt-4.1"):
+        pass
+    yield from words
+
+
+def _rag(*, answer=None):
+    module = importlib.import_module("gaik.software_modules.RAG_workflow.pipeline")
+    workflow = object.__new__(module.RAGWorkflow)  # the components below stand in for __init__
+    workflow.parser_kind = "vision"
+    workflow.parser = SimpleNamespace(
+        convert_doc_to_chunks_with_vision=_model_call("VisionParser", ["chunk"])
+    )
+    workflow.embedder = SimpleNamespace(embed=_model_call("Embedder", ([[0.1]], ["chunk"])))
+    workflow.vector_store = SimpleNamespace(add=lambda *a: None, persist=False, persist_path=None)
+    workflow.retriever = SimpleNamespace(search=_model_call("Embedder", ["chunk"]))
+    workflow.answer_generator = SimpleNamespace(
+        generate=answer or _model_call("AnswerGenerator", "Asiakas valittaa laskusta")
+    )
+    return workflow
+
+
+def test_rag_workflow_index_documents_is_one_trace(spans):
+    result = _rag().index_documents(["a.pdf", "b.pdf"])
+    assert (result.num_documents, result.num_chunks) == (2, 2)
+    _one_run(spans, "RAGWorkflow.index_documents", ["VisionParser", "VisionParser", "Embedder"])
+
+
+def test_rag_workflow_ask_is_one_trace(spans):
+    result = _rag().ask(SECRET, stream=False)
+    assert result.answer == "Asiakas valittaa laskusta"
+    assert result.documents == ["chunk"]
+    _one_run(spans, "RAGWorkflow.ask", ["Embedder", "AnswerGenerator"])
+
+
+def test_rag_workflow_indexing_and_asking_are_two_traces(spans):
+    workflow = _rag()
+    workflow.index_documents(["a.pdf"])
+    workflow.ask(SECRET, stream=False)
+    runs = [s for s in spans() if s.attributes.get("gaik.event.class") == "module_run"]
+    assert [r.name for r in runs] == ["RAGWorkflow.index_documents", "RAGWorkflow.ask"]
+    assert runs[0].context.trace_id != runs[1].context.trace_id
+
+
+def test_rag_workflow_streamed_answer_belongs_to_the_run_of_its_question(spans):
+    result = _rag(answer=lambda *args, **kwargs: _streamed_answer()).ask(SECRET)
+    # The method has returned; the answer's model call is made when the stream is read.
+    recorded = spans()
+    assert [s.attributes.get("gaik.component.name") for s in recorded] == ["Embedder"]
+    assert "".join(result.answer) == "Asiakas valittaa laskusta"
+    _one_run(spans, "RAGWorkflow.ask", ["Embedder", "AnswerGenerator"])
+
+
+def test_rag_workflow_streamed_answer_never_read_still_ends_the_run(spans):
+    result = _rag(answer=lambda *args, **kwargs: _streamed_answer()).ask(SECRET)
+    del result
+    gc.collect()
+    _one_run(spans, "RAGWorkflow.ask", ["Embedder"])
+
+
+def test_rag_workflow_is_unchanged_without_tracing(monkeypatch, off):
+    monkeypatch.setitem(sys.modules, "opentelemetry", None)
+    stream = _streamed_answer()
+    workflow = _rag(answer=lambda *args, **kwargs: stream)
+    assert workflow.index_documents(["a.pdf"]).num_chunks == 1
+    result = workflow.ask(SECRET)
+    assert result.answer is stream  # the generator's own stream, not a wrapper
+    assert "".join(result.answer) == "Asiakas valittaa laskusta"
+
+
+def test_rag_workflow_ask_fails_as_before_and_marks_the_run(spans):
+    error = RuntimeError(SECRET)
+
+    def search(*args, **kwargs):
+        raise error
+
+    workflow = _rag()
+    workflow.retriever = SimpleNamespace(search=search)
+    with pytest.raises(RuntimeError) as raised:
+        workflow.ask(SECRET)
+    assert raised.value is error
+    run = _one_run(spans, "RAGWorkflow.ask", [])
     assert run.attributes["error.type"] == "builtins.RuntimeError"
