@@ -16,6 +16,7 @@ import pytest
 from gaik.observability import llm_span, tracing
 from gaik.software_components.llm.traced_client import TracedProviderClient
 
+from . import test_multi_source_report_generator as multi_source_tests
 from . import test_observability_tracing as tracing_tests
 from . import test_report_writer as report_tests
 
@@ -351,3 +352,77 @@ def test_report_writer_run_fails_as_before_and_marks_the_run(tmp_path, report_wr
         report_writer.run(report_tests.make_spec(tmp_path), tmp_path / "workspace", mode="other")
     run = _one_run(spans, "ReportWriter.run", [])
     assert run.attributes["error.type"] == "builtins.ValueError"
+
+
+# -- MultiSourceReportGenerator -----------------------------------------------
+
+REPORT_SECTIONS = [
+    {"title": "Background", "instructions": "Describe context."},
+    {"title": "Findings", "instructions": "List findings."},
+]
+
+
+def _multi_source(monkeypatch, tmp_path, client, **options):
+    """Run the generator on one text source with ``client`` wrapped as a real one is."""
+    msrg = multi_source_tests.msrg
+    monkeypatch.setattr(msrg, "create_llm_client", lambda config: TracedProviderClient(client))
+    (tmp_path / "src.txt").write_text(SECRET, encoding="utf-8")
+    return multi_source_tests._gen().run(
+        input_paths=[tmp_path / "src.txt"],
+        sections=REPORT_SECTIONS,
+        report_title="My Report",
+        output_dir=tmp_path / "out",
+        **options,
+    )
+
+
+def test_multi_source_report_generator_run_is_one_trace(monkeypatch, tmp_path, spans):
+    result = _multi_source(monkeypatch, tmp_path, multi_source_tests._FakeClient())
+    assert [s.title for s in result.sections] == ["Background", "Findings"]
+    # The whole report is one writer call, made by the module itself.
+    _one_run(spans, "MultiSourceReportGenerator.run", ["MultiSourceReportGenerator"])
+
+
+def test_multi_source_report_generator_agentic_run_is_one_trace(monkeypatch, tmp_path, spans):
+    pytest.importorskip("langgraph")
+    from . import test_multi_source_report_generator_agentic as agentic_tests
+
+    client = agentic_tests._FakeClient(review_mode="none")
+    result = _multi_source(monkeypatch, tmp_path, client, agentic=True)
+    assert [s.title for s in result.sections] == ["Background", "Findings"]
+    assert len(client.draft_calls) == 2
+    # Each section is written and reviewed in the graph's own threads; all of it is the run's.
+    calls = [s for s in spans() if s.attributes.get("gaik.event.class") == "llm_call"]
+    assert len(calls) >= 4
+    _one_run(spans, "MultiSourceReportGenerator.run", ["MultiSourceReportGenerator"] * len(calls))
+
+
+def test_multi_source_report_generator_a_component_keeps_its_own_name(monkeypatch, tmp_path, spans):
+    msrg = multi_source_tests.msrg
+    monkeypatch.setattr(
+        msrg.MultiSourceReportGenerator,
+        "_extract_content",
+        lambda self, path, **kwargs: _model_call("VisionParser", "Parsed text.")(),
+    )
+    _multi_source(monkeypatch, tmp_path, multi_source_tests._FakeClient())
+    _one_run(
+        spans, "MultiSourceReportGenerator.run", ["VisionParser", "MultiSourceReportGenerator"]
+    )
+
+
+def test_multi_source_report_generator_is_unchanged_without_tracing(monkeypatch, tmp_path, off):
+    monkeypatch.setitem(sys.modules, "opentelemetry", None)
+    result = _multi_source(monkeypatch, tmp_path, multi_source_tests._FakeClient())
+    assert "Body for Background." in result.markdown
+    assert result.usage.get("total_tokens") == 3
+    assert tracing._current_component.get() is None
+
+
+def test_multi_source_report_generator_run_fails_as_before_and_marks_the_run(
+    monkeypatch, tmp_path, spans
+):
+    with pytest.raises(ValueError):
+        multi_source_tests._gen().run(input_paths=[tmp_path / "src.txt"], sections=[])
+    run = _one_run(spans, "MultiSourceReportGenerator.run", [])
+    assert run.attributes["error.type"] == "builtins.ValueError"
+    assert tracing._current_component.get() is None
