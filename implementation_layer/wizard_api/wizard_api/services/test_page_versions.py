@@ -41,6 +41,7 @@ TEST_PAGE_VERSIONS: dict[str, frozenset[str]] = {
             "b150b1319f6c3e14f8c5e7d8c15c7ffc10a5f0d78ac805e6fecab63f134e9d61",  # 315f9399 2026-11-29
             "16750dc30491a929b7b9980e4b5a0ee379c503da3f9d757199b1e41ca52664d3",  # e061f2c1 2026-11-30
             "8bcf73a269074be35d47129204c0a09d82413120563cde7b157d7413b578c133",  # 75d2b586 2026-11-30
+            "9aaebe65f313709fc6a23f14dc57403e1da3ab4536cf7012aff4e59e9429bf32",  # b10a7208 2026-12-01
         }
     ),
 }
