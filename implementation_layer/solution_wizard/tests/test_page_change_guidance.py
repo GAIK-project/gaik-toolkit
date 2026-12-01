@@ -103,4 +103,9 @@ def test_the_access_view_gets_no_text_field(tmp_path):
     blueprint = _with_text_and_page(data)
     blueprint.technical_spec["ui"]["view"] = "access"
     poc_dir = Path(scaffold_poc(blueprint, tmp_path)["poc_dir"])
-    assert "text" not in _input_kinds(poc_dir)
+    solution = json.loads((poc_dir / "ui" / "solution.json").read_text(encoding="utf-8"))
+    # The question box takes the typed text field's place (the page's takesText() is false
+    # when it asks a question); a text input stays only as the .txt and .md files it reads.
+    assert solution["asks_question"] is True
+    labels = [item["label"] for item in solution["inputs"] if item["kind"] == "text"]
+    assert labels == ["A text file"]
