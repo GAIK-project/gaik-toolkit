@@ -745,8 +745,10 @@ class ModuleRun:
     def _end_if_abandoned(self, now: float) -> bool:
         """End the span when only an unread stream has held it for too long. Never raises."""
         with self._guard:
-            # Not while the block that opened the run is still at work.
-            idle = self._closed and now - self._idle_since > _STREAM_IDLE_LIMIT
+            # Not while the block that opened the run is still at work, nor while a
+            # stream is producing a chunk, however long that chunk takes.
+            waited = now - self._idle_since > _STREAM_IDLE_LIMIT
+            idle = self._closed and self._entered == 0 and waited
             if self._ended or not idle:
                 return self._ended
             self._ended = True

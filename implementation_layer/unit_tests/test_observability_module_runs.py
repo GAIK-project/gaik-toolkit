@@ -467,6 +467,26 @@ def test_a_run_whose_method_is_still_at_work_is_never_taken_for_an_abandoned_one
     assert "gaik.module.stream.unfinished" not in span.attributes
 
 
+def test_a_run_whose_stream_is_producing_a_chunk_is_never_taken_for_an_abandoned_one(
+    monkeypatch, spans
+):
+    monkeypatch.setattr(tracing, "_STREAM_IDLE_LIMIT", -1.0)
+    seen = []
+
+    def slow_answer():
+        # The chunk takes longer than the limit, and another span starts meanwhile.
+        with llm_span("AnswerGenerator", provider="openai", model="gpt-4.1"):
+            seen.append(run.ended)
+        yield "Asiakas valittaa"
+
+    run, stream = _ask(slow_answer())
+    assert list(stream) == ["Asiakas valittaa"]
+    assert seen == [False]
+    assert run.ended
+    (span,) = _runs(spans)
+    assert "gaik.module.stream.unfinished" not in span.attributes
+
+
 def test_a_finished_stream_leaves_no_run_waiting(spans):
     run, stream = _ask(_Answer().chunks())
     assert tracing._waiting == {run}
