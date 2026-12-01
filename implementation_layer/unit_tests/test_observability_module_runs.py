@@ -487,6 +487,31 @@ def test_a_run_whose_stream_is_producing_a_chunk_is_never_taken_for_an_abandoned
     assert "gaik.module.stream.unfinished" not in span.attributes
 
 
+def test_the_wait_for_a_reader_starts_when_the_run_s_own_work_stops(monkeypatch, spans):
+    clock = [1000.0]
+    monkeypatch.setattr(tracing, "_now", lambda: clock[0])  # gaik's clock only
+    limit = tracing._STREAM_IDLE_LIMIT
+    with module_span("Pipeline") as run:
+        stream = run.stream(_Answer().chunks())
+        clock[0] += limit + 1  # the block goes on working for longer than the limit
+    tracing._end_abandoned_runs()
+    assert not run.ended  # its work has only just stopped: the reader has the whole limit
+
+    clock[0] += limit - 1
+    tracing._end_abandoned_runs()
+    assert not run.ended
+    assert next(stream) == "Asiakas "  # a chunk that took its time ...
+    clock[0] += limit - 1
+    tracing._end_abandoned_runs()
+    assert not run.ended  # ... and the wait starts again after it
+
+    clock[0] += 2
+    tracing._end_abandoned_runs()
+    assert run.ended
+    (span,) = _runs(spans)
+    assert span.attributes["gaik.module.stream.unfinished"] is True
+
+
 def test_a_finished_stream_leaves_no_run_waiting(spans):
     run, stream = _ask(_Answer().chunks())
     assert tracing._waiting == {run}

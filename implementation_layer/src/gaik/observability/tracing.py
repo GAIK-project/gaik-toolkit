@@ -576,7 +576,7 @@ class ModuleRun:
         self._closed = False
         self._ended = False
         self._entered = 0  # the ``active`` blocks open now, in any thread
-        self._idle_since = 0.0  # when a stream it passed on last produced a chunk
+        self._idle_since = 0.0  # when the run was last in use: its block, or a stream's chunk
 
     @property
     def module(self) -> str:
@@ -633,8 +633,11 @@ class ModuleRun:
         else:
             _leave(scope, None)
         finally:
+            now = _now()
             with self._guard:
                 self._entered -= 1
+                # The wait for a stream nobody reads starts when the run's own work stops.
+                self._idle_since = now
             _current_run.reset(token)
 
     def bind(self, fn: Callable[..., Any]) -> Callable[..., Any]:
@@ -662,9 +665,10 @@ class ModuleRun:
         returned as it is. Nothing is buffered.
 
         A stream that is kept and not read does not hold the run for ever:
-        after ``_STREAM_IDLE_LIMIT`` seconds without a chunk the run's span is
-        ended, marked ``gaik.module.stream.unfinished``, the next time gaik
-        starts a span. Chunks read later still belong to the run.
+        once the run's own block has ended, ``_STREAM_IDLE_LIMIT`` seconds
+        without a chunk end the run's span, marked
+        ``gaik.module.stream.unfinished``, the next time gaik starts a span.
+        Chunks read later still belong to the run.
         """
         if not isinstance(answer, Iterator) or not self.recording:
             return answer
@@ -695,7 +699,6 @@ class ModuleRun:
                             chunk = iterator.throw(error)
                     except StopIteration:
                         break
-                self._idle_since = _now()
                 try:
                     yield chunk
                 except GeneratorExit:
@@ -726,10 +729,12 @@ class ModuleRun:
 
         The span ends at once, or with the last stream the run passed on.
         """
+        now = _now()
         with self._guard:
             if self._closed:
                 return
             self._closed = True
+            self._idle_since = now
         self._release()
 
     def _release(self) -> None:
