@@ -733,7 +733,8 @@ def test_with_an_endpoint_a_run_and_its_calls_are_sent_as_one_trace(monkeypatch,
         assert trace.get_tracer_provider() is before  # gaik's own provider, not the global one
         assert tracing._provider.force_flush()
     finally:
-        tracing._provider.shutdown()
+        if tracing._provider is not None:  # not when the run failed before gaik made it
+            tracing._provider.shutdown()
 
     received = _received(bodies)
     assert {service for service, _ in received} == {"gaik-module-test"}
