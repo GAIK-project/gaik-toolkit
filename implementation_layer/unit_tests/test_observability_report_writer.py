@@ -9,6 +9,7 @@ skip these tests only.
 from __future__ import annotations
 
 import sys
+import threading
 
 import pytest
 
@@ -17,7 +18,9 @@ pytest.importorskip("langgraph")
 
 from gaik.observability import llm_span  # noqa: E402
 from gaik.software_components.llm.traced_client import TracedProviderClient  # noqa: E402
+from gaik.software_modules.report_writer import SectionSpec  # noqa: E402
 
+from . import test_knowledge_curator as curator_tests  # noqa: E402
 from . import test_observability_tracing as tracing_tests  # noqa: E402
 from . import test_report_writer as report_tests  # noqa: E402
 from .test_observability_modules import _one_run  # noqa: E402
@@ -104,3 +107,35 @@ def test_report_writer_run_fails_as_before_and_marks_the_run(tmp_path, report_wr
         report_writer.run(report_tests.make_spec(tmp_path), tmp_path / "workspace", mode="other")
     run = _one_run(spans, "ReportWriter.run", [])
     assert run.attributes["error.type"] == "builtins.ValueError"
+
+
+def test_report_writer_run_reaches_the_real_curator_s_worker_threads(
+    tmp_path, monkeypatch, report_writer, spans
+):
+    # The real KnowledgeCurator, not the stand-in: it curates each section in a thread of
+    # its own pool, which does not inherit the run.
+    rw, kc = report_tests.rw, curator_tests.kc
+    quote = curator_tests._answer(curator_tests._unit("Text of notes.txt."))
+    client = curator_tests._FakeClient({"roof": [quote], "yard": [quote]})
+    threads = []
+    answer = client.chat_parsed
+
+    def chat_parsed(messages, response_format, **kwargs):
+        threads.append(threading.current_thread())
+        return answer(messages, response_format, **kwargs)
+
+    client.chat_parsed = chat_parsed
+    monkeypatch.setattr(kc, "create_llm_client", lambda config: TracedProviderClient(client))
+    monkeypatch.setattr(rw, "KnowledgeCurator", kc.KnowledgeCurator)
+    spec = report_tests.make_spec(tmp_path)
+    spec.sections.insert(1, SectionSpec(id="yard", title="Yard", instructions="Describe the yard."))
+
+    report = report_writer.run(spec, tmp_path / "workspace")
+
+    assert [s.id for s in report.sections] == ["roof", "yard", "summary"]
+    assert len(threads) == 2 and threading.main_thread() not in threads
+    _one_run(
+        spans,
+        "ReportWriter.run",
+        ["VisionParser", "KnowledgeCurator", "KnowledgeCurator", "ReportSynthesizer"],
+    )
