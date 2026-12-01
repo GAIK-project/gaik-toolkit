@@ -1386,6 +1386,16 @@ def frame_is_error(frame: str) -> bool:
         return False
 
 
+def frame_is_whole_reply(frame: str) -> bool:
+    """True for the ``{"done": true}`` frame of a reply that ended as the agent
+    meant it to, not at the cost limit."""
+    try:
+        data = json.loads(frame[len("data: ") :])
+    except (ValueError, AttributeError):
+        return False
+    return isinstance(data, dict) and data.get("done") is True and not data.get("limit")
+
+
 def frame_is_turn_limit(frame: str) -> bool:
     """True for the TURN_LIMIT_FRAME."""
     try:

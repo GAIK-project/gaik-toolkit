@@ -662,7 +662,17 @@ export function ChatPanel({
         ? // The user's own first message: refused or failed, it is back in
           // the field at once, under the warning that says why. Only their
           // words: the choices' lines are not text in the field.
-          { fromPage: true, onFailed: () => onInputChange(withoutStartLines(next.text)) }
+          {
+            fromPage: true,
+            opening: true,
+            onFailed: () => onInputChange(withoutStartLines(next.text)),
+            // Begun in another tab while this page still showed it empty (the
+            // server knows; this page's messages may be old): the words wait
+            // in the field, as above.
+            onConversationBegun: () => {
+              if (!latestInput.current.trim()) onInputChange(withoutStartLines(next.text));
+            },
+          }
         : { retryWhileBusy: true, fromPage: true },
     );
     // sendText reads only refs, props and setters.
@@ -776,16 +786,24 @@ export function ChatPanel({
       retryWhileBusy = false,
       fromPage = false,
       first = false,
+      opening = false,
       keepInput,
       typed = true,
       onStarted,
       onFailed,
+      onConversationBegun,
     }: {
       retryWhileBusy?: boolean;
       fromPage?: boolean;
       /** Written in this chat's field: the user's first such message tells
        *  the wizard who they are and how much to ask (lib/chat-background). */
       first?: boolean;
+      /** The message that starts the session (lib/first-message): the server
+       *  takes it only into a conversation that has not begun. */
+      opening?: boolean;
+      /** An `opening` message refused because the conversation had begun
+       *  (another tab): nothing is said, the caller puts the words back. */
+      onConversationBegun?: () => void;
       /** Leave what the user is typing in the field (a page message, a gate's wake-up). */
       keepInput?: boolean;
       /** False for the wake-up turn the page sends after a gate approval. */
@@ -847,7 +865,7 @@ export function ChatPanel({
         return await fetch(`/api/sessions/${sessionId}/chat`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ message: text }),
+          body: JSON.stringify(opening ? { message: text, opening: true } : { message: text }),
         });
       } finally {
         window.clearTimeout(late);
@@ -879,6 +897,18 @@ export function ChatPanel({
         onFailed?.(reason);
       };
       const typedHere = typed && !fromPage && !retryWhileBusy;
+      if (res.status === 409 && opening) {
+        const refused = (await res.json().catch(() => null)) as { error?: unknown } | null;
+        if (refused?.error === "conversation_begun") {
+          // Begun in another tab: this message was not written for it. No
+          // bubble and no warning; the page is read again as the turn ends,
+          // and shows the conversation as it is.
+          setMessages((prev) => prev.filter((m) => m.id !== userId && m.id !== asstId));
+          dropFirstMessage(sessionId);
+          onConversationBegun?.();
+          return false;
+        }
+      }
       if (res.status === 409) {
         if (typedHere) {
           // The wizard is answering a message sent elsewhere (another tab, or

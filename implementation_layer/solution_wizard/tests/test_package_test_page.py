@@ -185,6 +185,18 @@ def test_solution_json_names_the_page_plan(tmp_path):
     assert data["settings"] == {}
 
 
+def test_a_rag_package_with_a_summary_output_shows_the_answers_its_run_writes(tmp_path):
+    bp = Blueprint.from_file(EXAMPLES / "rag_workflow_blueprint.json")
+    bp.technical_spec["output_types"] = ["answer", "summary"]
+    poc = _scaffold(tmp_path, bp)
+    data = json.loads((poc / "ui" / "solution.json").read_text(encoding="utf-8"))
+    run = (poc / "run_poc.py").read_text(encoding="utf-8")
+    # The answers the run writes are what the question view shows; it writes no report.md.
+    assert '"query_result.json"' in run and "report.md" not in run
+    assert data["page"]["view"] == "access"
+    assert data["asks_question"] is True
+
+
 def test_page_settings_reach_solution_json_as_data(tmp_path):
     bp = _example(
         "document_extraction_blueprint.json",
@@ -212,7 +224,32 @@ def test_an_access_view_always_asks_a_question_in_place_of_a_text_input(tmp_path
     assert data["page"]["view"] == "access"
     assert data["asks_question"] is True
     assert data["question_label"] == "Kirjoita kysymyksesi"
-    assert all(item["kind"] != "text" for item in data["inputs"])
+    # The question box is the typed text; the text input stays as the .txt and .md
+    # files the solution reads, so the page and the server take them.
+    assert [(i["kind"], i["label"], i["extensions"]) for i in data["inputs"]] == [
+        (
+            "document",
+            "A document",
+            [".pdf", ".docx", ".doc", ".jpg", ".jpeg", ".png", ".tiff", ".tif"],
+        ),
+        ("text", "A text file", [".txt", ".md"]),
+    ]
+
+
+def test_the_question_view_takes_the_text_files_the_solution_reads(tmp_path):
+    documents_and_text = _hybrid_blueprint()
+    documents_and_text.technical_spec["input_types"] = ["pdf", "text"]
+    served = Page(_scaffold(tmp_path, _with_page(documents_and_text, view="access")))
+    try:
+        for name in ("notes.txt", "notes.md"):
+            status, answer = served.run(
+                files=[("handbook.pdf", b"%PDF"), (name, b"Leave is 25 days.")],
+                question="How many days of leave?",
+            )
+            assert status == 200, answer
+            assert name in answer["result"]["seen"]
+    finally:
+        served.close()
 
 
 def test_a_bad_page_setting_stops_generation_with_its_name(tmp_path):
@@ -535,6 +572,24 @@ def _text_only_blueprint() -> Blueprint:
     bp = _hybrid_blueprint()
     bp.technical_spec["input_types"] = ["text"]
     return bp
+
+
+def test_a_typed_question_keeps_its_name_beside_a_file_called_the_same(tmp_path):
+    # From the review of #401 (Akseli, b33efab4): a question.txt the user added replaced
+    # the typed question, as the entrypoint reads the question from that name.
+    bp = _hybrid_blueprint()
+    bp.technical_spec["input_types"] = ["pdf", "text"]
+    served = Page(_scaffold(tmp_path, _with_page(bp, view="access")))
+    try:
+        status, answer = served.run(
+            files=[("doc.pdf", b"%PDF"), ("question.txt", b"Notes, not a question.")],
+            question="Who approves leave?",
+        )
+        assert status == 200, answer
+        assert answer["result"]["question"] == "Who approves leave?"
+        assert "question-1.txt" in answer["result"]["seen"]
+    finally:
+        served.close()
 
 
 def test_a_text_only_solution_takes_a_text_file_as_well_as_typed_text(tmp_path):

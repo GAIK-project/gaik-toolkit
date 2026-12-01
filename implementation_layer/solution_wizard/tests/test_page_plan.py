@@ -84,7 +84,7 @@ def test_the_page_is_included_only_on_an_explicit_yes(value, expected):
     ("components", "kwargs", "view"),
     [
         (["Retriever", "AnswerGenerator", "ReportWriter"], {"sections": True}, "synthesis"),
-        (["RAGWorkflow"], {"output_types": ["PDF report"]}, "synthesis"),
+        (["RAGWorkflow", "ReportWriter"], {"output_types": ["answers", "PDF report"]}, "synthesis"),
         (["Extractor"], {"output_types": ["answers to questions"]}, "access"),
     ],
 )
@@ -109,6 +109,49 @@ def test_components_decide_when_the_deliverable_does_not(components, pattern, vi
 def test_an_extraction_with_a_report_output_stays_an_extraction(output_type):
     # Review finding 4: the report view shows only report.md, which an extraction lacks.
     plan = page_plan(_blueprint(["Extractor"], output_types=[output_type]), "_generic")
+    assert plan.view == "extraction"
+
+
+@pytest.mark.parametrize("pattern", ["rag", "_generic"])
+@pytest.mark.parametrize(
+    "output_types", [["answer", "summary"], ["answer", "report"], ["PDF report"]]
+)
+def test_rag_with_a_report_or_summary_output_keeps_the_question_view(pattern, output_types):
+    # The RAG run writes answers (query_result.json), no report.md for the report view.
+    plan = page_plan(_blueprint(["RAGWorkflow"], output_types=output_types), pattern)
+    assert plan.view == "access"
+
+
+@pytest.mark.parametrize(
+    ("components", "output_types"),
+    [
+        (["TabularAgent", "DraftReviewer"], ["monthly sales report", "pdf"]),
+        (["PostgresAgent"], ["weekly report"]),
+        (["Transcriber", "TranscriptEnhancer"], ["meeting summary"]),
+        (["DocumentClassifier"], ["classification report"]),
+        ([], ["weekly report"]),
+    ],
+)
+def test_a_report_the_agent_wires_without_a_report_component_keeps_the_report_view(
+    components, output_types
+):
+    # A wired pipeline often writes its report in its own step: report.md is its result.
+    plan = page_plan(_blueprint(components, output_types=output_types), "_generic")
+    assert plan.view == "synthesis"
+
+
+def test_rag_with_a_report_writing_step_is_shown_as_its_report():
+    plan = page_plan(
+        _blueprint(["RAGWorkflow", "ReportWriter"], output_types=["answer", "report"]), "rag"
+    )
+    assert plan.view == "synthesis"
+
+
+@pytest.mark.parametrize("pattern", ["document_to_structured", "_generic"])
+@pytest.mark.parametrize("querying", ["TabularAgent", "Retriever", "PostgresAgent"])
+def test_an_extraction_that_also_queries_data_keeps_the_extraction_view(pattern, querying):
+    # The run writes the extracted record, in which the question view finds no answer.
+    plan = page_plan(_blueprint(["Extractor", querying], output_types=["structured_json"]), pattern)
     assert plan.view == "extraction"
 
 

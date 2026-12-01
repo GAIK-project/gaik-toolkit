@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -40,6 +41,11 @@ MAX_QUESTIONS = 20
 #: What the scaffolder writes in place of a sample PDF when it cannot make one:
 #: a note to the reader, not questions.
 PLACEHOLDER_SAMPLE = "synthetic_sample.txt"
+#: The longest quote a citation shows of its passage, in characters.
+QUOTE_MAX = 400
+#: What the PDF report shows for an answer that cites no passage, such as a
+#: refusal: an empty value there reads as a field missing from the source.
+NO_CITATIONS = "None: the answer cites no passage."
 
 
 def load_config() -> dict:
@@ -99,28 +105,98 @@ def find_questions(sample_dir: Path) -> tuple:
     return questions, names
 
 
+_SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
+_BRACKETED = re.compile(r"\[[^\[\]]*\]")
+
+
+def _words(text: str) -> set:
+    """The words that say something: numbers, and words of four letters or more."""
+    return {w for w in re.findall(r"\w+", text.lower()) if w.isdigit() or len(w) >= 4}
+
+
+def _claim(answer: str, label) -> str:
+    """The sentences of the answer that cite `label`; the whole answer when none do."""
+    if isinstance(label, str) and label:
+        sentences = _SENTENCE_END.split(answer)
+        cited = []
+        for i, sentence in enumerate(sentences):
+            if label in sentence:
+                # A label after the full stop cites the sentence before it.
+                if sentence.startswith(label) and i:
+                    cited.append(sentences[i - 1])
+                cited.append(sentence)
+        if cited:
+            return " ".join(cited)
+    return answer
+
+
+def supporting_quote(passage: str, answer: str, label=None) -> str:
+    """The sentences of `passage` that best match what the answer says from it.
+
+    The sentences that share the most words with the answer's sentences citing
+    this passage, in the passage's order, at most QUOTE_MAX characters; " ... "
+    marks a gap. Without a shared word, the passage's beginning.
+    """
+    sentences = [s for s in _SENTENCE_END.split(" ".join(passage.split())) if s]
+    if not sentences:
+        return ""
+    claim = _words(_BRACKETED.sub(" ", _claim(answer or "", label)))
+    scores = [len(_words(s) & claim) for s in sentences]
+    best = max(scores)
+    if best == 0:
+        return " ".join(sentences)[:QUOTE_MAX]
+    chosen = []
+    used = 0
+    for i in sorted(range(len(sentences)), key=lambda i: (-scores[i], i)):
+        if scores[i] * 2 < best:
+            break
+        if chosen and used + len(sentences[i]) + 5 > QUOTE_MAX:
+            continue
+        chosen.append(i)
+        used += len(sentences[i]) + 5
+    parts = []
+    prev = None
+    for i in sorted(chosen):
+        if prev is not None:
+            parts.append(" " if i == prev + 1 else " ... ")
+        parts.append(sentences[i])
+        prev = i
+    quote = "".join(parts)
+    return quote if len(quote) <= QUOTE_MAX else quote[: QUOTE_MAX - 3].rstrip() + "..."
+
+
 def answer_citations(result) -> list:
     """The passages the answer cites, as {"document", "page", "quote"}; [] when it cites none.
 
-    Read with care: a gaik release without citations, or with a value of another
-    shape, gives [] and the answer is still written.
+    The quote is the part of the passage the answer rests on (supporting_quote),
+    not the passage's beginning. Read with care: a gaik release without
+    citations, or with a value of another shape, gives [] and the answer is still
+    written.
     """
     found = getattr(result, "citations", None)
     if not isinstance(found, (list, tuple)):
         return []
+    answer = getattr(result, "answer", "")
+    answer = answer if isinstance(answer, str) else ""
     shown = []
     for item in found[:20]:
         name = getattr(item, "document_name", None)
         page = getattr(item, "page_number", None)
         text = getattr(getattr(item, "document", None), "page_content", None)
+        label = getattr(item, "label", None)
         shown.append(
             {
                 "document": name if isinstance(name, str) else "",
                 "page": page if isinstance(page, (int, str)) and not isinstance(page, bool) else None,
-                "quote": " ".join(text.split())[:300] if isinstance(text, str) else "",
+                "quote": supporting_quote(text, answer, label) if isinstance(text, str) else "",
             }
         )
     return shown
+
+
+def pdf_record(record: dict) -> dict:
+    """A result as the PDF report shows it: no citations is said, not left empty."""
+    return {**record, "citations": record.get("citations") or NO_CITATIONS}
 
 
 def generate_synthetic_docs(sample_dir: Path) -> list:
@@ -240,16 +316,13 @@ def main() -> None:
         else:
             print(f"\nAnswer: {len(str(answer))} characters (run with --verbose to print it)")
         output_path = output_dir / "query_result.json"
+        record = {"query": args.query, "answer": answer, "citations": answer_citations(result)}
         output_path.write_text(
-            json.dumps(
-                {"query": args.query, "answer": answer, "citations": answer_citations(result)},
-                indent=2,
-                ensure_ascii=False,
-            ),
+            json.dumps(record, indent=2, ensure_ascii=False),
             encoding="utf-8",
         )
         print(f"\nResult saved to: {output_path}")
-        _pdf_source = {"query": args.query, "answer": answer}
+        _pdf_source = pdf_record(record)
     else:
         # Interactive mode, or the questions of a run without a terminal.
         session_results = []
@@ -293,7 +366,7 @@ def main() -> None:
                 encoding="utf-8",
             )
             print(f"\nSession saved to: {output_path}")
-            _pdf_source = session_results
+            _pdf_source = [pdf_record(r) for r in session_results]
 
 ${pdf_report_section}
 

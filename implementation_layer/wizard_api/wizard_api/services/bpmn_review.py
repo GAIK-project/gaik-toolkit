@@ -13,6 +13,12 @@ of the same review returns the same snapshot without a new round, and neither a
 retry nor a change to the files resets the count. A new cycle needs a later user
 turn (the user asked for a change) and a workflow that changed since the last
 snapshot. Nothing here approves a gate or changes the blueprint.
+
+Handing out a snapshot is not a finished review: the cycle counts as done only
+when the turn that took it ended with a whole reply (:func:`turn_finished`). A
+turn the user stopped, or one that ended at the turn or cost limit, leaves its
+cycle unfinished, and a later turn may take the same workflow up again, at most
+:data:`MAX_RESUMED_REVIEWS` times in a row.
 """
 
 from __future__ import annotations
@@ -30,6 +36,10 @@ STATE_KEY = "bpmn_review"
 
 _REVIEWED = "reviewed"
 _VERIFIED = "verified"
+
+#: How many later turns in a row may review an unchanged workflow again after
+#: the turn that took its snapshot ended before its reply was whole.
+MAX_RESUMED_REVIEWS = 2
 
 
 def source_digest(blueprint: Any) -> str:
@@ -80,6 +90,18 @@ def next_state(
             )
         last = _last_digest(current)
         if digest == last and turn_digest in ("", last):
+            if current.get("finished", True) is False:
+                # The turn that took the snapshot was stopped or hit a limit
+                # before its reply was whole: the review may not have happened.
+                resumed = int(current.get("resumed") or 0)
+                if resumed < MAX_RESUMED_REVIEWS:
+                    return _opened(current["cycle"] + 1, turn_key, digest, resumed + 1), None
+                return state, (
+                    "The automatic review of this workflow was interrupted before it was "
+                    "finished, and no new review round is open for the same workflow. Do not "
+                    "say that it was reviewed: tell the user the automatic review did not "
+                    "complete and leave the decision to the user at Gate 2."
+                )
             return state, (
                 f"The workflow is the same as in the last automatic review (cycle "
                 f"{current['cycle']}), which already checked it, so no new review round is "
@@ -107,8 +129,27 @@ def next_state(
     return {**current, "stage": _VERIFIED, "verified_digest": digest}, None
 
 
-def _opened(cycle: int, turn_key: str, digest: str) -> dict[str, Any]:
-    return {"cycle": cycle, "stage": _REVIEWED, "turn": turn_key, "review_digest": digest}
+def _opened(cycle: int, turn_key: str, digest: str, resumed: int = 0) -> dict[str, Any]:
+    return {
+        "cycle": cycle,
+        "stage": _REVIEWED,
+        "turn": turn_key,
+        "review_digest": digest,
+        "finished": False,
+        "resumed": resumed,
+    }
+
+
+def turn_finished(state: Any, turn_key: str) -> Any:
+    """The cycle after turn ``turn_key`` ended with a whole reply: marked finished
+    when that turn opened it, else ``state`` unchanged. Only then does a later turn
+    on the same workflow hear that the review already checked it."""
+    current = _valid(state)
+    if current is None or not turn_key or current.get("turn") != turn_key:
+        return state
+    if current.get("finished") is True:
+        return state
+    return {**current, "finished": True}
 
 
 _REVIEW_HEADER = (

@@ -108,23 +108,32 @@ def _is_blank(value: Any) -> bool:
     return value is None or (isinstance(value, str) and value.strip() == "")
 
 
-def _render_value(value: Any) -> Any:
-    """Recursively turn a value into a flowable (or nested table)."""
+#: The width of a top-level key/value table; a table inside a cell gets the
+#: cell's width, so nothing runs past the page's edge.
+_TABLE_WIDTH = 155 * mm
+#: A cell's left and right padding together (_TABLE_STYLE).
+_CELL_PADDING = 12
+
+
+def _render_value(value: Any, width: float = 105 * mm - _CELL_PADDING) -> Any:
+    """Recursively turn a value into a flowable (or nested table) `width` wide at most."""
     if _is_blank(value):
         return Paragraph(_BLANK, _BODY)
 
     if isinstance(value, dict):
-        return _dict_table(value)
+        return _dict_table(value, width)
 
     if isinstance(value, (list, tuple)):
         if not value:
             return Paragraph(_BLANK, _BODY)
         # list of dicts -> stacked sub-tables; list of scalars -> bullet list
         if all(isinstance(v, dict) for v in value):
-            rows = [_dict_table(v) for v in value]
-            inner = Table([[r] for r in rows], colWidths=[150 * mm])
+            rows = [_dict_table(v, width) for v in value]
+            inner = Table([[r] for r in rows], colWidths=[width])
             inner.setStyle(TableStyle([
                 ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                ("LEFTPADDING", (0, 0), (-1, -1), 0),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 0),
                 ("TOPPADDING", (0, 0), (-1, -1), 2),
                 ("BOTTOMPADDING", (0, 0), (-1, -1), 2),
             ]))
@@ -137,33 +146,70 @@ def _render_value(value: Any) -> Any:
     return Paragraph(_esc(value), _BODY)
 
 
-def _dict_table(data: dict) -> Table:
+_MIN_NESTED_WIDTH = 40 * mm
+
+
+def _dict_table(data: dict, width: float = _TABLE_WIDTH) -> Table:
     """A 2-column (key | value) table from a dict, values rendered recursively."""
+    # Each level of nesting narrows the table; below this the cells overflow rather than
+    # leave ReportLab a negative width, which would lose the whole PDF.
+    width = max(width, _MIN_NESTED_WIDTH)
+    key_width = min(50 * mm, width / 3)
+    value_width = width - key_width
     rows = []
     for key, value in data.items():
-        rows.append([Paragraph(_esc(_humanize(key)), _KEY), _render_value(value)])
+        rows.append([
+            Paragraph(_esc(_humanize(key)), _KEY),
+            _render_value(value, value_width - _CELL_PADDING),
+        ])
     if not rows:
         rows = [[Paragraph(_BLANK, _BODY), Paragraph(_BLANK, _BODY)]]
-    table = Table(rows, colWidths=[50 * mm, 105 * mm])
+    table = Table(rows, colWidths=[key_width, value_width])
     table.setStyle(_TABLE_STYLE)
     return table
+
+
+def _is_record_list(value: Any) -> bool:
+    return isinstance(value, (list, tuple)) and bool(value) and all(
+        isinstance(v, dict) for v in value
+    )
+
+
+def _record(data: dict) -> list:
+    """A record's key/value table, then each list of sub-records under its own heading.
+
+    A list of sub-records (line items, an answer's citations) inside one table row
+    cannot break across pages: a long one stopped the report with a LayoutError.
+    """
+    fields = {k: v for k, v in data.items() if not _is_record_list(v)}
+    story: list = []
+    if fields or not data:
+        story.append(_dict_table(fields))
+    for key, value in data.items():
+        if not _is_record_list(value):
+            continue
+        story.append(Paragraph(_esc(_humanize(key)), _H3))
+        for item in value:
+            story.append(_dict_table(item))
+            story.append(Spacer(1, 3))
+    return story
 
 
 def _render_structured(data: Any) -> list:
     """Flowables for dict / list[dict] / list[scalar] output."""
     story: list = []
     if isinstance(data, dict):
-        story.append(_dict_table(data))
+        story += _record(data)
     elif isinstance(data, (list, tuple)):
         if all(isinstance(v, dict) for v in data) and data:
             for i, record in enumerate(data, 1):
                 story.append(Paragraph(f"Record {i}", _H2))
-                story.append(_dict_table(record))
+                story += _record(record)
                 story.append(Spacer(1, 6))
         else:
-            story.append(_render_value(list(data)))
+            story.append(_render_value(list(data), _TABLE_WIDTH))
     else:
-        story.append(_render_value(data))
+        story.append(_render_value(data, _TABLE_WIDTH))
     return story
 
 
