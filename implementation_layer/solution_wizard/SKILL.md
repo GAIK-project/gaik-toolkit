@@ -989,13 +989,21 @@ The page is the same fixed code in every package that has one:
    front-end code: no other page, server or screen. The page starts `run_poc.py` as it is,
    with the user's files in `sample_input/` (and a typed question as a text file there), so
    the entrypoint keeps reading its inputs from `sample_input/` and writing its results to
-   `output/`. If you change what the solution takes in or the steps it runs, generate the
-   package again so `ui/solution.json` matches. A value the run needs besides the files (a
-   client account, a period, a reference) comes from the page's text field, which the page
-   writes as `sample_input/input.txt`: put `text` in `technical_spec.input_types` so the
-   field is there, read the value from that file (one `name: value` a line), and keep a
-   command-line argument for the same value. The page has no other fields; say in
-   `settings.intro` what to type there.
+   `output/`. If you later change what the solution takes in or the steps it runs, change
+   the code as the change table in Gate 3 says, and edit `ui/solution.json` (its `inputs`
+   and `steps`) to match, leaving the rest of the page as it is. Do not generate the whole
+   package again only to bring the page up to date: that writes `run_poc.py`, `README.md`
+   and `config.yaml` anew over what you wired (Gate 3: regenerate only the affected
+   files). A value the run needs besides the files (a client account, a period, a
+   reference) comes from the page's text field, which the page writes as
+   `sample_input/input.txt`, in a package you wire yourself (`template_wired=False`) whose
+   view is not access: put `text` in `technical_spec.input_types` so the field is there,
+   read the value from that file (one `name: value` a line), and keep a command-line
+   argument for the same value. The audio, document and RAG packages and the access view
+   have no text field (the access view's question box takes only the question): take such
+   a value from `config.yaml` or a command-line argument there, and say in `settings.intro`
+   which value the page runs with. The page has no other fields; say in `settings.intro`
+   what to type there.
 2. The page shows the result in one of three views, chosen from what the solution delivers
    first and its components second: extraction (the record beside the original, with each
    value's source when the solution traces sources), synthesis (a report with its sources and

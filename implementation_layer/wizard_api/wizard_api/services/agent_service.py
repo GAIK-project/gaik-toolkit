@@ -1273,6 +1273,40 @@ def transcript_exists(sdk_session_id: str) -> bool | None:
     return any((state_dir / "projects").glob(f"*/{sdk_session_id}.jsonl"))
 
 
+def transcript_cost(sdk_session_id: str) -> float:
+    """The running cost in USD the CLI goes on from when it resumes this conversation.
+
+    The CLI appends a ``cost-state`` record to the transcript when it exits, and a
+    resume continues ``total_cost_usd`` from the last one, so what the conversation
+    cost before is in every total the resumed agent reports. That spend is charged
+    already; ``telemetry.query_cost`` takes it off. A process that was killed wrote
+    no record: the resume goes on from the one before it, so the last record in the
+    file is always the right one. 0.0 when there is none, or none that can be read.
+
+    The record is the CLI's own, not a documented format: a changed one is seen by
+    ``tests/test_resumed_agent_cost.py``, which runs the CLI the SDK bundles.
+    """
+    state_dir = agent_state_dir()
+    if state_dir is None:
+        return 0.0
+    total = 0.0
+    for path in (state_dir / "projects").glob(f"*/{sdk_session_id}.jsonl"):
+        try:
+            with path.open(encoding="utf-8", errors="replace") as lines:
+                for line in lines:
+                    if '"cost-state"' not in line:
+                        continue
+                    try:
+                        record = json.loads(line)
+                        if record.get("type") == "cost-state":
+                            total = float(record["totalCostUSD"])
+                    except (ValueError, TypeError, KeyError, AttributeError):
+                        continue  # a message that quotes one, or a line cut short
+        except OSError:
+            logger.warning("the transcript of %s could not be read for its cost", sdk_session_id)
+    return total if math.isfinite(total) and total > 0 else 0.0
+
+
 def _error_frame(cause: object) -> dict:
     """An error frame for the chat that names a reference, not the cause.
 
@@ -1350,6 +1384,16 @@ def frame_is_error(frame: str) -> bool:
         return bool(json.loads(frame[len("data: ") :]).get("error"))
     except (ValueError, AttributeError):
         return False
+
+
+def frame_is_whole_reply(frame: str) -> bool:
+    """True for the ``{"done": true}`` frame of a reply that ended as the agent
+    meant it to, not at the cost limit."""
+    try:
+        data = json.loads(frame[len("data: ") :])
+    except (ValueError, AttributeError):
+        return False
+    return isinstance(data, dict) and data.get("done") is True and not data.get("limit")
 
 
 def frame_is_turn_limit(frame: str) -> bool:
@@ -1440,6 +1484,7 @@ async def _start_session(
     client = None
     resumed: str | None = None
     sdk_session_id: str | None = None
+    resumed_cost = 0.0
     turn_results: list = []  # the bootstrap's usage, counted with the first turn
     # One guard for the agent, whichever client below it ends up with: it counts
     # this owner's metered tool calls per turn and in their hourly window.
@@ -1458,6 +1503,8 @@ async def _start_session(
         # transcript on the sessions volume, the agent comes back with its own
         # context and nothing has to be re-explained (#174).
         try:
+            # Read before the CLI starts: it writes the file from then on.
+            resumed_cost = await asyncio.to_thread(transcript_cost, resume_id)
             client = ClaudeSDKClient(
                 options=_build_options(
                     wizard_dir,
@@ -1480,6 +1527,7 @@ async def _start_session(
             if client is not None:
                 await _disconnect_quietly(client)  # a process may have started
             client = None
+            resumed_cost = 0.0
     if client is None:
         client = ClaudeSDKClient(
             options=_build_options(
@@ -1530,6 +1578,9 @@ async def _start_session(
         "budget_from_caps": _budget_is_cap(budget_usd),
         # The budget it was started with; the CLI counts its spend against it.
         "budget_usd": _agent_budget(budget_usd),
+        # What its conversation had cost when it was resumed, which is in every
+        # total_cost_usd it reports (telemetry.query_cost).
+        "resumed_cost_usd": resumed_cost,
         # (purpose, ResultMessage) of each query not yet on a span (telemetry).
         "turn_results": turn_results,
     }

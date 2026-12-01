@@ -1690,6 +1690,7 @@ _INPUT_LABELS = {
         "document": "A document",
         "documents": "The documents to search",
         "text": "A text file, or text typed below",
+        "text_file": "A text file",
         "table": "A table file",
         "data": "A data file",
         "file": "The solution's input files",
@@ -1699,6 +1700,7 @@ _INPUT_LABELS = {
         "document": "Asiakirja",
         "documents": "Asiakirjat, joista haetaan",
         "text": "Tekstitiedosto tai alle kirjoitettu teksti",
+        "text_file": "Tekstitiedosto",
         "table": "Taulukkotiedosto",
         "data": "Datatiedosto",
         "file": "Ratkaisun syötetiedostot",
@@ -1734,7 +1736,7 @@ def _spec_list(spec: Any, key: str) -> list:
 
 
 def _page_inputs(blueprint: Blueprint, pattern: str, ui_language: str) -> list[dict[str, Any]]:
-    """What the test page lets the user add, following what the entrypoint reads."""
+    """The primary inputs and any declared tabular/JSON lookup files for the run."""
     labels = _INPUT_LABELS[ui_language]
 
     def entry(kind: str, suffixes: list[str], multiple: bool, label: str | None = None) -> dict:
@@ -1745,15 +1747,28 @@ def _page_inputs(blueprint: Blueprint, pattern: str, ui_language: str) -> list[d
             "multiple": multiple,
         }
 
-    if pattern == "audio_to_structured":
-        return [entry("audio", _AUDIO_SUFFIXES, False)]
-    if pattern == "document_to_structured":
-        return [entry("document", _DOCUMENT_SUFFIXES, False)]
-    if pattern == "rag":
-        return [entry("document", [".pdf"], True, "documents")]
     found: dict[str, dict] = {}
-    for input_type in _spec_list(blueprint.technical_spec, "input_types"):
+    if pattern == "audio_to_structured":
+        found["audio"] = entry("audio", _AUDIO_SUFFIXES, False)
+    elif pattern == "document_to_structured":
+        found["document"] = entry("document", _DOCUMENT_SUFFIXES, False)
+    elif pattern == "rag":
+        found["document"] = entry("document", [".pdf"], True, "documents")
+    has_primary = bool(found)
+    reference_kinds = {"table", "data"}
+    input_types = list(_spec_list(blueprint.technical_spec, "input_types"))
+    # A lookup may be declared as an upload artifact rather than an input type.
+    # Generated outputs and packaged/static resources do not invite an upload.
+    for artifact in blueprint.artifacts.values():
+        known = _INPUT_KINDS.get(artifact.type.lower())
+        if artifact.source == "user_upload" and known and known[0] in reference_kinds:
+            input_types.append(artifact.type)
+    for input_type in input_types:
         kind, suffixes = _INPUT_KINDS.get(str(input_type).lower(), ("file", []))
+        # Keep the wired pattern's primary types and typed-text behavior intact.
+        # In particular, an unknown type must not open it up to arbitrary files.
+        if has_primary and kind not in reference_kinds:
+            continue
         if kind in found:
             merged = found[kind]["extensions"]
             merged.extend(s for s in suffixes if s not in merged)
@@ -1850,8 +1865,10 @@ def _solution_description(
     asks_question = pattern == "rag" or plan.view == "access"
     inputs = _page_inputs(blueprint, pattern, ui_language)
     if asks_question:
-        # The question box takes the place of a plain text field.
-        inputs = [item for item in inputs if item["kind"] != "text"] or inputs
+        # The question box takes the place of a plain text field (the page shows none
+        # beside it); the text input stays as the .txt and .md files the solution reads.
+        text_file = _INPUT_LABELS[ui_language]["text_file"]
+        inputs = [{**i, "label": text_file} if i["kind"] == "text" else i for i in inputs]
     settings = plan.settings
     question_label = _QUESTION_LABELS[ui_language] if asks_question else ""
     if asks_question and settings.get("question_label"):

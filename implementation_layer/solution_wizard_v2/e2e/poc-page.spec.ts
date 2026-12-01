@@ -1,6 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import { spawn, type ChildProcess } from "node:child_process";
-import { cpSync, copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -33,7 +33,7 @@ function freePort(): Promise<number> {
 }
 
 async function startPackage(
-  view: "extraction" | "synthesis" | "access" | "access-plain",
+  view: "extraction" | "synthesis" | "synthesis-sample" | "access" | "access-plain",
   description: string,
 ): Promise<Served> {
   const dir = mkdtempSync(path.join(tmpdir(), "poc-page-e2e-"));
@@ -130,6 +130,27 @@ test.describe("PoC page: extraction", () => {
     await page.screenshot({ path: testInfo.outputPath("batch-mobile.png"), fullPage: true });
   });
 
+  test("a list field keeps its label beside the original", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(served.url);
+    await runWith(page, [INVOICE]);
+
+    await expect(page.locator("#preview")).toBeVisible();
+    const label = page.locator(".frow dt", { hasText: "Line items" });
+    await expect(label).toBeVisible();
+    // Both boxes are read in one frame: the page may still scroll after the run, and
+    // two separate measurements could straddle a scroll step (review of #401).
+    const row = page.locator(".frow", { hasText: "Line items" });
+    const boxes = await row.evaluate((el) => {
+      const dt = el.querySelector("dt")!.getBoundingClientRect();
+      const dd = el.querySelector("dd.value")!.getBoundingClientRect();
+      return { labelWidth: dt.width, labelTop: dt.top, tableTop: dd.top };
+    });
+    expect(boxes.labelWidth).toBeGreaterThan(40);
+    // The label sits above its table, not squeezed beside it.
+    expect(boxes.tableTop).toBeGreaterThan(boxes.labelTop);
+  });
+
   test("a pending-decision file is listed for download, with no controls on the page", async ({ page }) => {
     await page.goto(served.url);
     await runWith(page, [INVOICE]);
@@ -180,6 +201,33 @@ test.describe("PoC page: synthesis", () => {
   });
 });
 
+test.describe("PoC page: synthesis with a sample report among the files", () => {
+  let served: Served;
+  test.beforeEach(async () => {
+    served = await startPackage("synthesis-sample", "synthesis.json");
+  });
+  test.afterEach(async () => stopPackage(served));
+
+  test("the report view shows the run's report.md, not a sample report", async ({ page }) => {
+    await page.goto(served.url);
+    await runWith(page, [INVOICE]);
+
+    const report = page.locator(".report");
+    await expect(report.getByRole("heading", { name: "Findings" })).toBeVisible();
+    await expect(report).not.toContainText("sample report");
+  });
+
+  test("a conflict marked inside a line or a list item stands out", async ({ page }) => {
+    await page.goto(served.url);
+    await runWith(page, [INVOICE]);
+
+    const conflicts = page.locator(".report .flag.conflict");
+    await expect(conflicts).toHaveCount(2);
+    await expect(conflicts.nth(0)).toContainText("Unresolved: the policy says 25 days");
+    await expect(conflicts.nth(1)).toContainText("Unresolved: the policy names HR");
+  });
+});
+
 test.describe("PoC page: access", () => {
   let served: Served;
   test.beforeEach(async () => {
@@ -207,6 +255,51 @@ test.describe("PoC page: access", () => {
     await expect(page.locator(".qa").nth(1)).toContainText("Answer to: Who approves leave?");
     await expect(page.locator(".qa").nth(1)).toContainText("doc.pdf, p. 2");
     await noSideScroll(page);
+  });
+
+  test("a next question without a readable answer says so", async ({ page }) => {
+    await page.goto(served.url);
+    await page.setInputFiles("#files", [INVOICE]);
+    await page.locator("#question").fill("How many days of leave?");
+    await page.locator("#run").click();
+    await expect(page.locator(".qa")).toHaveCount(1);
+
+    await page.locator("#question").fill("An unreadable one?");
+    await page.locator("#run").click();
+    await expect(page.locator(".qa")).toHaveCount(2);
+    const latest = page.locator(".qa").nth(1);
+    await expect(latest).toContainText("An unreadable one?");
+    await expect(latest).toContainText("no answer the page can show");
+    await expect(page.locator("#result-alert")).toContainText("no answer the page can show");
+  });
+});
+
+test.describe("PoC page: access to documents and text files", () => {
+  let served: Served;
+  test.beforeEach(async () => {
+    served = await startPackage("access", "access-docs-text.json");
+  });
+  test.afterEach(async () => stopPackage(served));
+
+  test("the examples' question files are not offered as documents", async ({ page }) => {
+    mkdirSync(path.join(served.dir, "sample_input"));
+    copyFileSync(INVOICE, path.join(served.dir, "sample_input", "policy.pdf"));
+    writeFileSync(path.join(served.dir, "sample_input", "sample_questions.txt"), "Old?\n");
+    await page.goto(served.url);
+    await expect(page.locator("#examples")).toContainText("policy.pdf");
+    await expect(page.locator("#examples")).not.toContainText("sample_questions.txt");
+  });
+
+  test("a text file is taken with a question", async ({ page }) => {
+    await page.goto(served.url);
+    await page.setInputFiles("#files", [
+      { name: "invoice.pdf", mimeType: "application/pdf", buffer: readFileSync(INVOICE) },
+      { name: "notes.md", mimeType: "text/markdown", buffer: Buffer.from("Leave is 25 days.") },
+    ]);
+    await expect(page.locator("#picked li")).toHaveCount(2);
+    await page.locator("#question").fill("How many days of leave?");
+    await page.locator("#run").click();
+    await expect(page.locator(".qa")).toHaveCount(1);
   });
 });
 

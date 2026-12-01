@@ -1423,6 +1423,24 @@ def _bpmn_snapshot_for_agent(
                 db.rollback()
                 logger.info("session %s: review_bpmn %s refused", session_id, purpose)
                 return refusal, True
+            # Prepare a deliverable snapshot before consuming this review round.
+            # The mapping on disk must be the same named mapping as the inline one.
+            named = bpmn_service.named_mapping(mapping, drawn_from)
+            written = artifact_sync.write_ui_view(output_dir, xml, named, drawn_from)
+            files = (
+                {
+                    "xml": os.path.join(output_dir, artifact_sync.UI_VIEW_BPMN_FILE),
+                    "mapping": os.path.join(output_dir, artifact_sync.UI_VIEW_MAPPING_FILE),
+                    "blueprint": os.path.join(output_dir, artifact_sync.UI_VIEW_BLUEPRINT_FILE),
+                }
+                if written
+                else None
+            )
+            try:
+                text = bpmn_review.render(purpose, state, digest, xml, named, drawn_from, files)
+            except bpmn_review.SnapshotTooLargeError as error:
+                db.rollback()
+                return str(error), True
             if state != stored:
                 # A new dict, so the JSON column sees the change.
                 session.session_metadata = {**metadata, bpmn_review.STATE_KEY: state}
@@ -1431,17 +1449,24 @@ def _bpmn_snapshot_for_agent(
             db.rollback()
             raise
     logger.info("session %s: review_bpmn %s, cycle %s", session_id, purpose, state.get("cycle"))
-    # The files the agent reads for the diagram follow the snapshot.
-    written = artifact_sync.write_ui_view(output_dir, xml, mapping, drawn_from)
-    blueprint_file = (
-        os.path.join(output_dir, artifact_sync.UI_VIEW_BLUEPRINT_FILE) if written else ""
-    )
-    named = bpmn_service.named_mapping(mapping, drawn_from)
-    text = bpmn_review.render(purpose, state, digest, xml, named, drawn_from, blueprint_file)
     return text, False
 
 
 agent_service.set_bpmn_snapshotter(_bpmn_snapshot_for_agent)
+
+
+def _bpmn_review_done(db: Session, session, turn_key: str) -> None:
+    """Record that turn ``turn_key`` ended with a whole reply, so the review cycle
+    it opened counts as done (``bpmn_review.turn_finished``)."""
+    from wizard_api.services import bpmn_review
+
+    session_service.lock_fresh(db, session)
+    metadata = dict(session.session_metadata or {})
+    stored = metadata.get(bpmn_review.STATE_KEY)
+    state = bpmn_review.turn_finished(stored, turn_key)
+    if state != stored:
+        session.session_metadata = {**metadata, bpmn_review.STATE_KEY: state}
+    db.commit()
 
 
 def _reopened_gate_note(session, lang: str = "en") -> str | None:
@@ -1802,6 +1827,8 @@ async def chat(
         replied = False
         # The frame that says the user stopped this reply, once it has come.
         stopped: dict | None = None
+        # The agent's reply ended whole (not stopped, not cut at a limit).
+        whole = False
         async for frame in agent_service.stream_turn_for(agent, agent_message, parts):
             if (
                 agent.get("resumed") == "sdk"
@@ -1847,13 +1874,23 @@ async def chat(
                     agent["stop_requested"] = True
                 async for retry_frame in agent_service.stream_turn_for(agent, agent_message, parts):
                     stopped = stopped or agent_service.frame_stopped(retry_frame)
+                    whole = whole or agent_service.frame_is_whole_reply(retry_frame)
                     yield retry_frame
                 break
             if '"delta"' in frame:
                 replied = True
             stopped = stopped or agent_service.frame_stopped(frame)
+            whole = whole or agent_service.frame_is_whole_reply(frame)
             yield frame
         agent["resume_verified"] = True
+        if whole and stopped is None:
+            # Only now has a review this turn took a snapshot for been done: a
+            # turn stopped or cut at a limit leaves it open for the next one.
+            try:
+                await asyncio.to_thread(_bpmn_review_done, turn_db, turn_session, turn.id)
+            except Exception:  # noqa: BLE001 - the reply is whole; the cause is in the log
+                logger.warning("the review state of a turn could not be saved", exc_info=True)
+                await asyncio.to_thread(turn_db.rollback)
         sdk_id = agent.get("sdk_session_id")
         if sdk_id and sdk_id != metadata.get("agent_sdk_session_id"):
             # Remembered so the next process can resume this CLI session. A

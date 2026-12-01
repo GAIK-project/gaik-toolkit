@@ -32,6 +32,11 @@ import {
   type PendingFirstMessage,
 } from "@/lib/first-message";
 import { withoutStartLines } from "@/lib/chat-background";
+import {
+  recordingAnsweredHere,
+  recordingAnsweredOnServer,
+  rememberRecordingAnswered,
+} from "@/lib/recording-answer";
 import { GLIDE_EASING } from "@/lib/motion";
 import type { ChatQuestionLabels } from "./chat-questions";
 
@@ -163,8 +168,22 @@ export function ChatDock({
   const [replying, setReplying] = useState(Boolean(pendingTurn));
   // The recording question was answered here. Kept here, as the queue is: the
   // page goes on asking until it is read again, and a chat folded and opened
-  // in between would ask a second time.
-  const [recordingAnswered, setRecordingAnswered] = useState(false);
+  // in between would ask a second time. A page that is an old copy (the
+  // browser's Back restores the one from before the answer) mounts this dock
+  // again: the answer given in this document stands at once, and one given
+  // anywhere else is read from the session (lib/recording-answer).
+  const [recordingAnswered, setRecordingAnswered] = useState(() => recordingAnsweredHere(sessionId));
+  const asksRecording = Boolean(recordingAsk) && !recordingAnswered;
+  useEffect(() => {
+    if (!asksRecording) return;
+    let current = true;
+    void recordingAnsweredOnServer(sessionId).then((answered) => {
+      if (answered && current) setRecordingAnswered(true);
+    });
+    return () => {
+      current = false;
+    };
+  }, [asksRecording, sessionId]);
   const queuedCount = useRef(0);
   // The item on the page the next message is about (CHAT_REFERENCE_EVENT),
   // shown as a chip above the field until it is sent or removed. Kept here, as
@@ -346,7 +365,7 @@ export function ChatDock({
     if (handedOver.current !== undefined) return;
     // While the recording question is open the message only waits: reading it
     // is not sending it, so a reload finds it waiting again.
-    const first = pendingFirstMessage(sessionId, { hold: !!recordingAsk });
+    const first = pendingFirstMessage(sessionId, { hold: asksRecording });
     handedOver.current = first;
     if (!first) return;
     // Only into a conversation that has not begun: a session that already has
@@ -608,7 +627,10 @@ export function ChatDock({
             wizardLive={wizardLive}
             recordingAsk={recordingAsk}
             recordingAnswered={recordingAnswered}
-            onRecordingAnswered={() => setRecordingAnswered(true)}
+            onRecordingAnswered={() => {
+              rememberRecordingAnswered(sessionId);
+              setRecordingAnswered(true);
+            }}
             inputValue={chatInput}
             onInputChange={setChatInput}
             autoSend={autoSend}

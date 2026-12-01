@@ -713,7 +713,11 @@ class Solution:
                 413, "too_many_files", f"At most {self.max_files} files can be sent at once."
             )
         accepted = self.accepted_suffixes()
+        typed = (("question", "question.txt"), ("text", "input.txt"))
+        # A typed value keeps its name: the entrypoint reads it there, so a file of the
+        # same name the user adds is the one renamed.
         taken: set[str] = {UPLOADED_NAMES_FILE}
+        taken.update(name for field, name in typed if fields.get(field, "").strip())
         uploads: list[tuple] = []
         sent: list[str] = []
         for name, path in carried:
@@ -740,7 +744,7 @@ class Solution:
             sent.append(name)
         # The RAG entrypoint reads a text file beside the documents as its questions,
         # one a line, when the run has no terminal; a pasted text is an input file.
-        for field, filename in (("question", "question.txt"), ("text", "input.txt")):
+        for field, filename in typed:
             text = fields.get(field, "").strip()
             if not text:
                 continue
@@ -748,9 +752,7 @@ class Solution:
                 raise RefusalError(
                     413, "text_too_long", "The text is too long. Send it as a file instead."
                 )
-            name = _unused_name(filename, taken)
-            taken.add(name.lower())
-            uploads.append((name, (text + "\n").encode("utf-8")))
+            uploads.append((filename, (text + "\n").encode("utf-8")))
         return uploads, sent
 
     def _run(
