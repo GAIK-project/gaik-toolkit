@@ -6,11 +6,13 @@ Spans are read back through the in-memory exporter of
 
 from __future__ import annotations
 
+import gc
 import inspect
 import sys
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
-from gaik.observability import llm_span, module_span, tracing
+from gaik.observability import in_module_run, llm_span, module_span, tracing
 
 from . import test_observability_tracing as tracing_tests
 
@@ -217,3 +219,72 @@ def test_the_module_does_not_change_a_call_s_config_version(spans):
             pass
     outside, inside = _calls(spans)
     assert outside.attributes["gaik.config.version"] == inside.attributes["gaik.config.version"]
+
+
+# -- work a run hands to threads ----------------------------------------------
+
+
+def _call(component: str) -> str:
+    with llm_span(component, provider="openai", model="gpt-4.1"):
+        return component
+
+
+def test_a_worker_thread_bound_to_the_run_carries_the_module(spans):
+    with module_span("ReportWriter"), ThreadPoolExecutor(max_workers=4) as pool:
+        futures = [pool.submit(in_module_run(_call), f"Curator{i}") for i in range(8)]
+        assert [f.result() for f in futures] == [f"Curator{i}" for i in range(8)]
+
+    (run,) = _runs(spans)
+    calls = _calls(spans)
+    assert len(calls) == 8
+    for call in calls:
+        assert call.attributes["gaik.module.name"] == "ReportWriter"
+        assert call.parent.span_id == run.context.span_id
+        assert call.context.trace_id == run.context.trace_id
+
+
+def test_a_worker_thread_left_unbound_does_not_inherit_the_run(spans):
+    # The limit in_module_run is there for: a thread starts with no run.
+    with module_span("ReportWriter"), ThreadPoolExecutor(max_workers=1) as pool:
+        pool.submit(_call, "KnowledgeCurator").result()
+    (call,) = _calls(spans)
+    assert "gaik.module.name" not in call.attributes
+    assert call.parent is None
+
+
+def test_binding_outside_a_run_gives_the_function_itself(spans):
+    assert in_module_run(_call) is _call
+    with module_span("ReportWriter"):
+        bound = in_module_run(_call)
+    assert bound is not _call
+    assert bound.__name__ == "_call"
+
+
+def test_a_bound_call_keeps_its_arguments_result_and_exception(spans):
+    error = ValueError(SECRET)
+
+    def work(value, *, fail=False):
+        if fail:
+            raise error
+        return value
+
+    with module_span("ReportWriter"), ThreadPoolExecutor(max_workers=1) as pool:
+        bound = in_module_run(work)
+        assert pool.submit(bound, 7).result() == 7
+        with pytest.raises(ValueError) as raised:
+            pool.submit(bound, 7, fail=True).result()
+    assert raised.value is error
+    (run,) = _runs(spans)
+    assert "error.type" not in run.attributes  # the worker's error is the caller's to raise
+
+
+def test_a_bound_call_leaves_the_worker_thread_without_a_run(spans):
+    with module_span("ReportWriter"), ThreadPoolExecutor(max_workers=1) as pool:
+        pool.submit(in_module_run(_call), "KnowledgeCurator").result()
+        assert pool.submit(tracing._current_run.get).result() is None
+
+
+def test_binding_is_a_no_op_while_tracing_is_off(monkeypatch, off):
+    monkeypatch.setitem(sys.modules, "opentelemetry", None)
+    with module_span("ReportWriter"), ThreadPoolExecutor(max_workers=1) as pool:
+        assert pool.submit(in_module_run(_call), "KnowledgeCurator").result() == "KnowledgeCurator"
