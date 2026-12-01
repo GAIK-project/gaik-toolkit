@@ -10,7 +10,7 @@ import inspect
 import sys
 
 import pytest
-from gaik.observability import module_span, tracing
+from gaik.observability import llm_span, module_span, tracing
 
 from . import test_observability_tracing as tracing_tests
 
@@ -165,3 +165,55 @@ def test_a_fault_while_ending_a_run_never_reaches_the_module(monkeypatch, spans)
     with module_span("RAGWorkflow", "ask") as run:
         monkeypatch.setattr(run._span, "end", broken)
     assert run.ended
+
+
+# -- the model calls of a run -------------------------------------------------
+
+
+def _calls(finished) -> list:
+    return [s for s in finished() if s.attributes.get("gaik.event.class") == "llm_call"]
+
+
+def test_a_call_in_a_run_carries_the_module_and_nests_under_the_run(spans):
+    with module_span("AudioToStructuredData"):
+        with llm_span("Transcriber", provider="openai", model="whisper-1"):
+            pass
+        with llm_span("DataExtractor", provider="openai", model="gpt-4.1"):
+            pass
+
+    (run,) = _runs(spans)
+    transcribe, extract = _calls(spans)
+    for call, component in ((transcribe, "Transcriber"), (extract, "DataExtractor")):
+        assert call.attributes["gaik.module.name"] == "AudioToStructuredData"
+        assert call.attributes["gaik.component.name"] == component
+        assert call.parent.span_id == run.context.span_id
+        assert call.context.trace_id == run.context.trace_id
+
+
+def test_a_call_outside_a_run_names_no_module(spans):
+    with module_span("AudioToStructuredData"):
+        pass
+    with llm_span("DataExtractor", provider="openai", model="gpt-4.1"):
+        pass
+    (call,) = _calls(spans)
+    assert "gaik.module.name" not in call.attributes
+    assert call.parent is None
+
+
+def test_a_call_in_a_joined_run_carries_the_outer_module(spans):
+    with module_span("ReportWriter", "run"):
+        with module_span("RAGWorkflow", "ask"):
+            with llm_span("AnswerGenerator", provider="openai", model="gpt-4.1"):
+                pass
+    (call,) = _calls(spans)
+    assert call.attributes["gaik.module.name"] == "ReportWriter"
+
+
+def test_the_module_does_not_change_a_call_s_config_version(spans):
+    with llm_span("DataExtractor", provider="openai", model="gpt-4.1"):
+        pass
+    with module_span("AudioToStructuredData"):
+        with llm_span("DataExtractor", provider="openai", model="gpt-4.1"):
+            pass
+    outside, inside = _calls(spans)
+    assert outside.attributes["gaik.config.version"] == inside.attributes["gaik.config.version"]

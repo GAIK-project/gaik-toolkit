@@ -3,8 +3,8 @@
 Each instrumented model call becomes one ``chat <model>`` span (``embeddings
 <model>`` for an embedding call) with the OpenTelemetry GenAI names
 (``gen_ai.*``) and gaik's own (``gaik.*``): which component made the call, the
-provider, model and settings, tokens, an estimated cost and a configuration
-version. The settings are the ones the request carries: the code that sends it
+software module it was made for, if any, the provider, model and settings,
+tokens, an estimated cost and a configuration version. The settings are the ones the request carries: the code that sends it
 reports them with ``record_request``, after the provider's own adjustments (a
 temperature a reasoning model drops is left out), and the tokens the response
 reports with ``record_response``. Only lengths of the input and output are
@@ -14,6 +14,11 @@ message.
 Clients from ``create_llm_client()`` make these spans for every call (see
 ``gaik.software_components.llm.traced_client``); a component that opens its own
 ``llm_span`` around a call gets that span alone.
+
+A software module's run is one ``<module>.<operation>`` span (``module_span``),
+with the module's name, the operation and gaik's version. The model calls made
+during the run nest under it, so a run is one trace, and each carries the
+module's name (``gaik.module.name``).
 
 Enabled by the standard environment variables:
 
@@ -902,8 +907,10 @@ def _start(identity: dict[str, Any], operation: str = "chat") -> Any:
         if not span.is_recording():
             return span
         provider = identity["provider"]
+        run = _current_run.get()
         attributes: dict[str, Any] = {
             "gaik.event.class": "llm_call",
+            "gaik.module.name": run.module if run is not None else None,
             "gen_ai.operation.name": operation,
             "gen_ai.provider.name": _GEN_AI_PROVIDER.get(provider, provider),
             "gen_ai.request.model": identity["model"],
