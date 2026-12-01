@@ -13,7 +13,9 @@ message.
 
 Clients from ``create_llm_client()`` make these spans for every call (see
 ``gaik.software_components.llm.traced_client``); a component that opens its own
-``llm_span`` around a call gets that span alone.
+``llm_span`` around a call gets that span alone. A client does not know which
+component called it: a component that has no ``llm_span`` of its own names
+itself with ``component_scope``.
 
 A software module's run is one ``<module>.<operation>`` span (``module_span``),
 with the module's name, the operation and gaik's version. The model calls made
@@ -107,6 +109,9 @@ _current_call: ContextVar[LLMCallSpan | None] = ContextVar("gaik_llm_call", defa
 
 #: The module run open in this thread or task; its calls carry the module's name.
 _current_run: ContextVar[ModuleRun | None] = ContextVar("gaik_module_run", default=None)
+
+#: The component the calls of this thread or task are made for, where a call does not say.
+_current_component: ContextVar[str | None] = ContextVar("gaik_component", default=None)
 
 #: gaik's provider names mapped to the GenAI convention's well-known values.
 _GEN_AI_PROVIDER = {
@@ -510,9 +515,12 @@ def start_llm_span(
 
     The span is not made current: wrap each piece of the call in
     ``LLMCallSpan.active()``, then call ``fail`` on an error and always ``end``.
-    ``component`` may be ``None`` when the caller does not know it; the
-    attribute is then left out.
+    ``component`` may be ``None`` when the caller does not know it: the span
+    then names the component of the ``component_scope`` it is made in, and
+    leaves the attribute out when there is none.
     """
+    if component is None:
+        component = _current_component.get()
     identity = {
         "component": component,
         "version": _gaik_version(),
@@ -524,6 +532,23 @@ def start_llm_span(
     # The price table holds text-model rates; audio models would match them by prefix.
     call._priced = operation in ("chat", "embeddings")
     return call
+
+
+@contextmanager
+def component_scope(component: str) -> Iterator[None]:
+    """Name the component the model calls in the block are made for.
+
+    For a component that calls its ``ProviderClient`` without an ``llm_span``
+    of its own: the client's span cannot know who called it, and takes the
+    name from here. A call that names its component keeps its own name. Also a
+    decorator: ``@component_scope("DraftReviewer")``. Makes no span, and
+    threads the block starts do not inherit it.
+    """
+    token = _current_component.set(component)
+    try:
+        yield
+    finally:
+        _current_component.reset(token)
 
 
 class ModuleRun:

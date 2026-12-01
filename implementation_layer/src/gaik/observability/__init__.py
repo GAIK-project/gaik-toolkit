@@ -23,6 +23,7 @@ from .timing import measure_duration
 from .tracing import (
     LLMCallSpan,
     ModuleRun,
+    component_scope,
     config_version,
     in_module_run,
     llm_span,
@@ -43,6 +44,7 @@ __all__ = [
     "Provider",
     "UsageRecord",
     "build_usage_record",
+    "component_scope",
     "compute_cost_usd",
     "config_version",
     "in_module_run",

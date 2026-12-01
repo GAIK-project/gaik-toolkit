@@ -10,9 +10,12 @@ import gc
 import inspect
 import sys
 from concurrent.futures import ThreadPoolExecutor
+from types import SimpleNamespace
 
 import pytest
-from gaik.observability import in_module_run, llm_span, module_span, tracing
+from gaik.observability import component_scope, in_module_run, llm_span, module_span, tracing
+from gaik.software_components.llm.base import ChatResponse
+from gaik.software_components.llm.traced_client import TracedProviderClient
 
 from . import test_observability_tracing as tracing_tests
 
@@ -435,3 +438,99 @@ def test_a_stream_is_passed_on_untouched_while_tracing_is_off(monkeypatch, off):
     with module_span("RAGWorkflow", "ask") as run:
         assert run.stream(chunks) is chunks
     assert list(chunks) == ["Asiakas ", "valittaa ", "laskusta"]
+
+
+# -- the component of a call made through a client ----------------------------
+
+
+def _client() -> TracedProviderClient:
+    """A client as ``create_llm_client()`` returns it, answering without a network."""
+    answer = ChatResponse(text="Asiakas valittaa", usage={}, model="gpt-4.1", provider="openai")
+    return TracedProviderClient(
+        SimpleNamespace(provider="openai", model="gpt-4.1", chat=lambda messages, **kw: answer)
+    )
+
+
+def test_a_client_call_in_a_component_scope_names_the_component(spans):
+    client = _client()
+    with component_scope("KnowledgeCurator"):
+        client.chat([{"role": "user", "content": SECRET}])
+    client.chat([{"role": "user", "content": SECRET}])
+
+    inside, outside = _calls(spans)
+    assert inside.attributes["gaik.component.name"] == "KnowledgeCurator"
+    assert "gaik.component.name" not in outside.attributes
+    assert tracing._current_component.get() is None
+
+
+def test_a_call_that_names_its_component_keeps_its_own_name(spans):
+    with component_scope("ReportWriter"):
+        with llm_span("VisionParser", provider="openai", model="gpt-4.1"):
+            pass
+    (call,) = _calls(spans)
+    assert call.attributes["gaik.component.name"] == "VisionParser"
+
+
+def test_an_inner_component_scope_wins_and_the_outer_one_returns(spans):
+    client = _client()
+    with component_scope("ReportSynthesizer"):
+        with component_scope("DraftReviewer"):
+            client.chat([])
+        client.chat([])
+    review, write = _calls(spans)
+    assert review.attributes["gaik.component.name"] == "DraftReviewer"
+    assert write.attributes["gaik.component.name"] == "ReportSynthesizer"
+
+
+def test_a_component_scope_is_left_when_its_block_fails(spans):
+    with pytest.raises(ValueError):
+        with component_scope("DraftReviewer"):
+            raise ValueError(SECRET)
+    assert tracing._current_component.get() is None
+    assert spans() == ()  # a scope makes no span
+
+
+def test_as_a_decorator_a_component_scope_names_each_call(spans):
+    client = _client()
+
+    class Reviewer:
+        @component_scope("DraftReviewer")
+        def review(self, draft: str) -> str:
+            """Docstring kept."""
+            return client.chat([{"role": "user", "content": draft}]).text
+
+    assert Reviewer().review("x") == "Asiakas valittaa"
+    assert Reviewer().review("y") == "Asiakas valittaa"
+    assert Reviewer.review.__doc__ == "Docstring kept."
+    assert list(inspect.signature(Reviewer.review).parameters) == ["self", "draft"]
+    assert [c.attributes["gaik.component.name"] for c in _calls(spans)] == ["DraftReviewer"] * 2
+
+
+def test_the_scope_s_component_is_part_of_the_call_s_config_version(spans):
+    client = _client()
+    client.chat([])
+    with component_scope("DraftReviewer"):
+        client.chat([])
+    with llm_span("DraftReviewer", provider="openai", model="gpt-4.1"):
+        pass
+    unnamed, scoped, named = (c.attributes["gaik.config.version"] for c in _calls(spans))
+    assert scoped == named != unnamed
+
+
+def test_a_run_s_call_names_the_module_and_the_scope_s_component(spans):
+    client = _client()
+    with module_span("ReportWriter"):
+        with component_scope("KnowledgeCurator"):
+            client.chat([{"role": "user", "content": SECRET}])
+    (call,) = _calls(spans)
+    assert call.attributes["gaik.module.name"] == "ReportWriter"
+    assert call.attributes["gaik.component.name"] == "KnowledgeCurator"
+    assert "Matti" not in _values(call)
+
+
+def test_a_component_scope_is_a_no_op_while_tracing_is_off(monkeypatch, off):
+    monkeypatch.setitem(sys.modules, "opentelemetry", None)
+    with component_scope("DraftReviewer"):
+        result = "reviewed"
+    assert result == "reviewed"
+    assert tracing._current_component.get() is None
