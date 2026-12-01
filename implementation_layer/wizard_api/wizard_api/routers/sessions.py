@@ -1423,6 +1423,24 @@ def _bpmn_snapshot_for_agent(
                 db.rollback()
                 logger.info("session %s: review_bpmn %s refused", session_id, purpose)
                 return refusal, True
+            # Prepare a deliverable snapshot before consuming this review round.
+            # The mapping on disk must be the same named mapping as the inline one.
+            named = bpmn_service.named_mapping(mapping, drawn_from)
+            written = artifact_sync.write_ui_view(output_dir, xml, named, drawn_from)
+            files = (
+                {
+                    "xml": os.path.join(output_dir, artifact_sync.UI_VIEW_BPMN_FILE),
+                    "mapping": os.path.join(output_dir, artifact_sync.UI_VIEW_MAPPING_FILE),
+                    "blueprint": os.path.join(output_dir, artifact_sync.UI_VIEW_BLUEPRINT_FILE),
+                }
+                if written
+                else None
+            )
+            try:
+                text = bpmn_review.render(purpose, state, digest, xml, named, drawn_from, files)
+            except bpmn_review.SnapshotTooLargeError as error:
+                db.rollback()
+                return str(error), True
             if state != stored:
                 # A new dict, so the JSON column sees the change.
                 session.session_metadata = {**metadata, bpmn_review.STATE_KEY: state}
@@ -1431,13 +1449,6 @@ def _bpmn_snapshot_for_agent(
             db.rollback()
             raise
     logger.info("session %s: review_bpmn %s, cycle %s", session_id, purpose, state.get("cycle"))
-    # The files the agent reads for the diagram follow the snapshot.
-    written = artifact_sync.write_ui_view(output_dir, xml, mapping, drawn_from)
-    blueprint_file = (
-        os.path.join(output_dir, artifact_sync.UI_VIEW_BLUEPRINT_FILE) if written else ""
-    )
-    named = bpmn_service.named_mapping(mapping, drawn_from)
-    text = bpmn_review.render(purpose, state, digest, xml, named, drawn_from, blueprint_file)
     return text, False
 
 

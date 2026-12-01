@@ -204,10 +204,75 @@ def test_the_tool_answers_a_refusal_as_an_error_and_passes_the_turn(monkeypatch)
     turn.workflow_digest = "start"
     monkeypatch.setitem(agent_service.TURNS, sid, turn)
 
-    answer = asyncio.run(agent_service.review_bpmn_for_agent(sid, {"purpose": "verify"}))
+    monkeypatch.setattr(agent_service, "create_sdk_mcp_server", lambda name, tools: tools)
+    handler = next(t.handler for t in agent_service._wizard_tools(sid) if t.name == "review_bpmn")
+    answer = asyncio.run(handler({"purpose": "verify"}))
 
-    assert answer == ("refused", True)
+    assert answer == {"content": [{"type": "text", "text": "refused"}], "is_error": True}
     assert calls == [(sid, "verify", turn.id, "start")]
+
+
+@requires_postgres
+@requires_solution_wizard
+def test_large_snapshot_files_match_the_snapshot_and_are_readable_by_the_guard(
+    client, db_session, monkeypatch
+):
+    from pathlib import Path
+
+    from wizard_api.services import agent_tool_guard
+
+    created = _session(client, db_session)
+    original = bpmn_service.generate_bpmn_view
+    expected = {}
+
+    def large_view(*args, **kwargs):
+        xml, mapping, blueprint = original(*args, **kwargs)
+        xml += "<!--" + "large workflow " * 4_000 + "-->"
+        expected.update(
+            xml=xml, mapping=bpmn_service.named_mapping(mapping, blueprint), blueprint=blueprint
+        )
+        return xml, mapping, blueprint
+
+    monkeypatch.setattr(bpmn_service, "generate_bpmn_view", large_view)
+    text, refused = _snapshot(created["id"])
+    assert not refused, text
+    assert len(text.encode("utf-8")) <= bpmn_review.MAX_INLINE_BYTES
+    body = _parts(text)
+    guard = agent_tool_guard.ToolGuard(
+        Path(__file__).resolve().parents[2] / "solution_wizard", Path(created["output_dir"])
+    )
+    for part, name in body["files"].items():
+        path = Path(name)
+        assert path.is_relative_to(Path(created["output_dir"]) / "ui_view")
+        assert guard.check("Read", {"file_path": str(path)}) is None
+        content = path.read_text(encoding="utf-8")
+        assert (content if part == "xml" else json.loads(content)) == expected[part]
+    assert body["digest"] == bpmn_review.source_digest(expected["blueprint"])
+
+
+@requires_postgres
+@requires_solution_wizard
+@pytest.mark.parametrize("purpose", [bpmn_review.REVIEW, bpmn_review.VERIFY])
+def test_file_write_failure_does_not_consume_a_large_snapshot_round(
+    client, db_session, monkeypatch, purpose
+):
+    sid = _session(client, db_session)["id"]
+    if purpose == bpmn_review.VERIFY:
+        assert not _snapshot(sid)[1]
+    before = client.get(f"/sessions/{sid}").json()["metadata"].get(bpmn_review.STATE_KEY)
+    original = bpmn_service.generate_bpmn_view
+
+    def large_view(*args, **kwargs):
+        xml, mapping, blueprint = original(*args, **kwargs)
+        return xml + "<!--" + "x" * 60_000 + "-->", mapping, blueprint
+
+    monkeypatch.setattr(bpmn_service, "generate_bpmn_view", large_view)
+    monkeypatch.setattr(artifact_sync, "write_ui_view", lambda *args: False)
+    text, refused = _snapshot(sid, purpose)
+    assert refused and "review did not run" in text
+    db_session.expire_all()
+    after = client.get(f"/sessions/{sid}").json()["metadata"].get(bpmn_review.STATE_KEY)
+    assert after == before
 
 
 @requires_postgres
