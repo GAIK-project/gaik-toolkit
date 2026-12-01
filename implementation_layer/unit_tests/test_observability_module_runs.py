@@ -394,6 +394,73 @@ def test_a_stream_closed_early_ends_the_run_and_closes_the_stream(spans):
     assert "error.type" not in span.attributes
 
 
+def test_a_half_read_stream_that_is_dropped_ends_its_call_before_its_run(spans):
+    class Streamed:
+        """An answer whose model call stays open while it is read, like a real stream."""
+
+        def __init__(self):
+            self.closed = 0
+
+        def chunks(self):
+            call = tracing.start_llm_span("AnswerGenerator", provider="openai", model="gpt-4.1")
+            try:
+                yield "Asiakas "
+                yield "valittaa"
+            finally:
+                self.closed += 1
+                call.end()
+
+    answer = Streamed()
+    run, stream = _ask(answer.chunks())
+    assert next(stream) == "Asiakas "
+    del stream  # dropped, not closed: a client that went away
+    gc.collect()
+
+    assert run.ended and answer.closed == 1
+    (span,) = _runs(spans)
+    (call,) = _calls(spans)
+    assert call.end_time <= span.end_time  # the call ended inside its run
+    assert [s.name for s in spans()] == ["chat gpt-4.1", "RAGWorkflow.ask"]
+
+
+def test_a_stream_that_was_used_up_or_failed_is_not_closed_again(spans):
+    class Counted:
+        """An iterator, not a generator: its close() is its own to count."""
+
+        def __init__(self, fail=False):
+            self.left, self.fail, self.closed = ["Asiakas ", "valittaa"], fail, 0
+
+        def __iter__(self):
+            return self
+
+        def __next__(self):
+            if not self.left:
+                raise StopIteration
+            if self.fail:
+                raise ConnectionError(SECRET)
+            return self.left.pop(0)
+
+        def close(self):
+            self.closed += 1
+
+    used_up = Counted()
+    run, stream = _ask(used_up)
+    assert list(stream) == ["Asiakas ", "valittaa"]
+    del stream
+    failed = Counted(fail=True)
+    _, stream = _ask(failed)
+    with pytest.raises(ConnectionError):
+        next(stream)
+    del stream
+    closed_early = Counted()
+    _, stream = _ask(closed_early)
+    next(stream)
+    stream.close()
+    del stream
+    gc.collect()
+    assert (used_up.closed, failed.closed, closed_early.closed) == (0, 0, 1)
+
+
 def test_a_stream_never_read_still_ends_the_run(spans):
     answer = _Answer()
     run, stream = _ask(answer.chunks())

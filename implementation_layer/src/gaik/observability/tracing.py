@@ -71,7 +71,7 @@ import os
 import threading
 import time
 import weakref
-from collections.abc import Callable, Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
 from functools import wraps
@@ -681,14 +681,56 @@ class ModuleRun:
         with _waiting_lock:
             _waiting.add(self)
         release = _once(self._release)
-        chunks = self._relay(answer, release)
-        weakref.finalize(chunks, release)  # never read: the run still ends
+        close, settle = self._closer(answer)
+        chunks = self._relay(answer, close, settle, release)
+        # Dropped unread or half read: the run still ends, after the stream itself.
+        weakref.finalize(chunks, self._drop, close, release)
         return chunks
 
-    def _relay(self, stream: Iterable[Any], release: Callable[[], None]) -> Iterator[Any]:
+    def _closer(self, stream: Any) -> tuple[Callable[[], None], Callable[[], None]]:
+        """``close`` and ``settle`` for one stream passed on.
+
+        ``close`` lets the stream clean up as part of this run, as if it were
+        closed directly, and does so at most once. After ``settle`` it does
+        nothing: a stream that was used up or failed is not closed again.
+        """
+        pending = [True]
+
+        def close() -> None:
+            if pending[0]:
+                pending[0] = False
+                closer = getattr(stream, "close", None)
+                if callable(closer):
+                    with self.active():
+                        closer()
+
+        def settle() -> None:
+            pending[0] = False
+
+        return close, settle
+
+    @staticmethod
+    def _drop(close: Callable[[], None], release: Callable[[], None]) -> None:
+        """What is left to do when a relay is dropped. Never raises.
+
+        The stream is closed first, so that a call it has open ends inside the
+        run and not after it: the relay's own cleanup runs only after this.
+        """
+        try:
+            close()
+        except Exception:
+            logger.debug("gaik tracing could not close a dropped stream", exc_info=True)
+        release()
+
+    def _relay(
+        self,
+        iterator: Iterator[Any],
+        close: Callable[[], None],
+        settle: Callable[[], None],
+        release: Callable[[], None],
+    ) -> Iterator[Any]:
         thrown: BaseException | None = None
         try:
-            iterator = iter(stream)
             while True:
                 with self.active():
                     try:
@@ -703,10 +745,7 @@ class ModuleRun:
                     yield chunk
                 except GeneratorExit:
                     # Closed early: let the stream clean up as if it were read directly.
-                    close = getattr(iterator, "close", None)
-                    if callable(close):
-                        with self.active():
-                            close()
+                    close()
                     raise
                 except BaseException as error:
                     if not callable(getattr(iterator, "throw", None)):
@@ -718,6 +757,7 @@ class ModuleRun:
             self.fail(exc)
             raise
         finally:
+            settle()
             release()
 
     def fail(self, exc: BaseException) -> None:
