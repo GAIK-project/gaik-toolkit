@@ -58,7 +58,6 @@ def releases() -> dict[tuple[str, ...], str]:
 
 
 def main() -> None:
-    names = ", ".join(f'"{name}"' for name in TEMPLATES)
     lines = [
         '"""The test pages the wizard has released, by SHA-256 with LF line ends.',
         "",
@@ -68,7 +67,9 @@ def main() -> None:
         'release that carried each page, or "this branch" for a page not released yet.',
         '"""',
         "",
-        f"TEST_PAGE_FILES: tuple[str, ...] = ({names},)",
+        "TEST_PAGE_FILES: tuple[str, ...] = (",
+        *(f'    "{name}",' for name in TEMPLATES),
+        ")",
         "",
         "TEST_PAGE_VERSIONS: frozenset[tuple[str, ...]] = frozenset(",
         "    {",

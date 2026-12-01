@@ -574,6 +574,24 @@ def _text_only_blueprint() -> Blueprint:
     return bp
 
 
+def test_a_typed_question_keeps_its_name_beside_a_file_called_the_same(tmp_path):
+    # From the review of #401 (Akseli, b33efab4): a question.txt the user added replaced
+    # the typed question, as the entrypoint reads the question from that name.
+    bp = _hybrid_blueprint()
+    bp.technical_spec["input_types"] = ["pdf", "text"]
+    served = Page(_scaffold(tmp_path, _with_page(bp, view="access")))
+    try:
+        status, answer = served.run(
+            files=[("doc.pdf", b"%PDF"), ("question.txt", b"Notes, not a question.")],
+            question="Who approves leave?",
+        )
+        assert status == 200, answer
+        assert answer["result"]["question"] == "Who approves leave?"
+        assert "question-1.txt" in answer["result"]["seen"]
+    finally:
+        served.close()
+
+
 def test_a_text_only_solution_takes_a_text_file_as_well_as_typed_text(tmp_path):
     """Typed text is capped, and the refusal says to send a file: the file must be takeable."""
     served = Page(_scaffold(tmp_path, _text_only_blueprint()))

@@ -138,12 +138,17 @@ test.describe("PoC page: extraction", () => {
     await expect(page.locator("#preview")).toBeVisible();
     const label = page.locator(".frow dt", { hasText: "Line items" });
     await expect(label).toBeVisible();
-    const box = await label.boundingBox();
-    expect(box?.width ?? 0).toBeGreaterThan(40);
+    // Both boxes are read in one frame: the page may still scroll after the run, and
+    // two separate measurements could straddle a scroll step (review of #401).
+    const row = page.locator(".frow", { hasText: "Line items" });
+    const boxes = await row.evaluate((el) => {
+      const dt = el.querySelector("dt")!.getBoundingClientRect();
+      const dd = el.querySelector("dd.value")!.getBoundingClientRect();
+      return { labelWidth: dt.width, labelTop: dt.top, tableTop: dd.top };
+    });
+    expect(boxes.labelWidth).toBeGreaterThan(40);
     // The label sits above its table, not squeezed beside it.
-    const table = page.locator(".frow", { hasText: "Line items" }).locator("dd.value");
-    const tableBox = await table.boundingBox();
-    expect(tableBox?.y ?? 0).toBeGreaterThan(box?.y ?? 0);
+    expect(boxes.tableTop).toBeGreaterThan(boxes.labelTop);
   });
 
   test("a pending-decision file is listed for download, with no controls on the page", async ({ page }) => {
