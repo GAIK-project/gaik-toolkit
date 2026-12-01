@@ -6,6 +6,7 @@ Spans are read back through the in-memory exporter of
 
 from __future__ import annotations
 
+import contextvars
 import gc
 import inspect
 import sys
@@ -203,6 +204,24 @@ def test_a_call_outside_a_run_names_no_module(spans):
     (call,) = _calls(spans)
     assert "gaik.module.name" not in call.attributes
     assert call.parent is None
+
+
+def test_a_call_made_after_its_run_has_ended_names_no_module(spans):
+    # A context copied while the run was open still holds it afterwards.
+    with module_span("AudioToStructuredData") as run:
+        kept = contextvars.copy_context()
+    assert run.ended
+
+    def later():
+        with llm_span("DataExtractor", provider="openai", model="gpt-4.1"):
+            pass
+        with module_span("RAGWorkflow", "ask"):  # a new run, not a join of the ended one
+            pass
+
+    kept.run(later)
+    (call,) = _calls(spans)
+    assert "gaik.module.name" not in call.attributes
+    assert [r.name for r in _runs(spans)] == ["AudioToStructuredData.run", "RAGWorkflow.ask"]
 
 
 def test_a_call_in_a_joined_run_carries_the_outer_module(spans):
@@ -414,10 +433,11 @@ def test_two_streams_end_the_run_with_the_last_one(spans):
 
 
 def test_an_answer_that_is_not_a_stream_is_returned_as_it_is(spans):
-    result = object()
+    result, chunks = object(), ["Asiakas ", "valittaa"]
     with module_span("RAGWorkflow", "ask") as run:
         assert run.stream("Asiakas valittaa") == "Asiakas valittaa"
         assert run.stream(result) is result
+        assert run.stream(chunks) is chunks  # a list is an answer, not a stream to read later
         assert run.stream(None) is None
     assert run.ended
 

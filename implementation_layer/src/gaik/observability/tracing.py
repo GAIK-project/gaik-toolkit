@@ -626,14 +626,11 @@ class ModuleRun:
         For a module that returns a stream read after its method has returned:
         the run stays open until the stream is used up, closed, dropped or
         fails, and is current only while the stream produces a chunk, never
-        across a ``yield``. A string, or any answer while the run is not kept,
-        is returned as it is. Nothing is buffered.
+        across a ``yield``. Only an iterator is a stream: a string, a list or
+        any other answer, and any answer while the run is not kept, is
+        returned as it is. Nothing is buffered.
         """
-        if isinstance(answer, (str, bytes)) or not self.recording:
-            return answer
-        try:
-            iter(answer)
-        except TypeError:
+        if not isinstance(answer, Iterator) or not self.recording:
             return answer
         with self._guard:
             if self._ended:
@@ -935,7 +932,8 @@ def _start(identity: dict[str, Any], operation: str = "chat") -> Any:
         run = _current_run.get()
         attributes: dict[str, Any] = {
             "gaik.event.class": "llm_call",
-            "gaik.module.name": run.module if run is not None else None,
+            # Not a run that has ended: a context copied while it was open outlives it.
+            "gaik.module.name": run.module if run is not None and not run.ended else None,
             "gen_ai.operation.name": operation,
             "gen_ai.provider.name": _GEN_AI_PROVIDER.get(provider, provider),
             "gen_ai.request.model": identity["model"],
