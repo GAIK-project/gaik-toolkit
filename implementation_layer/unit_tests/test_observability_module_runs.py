@@ -438,7 +438,7 @@ def test_a_stream_kept_and_never_read_does_not_hold_the_run_for_ever(monkeypatch
 
 def test_a_stream_that_is_being_read_is_not_taken_for_an_abandoned_one(monkeypatch, spans):
     clock = [1000.0]
-    monkeypatch.setattr(tracing.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(tracing, "_now", lambda: clock[0])  # gaik's clock only
     run, stream = _ask(_Answer().chunks())
     for expected in ("Asiakas ", "valittaa "):
         clock[0] += tracing._STREAM_IDLE_LIMIT - 1  # slow, but each chunk comes within the limit

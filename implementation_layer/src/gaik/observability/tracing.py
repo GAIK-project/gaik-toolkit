@@ -668,7 +668,7 @@ class ModuleRun:
         """
         if not isinstance(answer, Iterator) or not self.recording:
             return answer
-        now = time.monotonic()
+        now = _now()
         with self._guard:
             if self._ended:
                 return answer
@@ -695,7 +695,7 @@ class ModuleRun:
                             chunk = iterator.throw(error)
                     except StopIteration:
                         break
-                self._idle_since = time.monotonic()
+                self._idle_since = _now()
                 try:
                     yield chunk
                 except GeneratorExit:
@@ -1030,7 +1030,7 @@ def _end_abandoned_runs() -> None:
     if not _waiting:
         return
     try:
-        now = time.monotonic()
+        now = _now()
         with _waiting_lock:
             runs = list(_waiting)
         for run in runs:
@@ -1039,6 +1039,11 @@ def _end_abandoned_runs() -> None:
                     _waiting.discard(run)
     except Exception:
         logger.debug("gaik tracing could not end an abandoned run", exc_info=True)
+
+
+def _now() -> float:
+    """The clock the stream idle limit is measured on."""
+    return time.monotonic()
 
 
 def _is_recording(span: Any) -> bool:
