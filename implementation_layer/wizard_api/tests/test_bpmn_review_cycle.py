@@ -133,6 +133,11 @@ _XML = (
 
 
 def _body(text: str) -> dict:
+    response = {"content": [{"type": "text", "text": text}]}
+    assert (
+        len(json.dumps(response, ensure_ascii=False).encode("utf-8"))
+        <= bpmn_review.MAX_INLINE_BYTES
+    )
     return json.loads(text.split("\n\n", 1)[1])
 
 
@@ -145,11 +150,52 @@ def test_the_snapshot_carries_the_process_without_its_coordinates():
     assert (body["purpose"], body["cycle"], body["digest"]) == (REVIEW, 1, "d1")
 
 
-def test_a_snapshot_too_long_for_the_tool_output_names_the_blueprint_file():
-    big = {"notes": "x" * bpmn_review.MAX_INLINE_CHARS}
-    text = bpmn_review.render(VERIFY, {"cycle": 1}, "d2", _XML, {}, big, "/out/ui_view/bp.json")
+@pytest.mark.parametrize(
+    "large_part", ["xml", "mapping", "blueprint", "combined", "unicode", "escaping"]
+)
+def test_an_oversized_snapshot_names_all_three_files(large_part):
+    xml, mapping, blueprint = _XML, {}, {"workflow": {}}
+    big = "x" * 45_000
+    if large_part == "xml":
+        xml += f"<!--{big}-->"
+    elif large_part == "mapping":
+        mapping = {"node": {"name": big}}
+    elif large_part == "blueprint":
+        blueprint = {"notes": big}
+    elif large_part == "unicode":
+        blueprint = {"notes": "\U0001f600" * 15_000}
+    elif large_part == "escaping":
+        blueprint = {"notes": '"' * 15_000}
+    else:
+        xml += f"<!--{big[:15_000]}-->"
+        mapping = {"node": {"name": big[:15_000]}}
+        blueprint = {"notes": big[:15_000]}
+    files = {part: f"/out/ui_view/{part}" for part in ("xml", "mapping", "blueprint")}
+    text = bpmn_review.render(VERIFY, {"cycle": 1}, "d2", xml, mapping, blueprint, files)
     body = _body(text)
-    assert body["blueprint"] is None
-    assert body["blueprint_file"] == "/out/ui_view/bp.json"
-    assert "/out/ui_view/bp.json" in text.split("\n\n", 1)[0]
-    assert len(text) < bpmn_review.MAX_INLINE_CHARS
+    assert body["files"] == files
+    assert not {"xml", "mapping", "blueprint"} & body.keys()
+    assert body["digest"] == "d2"
+    assert "Read" in text and "chunks" in text
+    assert len(text.encode("utf-8")) <= bpmn_review.MAX_INLINE_BYTES < 50_000
+
+
+def test_the_size_limit_includes_the_header():
+    # The body alone fits; with the instructions it must use the files.
+    blueprint = {"notes": "x" * 39_700}
+    files = {part: f"/out/ui_view/{part}" for part in ("xml", "mapping", "blueprint")}
+    text = bpmn_review.render(REVIEW, {"cycle": 1}, "d", _XML, {}, blueprint, files)
+    assert _body(text)["files"] == files
+    assert len(text.encode("utf-8")) <= bpmn_review.MAX_INLINE_BYTES
+
+
+@pytest.mark.parametrize("files", [None, {}, {"blueprint": "/out/ui_view/blueprint.json"}])
+def test_a_large_snapshot_without_all_written_files_is_refused(files):
+    with pytest.raises(bpmn_review.SnapshotTooLargeError, match="review did not run"):
+        bpmn_review.render(REVIEW, {"cycle": 1}, "d", _XML + "x" * 45_000, {}, {}, files)
+
+
+def test_even_the_file_manifest_must_fit_the_limit():
+    files = {part: "/" + "x" * 45_000 for part in ("xml", "mapping", "blueprint")}
+    with pytest.raises(bpmn_review.SnapshotTooLargeError):
+        bpmn_review.render(REVIEW, {"cycle": 1}, "d", _XML + "x" * 45_000, {}, {}, files)
