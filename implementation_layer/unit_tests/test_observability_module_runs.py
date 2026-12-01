@@ -357,6 +357,11 @@ class _Answer:
             self.closed = True
 
 
+def _waiting_runs() -> list:
+    """The runs a stream still keeps open."""
+    return [hold.run for hold in tracing._waiting]
+
+
 def _ask(answer) -> tuple:
     """What a module's method does: open a run, pass the stream on, return."""
     with module_span("RAGWorkflow", "ask") as run:
@@ -474,7 +479,7 @@ def test_a_stream_never_read_still_ends_the_run(spans):
 def test_a_stream_kept_and_never_read_does_not_hold_the_run_for_ever(monkeypatch, spans):
     answer = _Answer()
     run, stream = _ask(answer.chunks())
-    assert not run.ended and tracing._waiting == {run}
+    assert not run.ended and _waiting_runs() == [run]
 
     # Within the limit nothing happens when gaik starts its next span.
     with llm_span("DataExtractor", provider="openai", model="gpt-4.1"):
@@ -581,7 +586,7 @@ def test_the_wait_for_a_reader_starts_when_the_run_s_own_work_stops(monkeypatch,
 
 def test_a_finished_stream_leaves_no_run_waiting(spans):
     run, stream = _ask(_Answer().chunks())
-    assert tracing._waiting == {run}
+    assert _waiting_runs() == [run]
     list(stream)
     assert tracing._waiting == set()
     closed_run, closed = _ask(_Answer().chunks())
@@ -759,6 +764,35 @@ def test_a_component_scope_is_a_no_op_while_tracing_is_off(monkeypatch, off):
         result = "reviewed"
     assert result == "reviewed"
     assert tracing._current_component.get() is None
+
+
+# -- streams closed or thrown into before their first read --------------------
+
+
+def test_a_stream_closed_before_its_first_read_ends_the_run_and_closes_the_stream(spans):
+    answer = _Answer()
+    source = answer.chunks()
+    run, stream = _ask(source)
+    stream.close()  # the reader went away before reading; the stream object is kept
+    assert run.ended and tracing._waiting == set()
+    with pytest.raises(StopIteration):
+        next(source)  # the stream itself was closed too
+    with pytest.raises(StopIteration):
+        next(stream)
+    (span,) = _runs(spans)
+    assert "error.type" not in span.attributes
+    assert "gaik.module.stream.unfinished" not in span.attributes
+
+
+def test_an_exception_thrown_into_a_stream_before_its_first_read_fails_the_run(spans):
+    run, stream = _ask(_Answer().chunks())
+    with pytest.raises(TimeoutError) as raised:
+        stream.throw(TimeoutError(SECRET))
+    assert str(raised.value) == SECRET
+    assert run.ended and tracing._waiting == set()
+    (span,) = _runs(spans)
+    assert span.attributes["error.type"] == "builtins.TimeoutError"
+    assert "Matti" not in _values(span)
 
 
 # -- sent by gaik itself, to the address a user sets --------------------------

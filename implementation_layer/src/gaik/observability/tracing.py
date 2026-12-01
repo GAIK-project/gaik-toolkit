@@ -71,7 +71,7 @@ import os
 import threading
 import time
 import weakref
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Generator, Iterator, Mapping
 from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
 from functools import wraps
@@ -119,9 +119,9 @@ _current_component: ContextVar[str | None] = ContextVar("gaik_component", defaul
 #: Seconds a run waits for a streamed answer that nobody reads before its span is ended.
 _STREAM_IDLE_LIMIT = 600.0
 
-#: The runs a streamed answer keeps open. Looked over whenever a span starts, so a run
-#: whose answer is kept and never read still ends, and is sent, in a process that goes on.
-_waiting: set[ModuleRun] = set()
+#: The streams that keep a run open. Looked over whenever a span starts, so a run whose
+#: answer is kept and never read still ends, and is sent, in a process that goes on.
+_waiting: set[_StreamHold] = set()
 #: Re-entrant: a dropped stream's finalizer can run in the thread that holds it.
 _waiting_lock = threading.RLock()
 
@@ -660,10 +660,12 @@ class ModuleRun:
 
         For a module that returns a stream read after its method has returned:
         the run stays open until the stream is used up, closed, dropped or
-        fails, and is current only while the stream produces a chunk, never
-        across a ``yield``. Only an iterator is a stream: a string, a list or
-        any other answer, and any answer while the run is not kept, is
-        returned as it is. Nothing is buffered.
+        fails, and is current only while the stream produces a chunk. Only an
+        iterator is a stream: a string, a list or any other answer, and any
+        answer while the run is not kept, is returned as it is. Nothing is
+        buffered. What comes back reads, closes and takes a thrown exception
+        like a generator, and passes each on to the stream, also before its
+        first read.
 
         A stream that is kept and not read does not hold the run for ever:
         once the run's own block has ended, ``_STREAM_IDLE_LIMIT`` seconds
@@ -679,87 +681,20 @@ class ModuleRun:
                 return answer
             self._holds += 1
             self._idle_since = now
+        hold = _StreamHold(self, answer)
         with _waiting_lock:
-            _waiting.add(self)
-        release = _once(self._release)
-        close, settle = self._closer(answer)
-        chunks = self._relay(answer, close, settle, release)
+            _waiting.add(hold)
+        relay = _Relay(hold)
         # Dropped unread or half read: the run still ends, after the stream itself.
-        weakref.finalize(chunks, self._drop, close, release)
-        return chunks
+        weakref.finalize(relay, hold.drop)
+        return relay
 
-    def _closer(self, stream: Any) -> tuple[Callable[[], None], Callable[[], None]]:
-        """``close`` and ``settle`` for one stream passed on.
-
-        ``close`` lets the stream clean up as part of this run, as if it were
-        closed directly, and does so at most once. After ``settle`` it does
-        nothing: a stream that was used up or failed is not closed again.
-        """
-        pending = [True]
-
-        def close() -> None:
-            if pending[0]:
-                pending[0] = False
-                closer = getattr(stream, "close", None)
-                if callable(closer):
-                    with self.active():
-                        closer()
-
-        def settle() -> None:
-            pending[0] = False
-
-        return close, settle
-
-    @staticmethod
-    def _drop(close: Callable[[], None], release: Callable[[], None]) -> None:
-        """What is left to do when a relay is dropped. Never raises.
-
-        The stream is closed first, so that a call it has open ends inside the
-        run and not after it: the relay's own cleanup runs only after this.
-        """
-        try:
-            close()
-        except Exception:
-            logger.debug("gaik tracing could not close a dropped stream", exc_info=True)
-        release()
-
-    def _relay(
-        self,
-        iterator: Iterator[Any],
-        close: Callable[[], None],
-        settle: Callable[[], None],
-        release: Callable[[], None],
-    ) -> Iterator[Any]:
-        thrown: BaseException | None = None
-        try:
-            while True:
-                with self.active():
-                    try:
-                        if thrown is None:
-                            chunk = next(iterator)
-                        else:  # passed on into the stream, as yield from does
-                            error, thrown = thrown, None
-                            chunk = iterator.throw(error)
-                    except StopIteration:
-                        break
-                try:
-                    yield chunk
-                except GeneratorExit:
-                    # Closed early: let the stream clean up as if it were read directly.
-                    close()
-                    raise
-                except BaseException as error:
-                    if not callable(getattr(iterator, "throw", None)):
-                        raise
-                    thrown = error
-        except GeneratorExit:
-            raise
-        except BaseException as exc:
-            self.fail(exc)
-            raise
-        finally:
-            settle()
-            release()
+    def _close(self, stream: Any) -> None:
+        """Let ``stream`` clean up as part of this run, as if it were closed directly."""
+        closer = getattr(stream, "close", None)
+        if callable(closer):
+            with self.active():
+                closer()
 
     def fail(self, exc: BaseException) -> None:
         """Mark the run failed with the exception's type, never its message. Never raises."""
@@ -784,8 +719,6 @@ class ModuleRun:
             if self._holds > 0 or self._ended:
                 return
             self._ended = True
-        with _waiting_lock:
-            _waiting.discard(self)
         _end(self._span)
 
     def _end_if_abandoned(self, now: float) -> bool:
@@ -805,6 +738,133 @@ class ModuleRun:
             logger.debug("gaik tracing could not mark an unfinished stream", exc_info=True)
         _end(self._span)
         return True
+
+
+class _StreamHold:
+    """One stream a run has passed on, and what is left to do for it: done at most once."""
+
+    __slots__ = ("run", "stream", "_guard", "_settled")
+
+    def __init__(self, run: ModuleRun, stream: Iterator[Any]) -> None:
+        self.run = run
+        self.stream = stream
+        self._guard = threading.Lock()
+        self._settled = False
+
+    @property
+    def settled(self) -> bool:
+        """Whether the stream is over for the run: used up, failed, closed or dropped."""
+        return self._settled
+
+    def _take(self) -> bool:
+        with self._guard:
+            if self._settled:
+                return False
+            self._settled = True
+        return True
+
+    def finish(self, error: BaseException | None = None) -> None:
+        """The stream was used up, or failed with ``error``; it is not closed again."""
+        if self._take():
+            if error is not None:
+                self.run.fail(error)
+            self._done()
+
+    def close(self) -> None:
+        """The reader closed the stream: it cleans up as part of the run.
+
+        An exception the stream's own ``close`` raises is the reader's.
+        """
+        if self._take():
+            try:
+                self.run._close(self.stream)
+            finally:
+                self._done()
+
+    def drop(self) -> None:
+        """The reader dropped the stream, unread or half read. Never raises.
+
+        The stream is closed first, so that a call it has open ends inside the
+        run and not after it.
+        """
+        if self._take():
+            try:
+                self.run._close(self.stream)
+            except Exception:
+                logger.debug("gaik tracing could not close a dropped stream", exc_info=True)
+            finally:
+                self._done()
+
+    def _done(self) -> None:
+        with _waiting_lock:
+            _waiting.discard(self)
+        self.run._release()
+
+
+class _Relay(Generator):  # type: ignore[type-arg]
+    """A stream passed on as part of a run, chunk by chunk.
+
+    It reads, closes and takes a thrown exception like a generator, but is not
+    one: a generator that has not started runs none of its code when it is
+    closed or thrown into, so the stream would not hear of it, and one that is
+    dropped runs its clean-up wherever the garbage collector happens to be.
+    """
+
+    __slots__ = ("_hold", "__weakref__")
+
+    def __init__(self, hold: _StreamHold) -> None:
+        self._hold = hold
+
+    def send(self, value: Any) -> Any:
+        if value is None:
+            return self._step(next)
+        return self._step(lambda stream: stream.send(value))
+
+    def throw(self, typ: Any, val: Any = None, tb: Any = None) -> Any:
+        error = _as_exception(typ, val, tb)
+        if isinstance(error, GeneratorExit):
+            self.close()
+            raise error
+        hold = self._hold
+        thrower = getattr(hold.stream, "throw", None)
+        if hold.settled or not callable(thrower):
+            hold.finish(error)
+            raise error
+        return self._step(lambda stream: thrower(error))  # as yield from passes it on
+
+    def close(self) -> None:
+        self._hold.close()
+
+    def _step(self, advance: Callable[[Any], Any]) -> Any:
+        """The stream's next chunk, produced inside the run; ends the hold with the stream."""
+        hold = self._hold
+        if hold.settled:
+            raise StopIteration
+        used_up: StopIteration | None = None
+        try:
+            with hold.run.active():
+                try:
+                    return advance(hold.stream)
+                except StopIteration as stop:
+                    used_up = stop
+        except BaseException as error:
+            hold.finish(error)
+            raise
+        hold.finish()
+        raise used_up
+
+
+def _as_exception(typ: Any, val: Any, tb: Any) -> BaseException:
+    """The exception a generator's ``throw(typ, val, tb)`` raises."""
+    if isinstance(typ, BaseException):
+        error = typ
+    elif val is None:
+        error = typ()
+    elif isinstance(val, BaseException):
+        error = val
+    else:
+        error = typ(val)
+    return error.with_traceback(tb) if tb is not None else error
 
 
 @contextmanager
@@ -867,22 +927,6 @@ def in_module_run(fn: Callable[..., Any]) -> Callable[..., Any]:
     except Exception:
         logger.debug("gaik tracing could not bind a call to its run", exc_info=True)
         return fn
-
-
-def _once(call: Callable[[], None]) -> Callable[[], None]:
-    """``call`` that runs at most once, however many times and from wherever it is called."""
-    guard = threading.Lock()
-    done = False
-
-    def once() -> None:
-        nonlocal done
-        with guard:
-            if done:
-                return
-            done = True
-        call()
-
-    return once
 
 
 def record_response(response: Any, *, response_model: str | None = None) -> None:
@@ -1084,11 +1128,11 @@ def _end_abandoned_runs() -> None:
     try:
         now = _now()
         with _waiting_lock:
-            runs = list(_waiting)
-        for run in runs:
-            if run._end_if_abandoned(now):
+            holds = list(_waiting)
+        for hold in holds:
+            if hold.run._end_if_abandoned(now):
                 with _waiting_lock:
-                    _waiting.discard(run)
+                    _waiting.discard(hold)
     except Exception:
         logger.debug("gaik tracing could not end an abandoned run", exc_info=True)
 
