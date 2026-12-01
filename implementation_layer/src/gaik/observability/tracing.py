@@ -558,6 +558,7 @@ class ModuleRun:
         self._span = span
         self._module = module
         self._operation = operation
+        self._recorded = _is_recording(span)
         self._guard = threading.Lock()
         self._holds = 1  # the opener's; each stream passed on through ``stream`` adds one
         self._closed = False
@@ -574,12 +575,14 @@ class ModuleRun:
         return self._ended
 
     @property
+    def recorded(self) -> bool:
+        """Whether the run's span was kept when the run started."""
+        return self._recorded
+
+    @property
     def recording(self) -> bool:
-        """Whether the run's span is kept."""
-        try:
-            return self._span is not None and self._span.is_recording()
-        except Exception:
-            return False
+        """Whether the run's span is kept, and has not ended."""
+        return _is_recording(self._span)
 
     @contextmanager
     def active(self) -> Iterator[ModuleRun]:
@@ -929,11 +932,9 @@ def _start(identity: dict[str, Any], operation: str = "chat") -> Any:
         if not span.is_recording():
             return span
         provider = identity["provider"]
-        run = _current_run.get()
         attributes: dict[str, Any] = {
             "gaik.event.class": "llm_call",
-            # Not a run that has ended: a context copied while it was open outlives it.
-            "gaik.module.name": run.module if run is not None and not run.ended else None,
+            "gaik.module.name": _module_of_this_call(),
             "gen_ai.operation.name": operation,
             "gen_ai.provider.name": _GEN_AI_PROVIDER.get(provider, provider),
             "gen_ai.request.model": identity["model"],
@@ -950,6 +951,26 @@ def _start(identity: dict[str, Any], operation: str = "chat") -> Any:
         logger.debug("gaik tracing could not start a span", exc_info=True)
         _end(span)  # a span started before the fault would otherwise stay open
         return None
+
+
+def _module_of_this_call() -> str | None:
+    """The module a call made now belongs to, or ``None`` when it belongs to no recorded run.
+
+    Not a run that has ended: a context copied while it was open outlives it. Not
+    a run whose own span was not kept, either (tracing came on after it started):
+    its calls would name a run that no trace shows.
+    """
+    run = _current_run.get()
+    if run is None or run.ended or not run.recorded:
+        return None
+    return run.module
+
+
+def _is_recording(span: Any) -> bool:
+    try:
+        return span is not None and bool(span.is_recording())
+    except Exception:
+        return False
 
 
 def _start_run(module: str, operation: str) -> Any:

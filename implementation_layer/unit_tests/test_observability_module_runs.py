@@ -224,6 +224,21 @@ def test_a_call_made_after_its_run_has_ended_names_no_module(spans):
     assert [r.name for r in _runs(spans)] == ["AudioToStructuredData.run", "RAGWorkflow.ask"]
 
 
+def test_a_call_in_a_run_that_is_not_recorded_names_no_module(monkeypatch, spans):
+    # Tracing came on after the run started: the run has no span, so no trace shows it.
+    monkeypatch.setattr(tracing, "_start_run", lambda module, operation: None)
+    with module_span("ReportWriter") as run:
+        assert not run.recorded
+        monkeypatch.undo()
+        with llm_span("KnowledgeCurator", provider="openai", model="gpt-4.1"):
+            pass
+        chunks = iter(["Asiakas ", "valittaa"])
+        assert run.stream(chunks) is chunks  # a stream is passed on as it is
+    (call,) = spans()
+    assert "gaik.module.name" not in call.attributes
+    assert call.parent is None
+
+
 def test_a_call_in_a_joined_run_carries_the_outer_module(spans):
     with module_span("ReportWriter", "run"):
         with module_span("RAGWorkflow", "ask"):
