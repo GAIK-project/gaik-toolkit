@@ -9,6 +9,7 @@ ReportWriter, which needs more extras, is in ``test_observability_report_writer`
 from __future__ import annotations
 
 import gc
+import importlib
 import sys
 from types import SimpleNamespace
 
@@ -62,7 +63,8 @@ def _one_run(finished, name: str, components: list[str]):
 
 
 def _audio(monkeypatch, *, extract=None):
-    module = pytest.importorskip("gaik.software_modules.audio_to_structured_data.pipeline")
+    # A plain import: a module that cannot be loaded must fail its tests, not skip them.
+    module = importlib.import_module("gaik.software_modules.audio_to_structured_data.pipeline")
     transcript = SimpleNamespace(raw_transcript=SECRET, enhanced_transcript=None)
     monkeypatch.setattr(
         module,
@@ -122,7 +124,8 @@ def test_audio_to_structured_data_run_fails_as_before_and_marks_the_run(monkeypa
 
 
 def _documents(monkeypatch, *, convert=None):
-    module = pytest.importorskip("gaik.software_modules.documents_to_structured_data.pipeline")
+    # A plain import: a module that cannot be loaded must fail its tests, not skip them.
+    module = importlib.import_module("gaik.software_modules.documents_to_structured_data.pipeline")
     monkeypatch.setattr(
         module,
         "VisionParser",
@@ -192,7 +195,8 @@ def _streamed_answer(words=("Asiakas ", "valittaa ", "laskusta")):
 
 
 def _rag(*, answer=None):
-    module = pytest.importorskip("gaik.software_modules.RAG_workflow.pipeline")
+    # A plain import: a module that cannot be loaded must fail its tests, not skip them.
+    module = importlib.import_module("gaik.software_modules.RAG_workflow.pipeline")
     workflow = object.__new__(module.RAGWorkflow)  # the components below stand in for __init__
     workflow.parser_kind = "vision"
     workflow.parser = SimpleNamespace(
