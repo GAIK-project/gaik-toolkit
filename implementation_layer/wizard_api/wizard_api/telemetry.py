@@ -654,13 +654,19 @@ def sandbox_start_span(kind: str):
 def query_cost(agent: dict, result: Any) -> float | None:
     """What this one query cost, in USD.
 
-    The SDK's ``total_cost_usd`` is a running total for the agent's client, not
-    the price of the last query: each query's cost is the difference from the
-    previous total, which is kept on the agent. A new client starts from zero.
+    The SDK's ``total_cost_usd`` is a running total, not the price of the last
+    query: each query's cost is the difference from the previous total, which is
+    kept on the agent. A new conversation starts from zero. A resumed one goes on
+    from what it had cost before (``resumed_cost_usd``), which was charged then, so
+    it is taken off: ``cost_total_usd`` is what this agent has spent since it was
+    started, as its budget is counted too.
     """
     total = getattr(result, "total_cost_usd", None)
     if total is None:
         return None
+    if total < agent.get("resumed_cost_usd", 0.0):
+        agent["resumed_cost_usd"] = 0.0  # it did not go on from there after all
+    total -= agent.get("resumed_cost_usd", 0.0)
     before = agent.get("cost_total_usd", 0.0)
     agent["cost_total_usd"] = total
     return total - before if total >= before else total
