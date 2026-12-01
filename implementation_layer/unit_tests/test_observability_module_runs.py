@@ -288,3 +288,150 @@ def test_binding_is_a_no_op_while_tracing_is_off(monkeypatch, off):
     monkeypatch.setitem(sys.modules, "opentelemetry", None)
     with module_span("ReportWriter"), ThreadPoolExecutor(max_workers=1) as pool:
         assert pool.submit(in_module_run(_call), "KnowledgeCurator").result() == "KnowledgeCurator"
+
+
+# -- a streamed answer read after the module's method has returned ------------
+
+
+class _Answer:
+    """A stream that makes one model call when first read, like a streamed answer."""
+
+    def __init__(self, words=("Asiakas ", "valittaa ", "laskusta"), fail_at=None):
+        self.words, self.fail_at = words, fail_at
+        self.closed = False
+        self.thrown = None
+
+    def chunks(self):
+        try:
+            with llm_span("AnswerGenerator", provider="openai", model="gpt-4.1"):
+                pass
+            for index, word in enumerate(self.words):
+                if index == self.fail_at:
+                    raise ConnectionError(SECRET)
+                try:
+                    yield word
+                except KeyError as error:
+                    self.thrown = error
+                    yield "recovered"
+        finally:
+            self.closed = True
+
+
+def _ask(answer) -> tuple:
+    """What a module's method does: open a run, pass the stream on, return."""
+    with module_span("RAGWorkflow", "ask") as run:
+        return run, run.stream(answer)
+
+
+def test_a_streamed_answer_keeps_the_run_open_until_it_is_used_up(spans):
+    answer = _Answer()
+    run, stream = _ask(answer.chunks())
+    assert not run.ended  # the method has returned, the stream has not been read
+    assert _calls(spans) == []
+    assert tracing._current_run.get() is None
+
+    assert next(stream) == "Asiakas "
+    assert not run.ended
+    assert tracing._current_run.get() is None  # current only while a chunk is produced
+    assert list(stream) == ["valittaa ", "laskusta"]
+    assert run.ended and answer.closed
+
+    (span,) = _runs(spans)
+    (call,) = _calls(spans)
+    assert call.attributes["gaik.module.name"] == "RAGWorkflow"
+    assert call.parent.span_id == span.context.span_id
+    assert span.end_time >= call.end_time
+    assert span.status.status_code is trace.StatusCode.UNSET
+
+
+def test_a_stream_closed_early_ends_the_run_and_closes_the_stream(spans):
+    answer = _Answer()
+    run, stream = _ask(answer.chunks())
+    assert next(stream) == "Asiakas "
+    stream.close()
+    assert run.ended and answer.closed
+    (span,) = _runs(spans)
+    assert "error.type" not in span.attributes
+
+
+def test_a_stream_never_read_still_ends_the_run(spans):
+    answer = _Answer()
+    run, stream = _ask(answer.chunks())
+    assert not run.ended
+    del stream
+    gc.collect()
+    assert run.ended
+    assert len(_runs(spans)) == 1
+
+
+def test_a_failing_stream_raises_its_own_exception_and_fails_the_run(spans):
+    answer = _Answer(fail_at=1)
+    run, stream = _ask(answer.chunks())
+    assert next(stream) == "Asiakas "
+    with pytest.raises(ConnectionError) as raised:
+        next(stream)
+    assert str(raised.value) == SECRET
+    assert run.ended
+
+    (span,) = _runs(spans)
+    assert set(span.attributes) <= RUN_ALLOWED
+    assert span.attributes["error.type"] == "builtins.ConnectionError"
+    assert span.status.status_code is trace.StatusCode.ERROR
+    assert "Matti" not in _values(span)
+
+
+def test_an_exception_thrown_into_the_stream_reaches_the_stream(spans):
+    answer = _Answer()
+    run, stream = _ask(answer.chunks())
+    assert next(stream) == "Asiakas "
+    error = KeyError("retry")
+    assert stream.throw(error) == "recovered"
+    assert answer.thrown is error
+    assert list(stream) == ["valittaa ", "laskusta"]
+    assert run.ended
+
+
+def test_a_stream_read_inside_the_method_ends_the_run_with_the_method(spans):
+    with module_span("RAGWorkflow", "ask") as run:
+        stream = run.stream(_Answer().chunks())
+        assert list(stream) == ["Asiakas ", "valittaa ", "laskusta"]
+        assert not run.ended  # the method is still running
+    assert run.ended
+    assert len(_runs(spans)) == 1
+
+
+def test_two_streams_end_the_run_with_the_last_one(spans):
+    with module_span("RAGWorkflow", "ask") as run:
+        first, second = run.stream(_Answer().chunks()), run.stream(_Answer().chunks())
+    list(first)
+    assert not run.ended
+    list(second)
+    assert run.ended
+    assert len(_runs(spans)) == 1
+
+
+def test_an_answer_that_is_not_a_stream_is_returned_as_it_is(spans):
+    result = object()
+    with module_span("RAGWorkflow", "ask") as run:
+        assert run.stream("Asiakas valittaa") == "Asiakas valittaa"
+        assert run.stream(result) is result
+        assert run.stream(None) is None
+    assert run.ended
+
+
+def test_a_stream_of_a_joined_run_holds_the_outer_run(spans):
+    with module_span("ReportWriter") as outer:
+        _, stream = _ask(_Answer().chunks())
+    assert not outer.ended
+    list(stream)
+    assert outer.ended
+    (span,) = _runs(spans)
+    assert span.name == "ReportWriter.run"
+
+
+def test_a_stream_is_passed_on_untouched_while_tracing_is_off(monkeypatch, off):
+    monkeypatch.setitem(sys.modules, "opentelemetry", None)
+    chunks = _Answer().chunks()
+    with module_span("RAGWorkflow", "ask") as run:
+        assert run.stream(chunks) is chunks
+    assert list(chunks) == ["Asiakas ", "valittaa ", "laskusta"]
