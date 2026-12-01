@@ -1,0 +1,167 @@
+"""OpenTelemetry spans for a software module's run (gaik.observability.tracing).
+
+Spans are read back through the in-memory exporter of
+``test_observability_tracing``. No network.
+"""
+
+from __future__ import annotations
+
+import inspect
+import sys
+
+import pytest
+from gaik.observability import module_span, tracing
+
+from . import test_observability_tracing as tracing_tests
+
+# The in-memory exporter and its fixtures are shared with the tracing tests.
+spans, off = tracing_tests.spans, tracing_tests.off
+trace, needs_otel, _values = tracing_tests.trace, tracing_tests.needs_otel, tracing_tests._values
+
+SECRET = "Matti Virtanen, henkilötunnus 010101-123X"
+
+#: Every attribute a module_run span may carry; anything else is a leak to look at.
+RUN_ALLOWED = {
+    "gaik.event.class",
+    "gaik.module.name",
+    "gaik.module.operation",
+    "gaik.module.version",
+    "error.type",
+}
+
+
+def _runs(finished) -> list:
+    return [s for s in finished() if s.attributes.get("gaik.event.class") == "module_run"]
+
+
+def test_a_run_is_one_span_named_after_the_module_and_its_method(spans):
+    with module_span("RAGWorkflow", "index_documents") as run:
+        assert run.module == "RAGWorkflow"
+        assert run.recording
+        assert not run.ended
+    assert run.ended
+
+    (span,) = spans()
+    assert span.name == "RAGWorkflow.index_documents"
+    assert span.kind is trace.SpanKind.INTERNAL
+    assert dict(span.attributes) == {
+        "gaik.event.class": "module_run",
+        "gaik.module.name": "RAGWorkflow",
+        "gaik.module.operation": "index_documents",
+        "gaik.module.version": tracing._gaik_version(),
+    }
+    assert span.status.status_code is trace.StatusCode.UNSET
+
+
+def test_the_operation_is_run_unless_named(spans):
+    with module_span("AudioToStructuredData"):
+        pass
+    (span,) = spans()
+    assert span.name == "AudioToStructuredData.run"
+    assert span.attributes["gaik.module.operation"] == "run"
+
+
+def test_a_run_inside_a_run_joins_it_and_makes_no_span(spans):
+    with module_span("ReportWriter", "run") as outer:
+        with module_span("ReportWriter", "normalize") as inner:
+            assert inner is outer
+        assert not outer.ended  # the inner block does not end the outer run
+        with module_span("RAGWorkflow", "ask") as other:
+            assert other is outer
+    (span,) = spans()
+    assert span.name == "ReportWriter.run"
+
+
+def test_a_run_after_a_run_is_a_span_of_its_own(spans):
+    with module_span("RAGWorkflow", "index_documents"):
+        pass
+    with module_span("RAGWorkflow", "ask"):
+        pass
+    first, second = spans()
+    assert [first.name, second.name] == ["RAGWorkflow.index_documents", "RAGWorkflow.ask"]
+    assert first.context.trace_id != second.context.trace_id
+    assert tracing._current_run.get() is None
+
+
+def test_a_failing_run_raises_its_own_exception_and_records_only_the_type(spans):
+    error = ValueError(SECRET)
+    with pytest.raises(ValueError) as raised:
+        with module_span("DocumentsToStructuredData"):
+            raise error
+    assert raised.value is error
+
+    (span,) = spans()
+    assert set(span.attributes) <= RUN_ALLOWED
+    assert span.attributes["error.type"] == "builtins.ValueError"
+    assert span.status.status_code is trace.StatusCode.ERROR
+    assert not span.status.description
+    assert not span.events  # no exception event, which would carry the message
+    assert "Matti" not in _values(span)
+    assert tracing._current_run.get() is None
+
+
+def test_as_a_decorator_it_wraps_each_call_and_keeps_the_signature(spans):
+    class Module:
+        @module_span("AudioToStructuredData")
+        def run(self, file_path: str, *, user_requirements: str = "") -> str:
+            """Docstring kept."""
+            assert tracing._current_run.get().module == "AudioToStructuredData"
+            return f"{file_path}:{user_requirements}"
+
+    module = Module()
+    assert module.run("a.mp3", user_requirements="x") == "a.mp3:x"
+    assert module.run("b.mp3") == "b.mp3:"
+    assert Module.run.__doc__ == "Docstring kept."
+    assert list(inspect.signature(Module.run).parameters) == [
+        "self",
+        "file_path",
+        "user_requirements",
+    ]
+    first, second = spans()
+    assert first.name == second.name == "AudioToStructuredData.run"
+    assert first.context.span_id != second.context.span_id
+
+
+def test_without_opentelemetry_a_run_is_a_no_op(monkeypatch, off):
+    monkeypatch.setitem(sys.modules, "opentelemetry", None)
+
+    @module_span("ReportWriter")
+    def run(value):
+        return value * 2
+
+    assert run(21) == 42
+    with module_span("ReportWriter") as handle:
+        assert not handle.recording
+        assert handle.stream("answer") == "answer"
+    assert tracing._get_tracer() is None
+    assert tracing._current_run.get() is None
+
+
+@needs_otel
+def test_with_tracing_disabled_a_run_makes_no_span(monkeypatch, spans):
+    monkeypatch.setenv("OTEL_SDK_DISABLED", "true")
+    tracing._reset_for_tests()
+    with module_span("ReportWriter") as run:
+        assert not run.recording
+    assert spans() == ()
+
+
+def test_a_fault_in_the_instrumentation_never_reaches_the_module(monkeypatch, spans):
+    def broken(*args, **kwargs):
+        raise RuntimeError("tracer fault")
+
+    monkeypatch.setattr(tracing._get_tracer(), "start_span", broken)
+    with module_span("RAGWorkflow", "ask") as run:
+        result = "answered"
+        assert not run.recording
+    assert result == "answered"
+    assert _runs(spans) == []
+
+
+def test_a_fault_while_ending_a_run_never_reaches_the_module(monkeypatch, spans):
+    def broken():
+        raise RuntimeError("end fault")
+
+    with module_span("RAGWorkflow", "ask") as run:
+        monkeypatch.setattr(run._span, "end", broken)
+    assert run.ended

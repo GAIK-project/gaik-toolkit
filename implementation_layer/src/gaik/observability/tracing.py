@@ -60,9 +60,11 @@ import json
 import logging
 import os
 import threading
-from collections.abc import Iterator, Mapping
+import weakref
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
+from functools import wraps
 from typing import Any
 
 from .pricing import lookup_price
@@ -97,6 +99,9 @@ _CACHE_ATTRIBUTES = {
 
 #: The open ``llm_span`` of this thread or task, for ``record_request``.
 _current_call: ContextVar[LLMCallSpan | None] = ContextVar("gaik_llm_call", default=None)
+
+#: The module run open in this thread or task; its calls carry the module's name.
+_current_run: ContextVar[ModuleRun | None] = ContextVar("gaik_module_run", default=None)
 
 #: gaik's provider names mapped to the GenAI convention's well-known values.
 _GEN_AI_PROVIDER = {
@@ -516,6 +521,230 @@ def start_llm_span(
     return call
 
 
+class ModuleRun:
+    """Handle for an open ``module_span``: one run of a software module."""
+
+    def __init__(self, span: Any, module: str, operation: str) -> None:
+        self._span = span
+        self._module = module
+        self._operation = operation
+        self._guard = threading.Lock()
+        self._holds = 1  # the opener's; each stream passed on through ``stream`` adds one
+        self._closed = False
+        self._ended = False
+
+    @property
+    def module(self) -> str:
+        """The module's name, as its calls carry it."""
+        return self._module
+
+    @property
+    def ended(self) -> bool:
+        """Whether the run's span has ended."""
+        return self._ended
+
+    @property
+    def recording(self) -> bool:
+        """Whether the run's span is kept."""
+        try:
+            return self._span is not None and self._span.is_recording()
+        except Exception:
+            return False
+
+    @contextmanager
+    def active(self) -> Iterator[ModuleRun]:
+        """Make this the current run, and its span the current span, inside the block.
+
+        Model calls made in the block carry the module's name and nest under
+        the run's span. The block's exception passes through unchanged and
+        unrecorded; ``fail`` records it.
+        """
+        token = _current_run.set(self)
+        scope = _current(self._span)
+        try:
+            scope.__enter__()
+        except Exception:
+            logger.debug("gaik tracing could not make a run's span current", exc_info=True)
+            scope = None
+        try:
+            yield self
+        except BaseException as exc:
+            _leave(scope, exc)
+            raise
+        else:
+            _leave(scope, None)
+        finally:
+            _current_run.reset(token)
+
+    def bind(self, fn: Callable[..., Any]) -> Callable[..., Any]:
+        """``fn`` as part of this run, for a thread the run's own thread starts.
+
+        A thread does not inherit the run. The call's arguments, result and
+        exceptions are ``fn``'s own.
+        """
+
+        @wraps(fn)
+        def bound(*args: Any, **kwargs: Any) -> Any:
+            with self.active():
+                return fn(*args, **kwargs)
+
+        return bound
+
+    def stream(self, answer: Any) -> Any:
+        """A streamed ``answer`` passed on as part of this run, which ends with it.
+
+        For a module that returns a stream read after its method has returned:
+        the run stays open until the stream is used up, closed, dropped or
+        fails, and is current only while the stream produces a chunk, never
+        across a ``yield``. A string, or any answer while the run is not kept,
+        is returned as it is. Nothing is buffered.
+        """
+        if isinstance(answer, (str, bytes)) or not self.recording:
+            return answer
+        try:
+            iter(answer)
+        except TypeError:
+            return answer
+        with self._guard:
+            if self._ended:
+                return answer
+            self._holds += 1
+        release = _once(self._release)
+        chunks = self._relay(answer, release)
+        weakref.finalize(chunks, release)  # never read: the run still ends
+        return chunks
+
+    def _relay(self, stream: Iterable[Any], release: Callable[[], None]) -> Iterator[Any]:
+        thrown: BaseException | None = None
+        try:
+            iterator = iter(stream)
+            while True:
+                with self.active():
+                    try:
+                        if thrown is None:
+                            chunk = next(iterator)
+                        else:  # passed on into the stream, as yield from does
+                            error, thrown = thrown, None
+                            chunk = iterator.throw(error)
+                    except StopIteration:
+                        break
+                try:
+                    yield chunk
+                except GeneratorExit:
+                    # Closed early: let the stream clean up as if it were read directly.
+                    close = getattr(iterator, "close", None)
+                    if callable(close):
+                        with self.active():
+                            close()
+                    raise
+                except BaseException as error:
+                    if not callable(getattr(iterator, "throw", None)):
+                        raise
+                    thrown = error
+        except GeneratorExit:
+            raise
+        except BaseException as exc:
+            self.fail(exc)
+            raise
+        finally:
+            release()
+
+    def fail(self, exc: BaseException) -> None:
+        """Mark the run failed with the exception's type, never its message. Never raises."""
+        _fail(self._span, exc)
+
+    def end(self) -> None:
+        """End the run for its opener; a second call does nothing. Never raises.
+
+        The span ends at once, or with the last stream the run passed on.
+        """
+        with self._guard:
+            if self._closed:
+                return
+            self._closed = True
+        self._release()
+
+    def _release(self) -> None:
+        with self._guard:
+            self._holds -= 1
+            if self._holds > 0 or self._ended:
+                return
+            self._ended = True
+        _end(self._span)
+
+
+@contextmanager
+def module_span(module: str, operation: str = "run") -> Iterator[ModuleRun]:
+    """Wrap one run of a software module in a ``<module>.<operation>`` span.
+
+    Every model call made in the block, by any component, carries the module's
+    name (``gaik.module.name``) and nests under the run's span, so a run is one
+    trace. Also a decorator: ``@module_span("RAGWorkflow", "index_documents")``.
+
+    Inside another run (a module's method calling another, or a module used by
+    a module) the block joins that run and makes no span of its own. The
+    block's own exception passes through unchanged; the span records only its
+    type. Threads the block starts do not inherit the run: see
+    ``in_module_run``.
+    """
+    outer = _current_run.get()
+    if outer is not None and not outer.ended:
+        yield outer
+        return
+    run = start_module_span(module, operation)
+    try:
+        with run.active():
+            yield run
+    except BaseException as exc:
+        run.fail(exc)
+        raise
+    finally:
+        run.end()
+
+
+def start_module_span(module: str, operation: str = "run") -> ModuleRun:
+    """Start a span like ``module_span`` does, for a run that outlives one block.
+
+    The run is not made current: wrap each piece of it in ``ModuleRun.active()``,
+    then call ``fail`` on an error and always ``end``.
+    """
+    return ModuleRun(_start_run(module, operation), module, operation)
+
+
+def in_module_run(fn: Callable[..., Any]) -> Callable[..., Any]:
+    """``fn`` bound to the module run open here, for a worker thread; else ``fn`` itself.
+
+    For a component that hands work to threads of its own
+    (``pool.submit(in_module_run(work), ...)``): a thread does not inherit the
+    run, so its model calls would carry no module name and start traces of
+    their own. Never raises.
+    """
+    try:
+        run = _current_run.get()
+        if run is None or run.ended:
+            return fn
+        return run.bind(fn)
+    except Exception:
+        logger.debug("gaik tracing could not bind a call to its run", exc_info=True)
+        return fn
+
+
+def _once(call: Callable[[], None]) -> Callable[[], None]:
+    """``call`` that runs at most once, however many times and from wherever it is called."""
+    guard = threading.Lock()
+    done = False
+
+    def once() -> None:
+        nonlocal done
+        with guard:
+            if done:
+                return
+            done = True
+        call()
+
+    return once
+
+
 def record_response(response: Any, *, response_model: str | None = None) -> None:
     """Record a model response's tokens and model on the open ``llm_span``, if any.
 
@@ -689,6 +918,31 @@ def _start(identity: dict[str, Any], operation: str = "chat") -> Any:
         return span
     except Exception:
         logger.debug("gaik tracing could not start a span", exc_info=True)
+        _end(span)  # a span started before the fault would otherwise stay open
+        return None
+
+
+def _start_run(module: str, operation: str) -> Any:
+    if not tracing_enabled():
+        return None
+    tracer = _get_tracer()
+    span = None
+    try:
+        from opentelemetry.trace import SpanKind
+
+        span = tracer.start_span(f"{module}.{operation}", kind=SpanKind.INTERNAL)
+        if span.is_recording():
+            span.set_attributes(
+                {
+                    "gaik.event.class": "module_run",
+                    "gaik.module.name": module,
+                    "gaik.module.operation": operation,
+                    "gaik.module.version": _gaik_version(),
+                }
+            )
+        return span
+    except Exception:
+        logger.debug("gaik tracing could not start a run's span", exc_info=True)
         _end(span)  # a span started before the fault would otherwise stay open
         return None
 
