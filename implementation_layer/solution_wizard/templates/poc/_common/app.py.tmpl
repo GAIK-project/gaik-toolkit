@@ -577,18 +577,31 @@ class Solution:
         described["env_file"] = (self.package_dir / ".env").is_file()
         return described
 
-    def accepted_suffixes(self) -> set[str] | None:
-        """The file endings the solution takes, or None when it names none."""
+    def accepted_suffixes(self, primary: bool = False) -> set[str] | None:
+        """The file endings the solution takes, or None when it names none.
+
+        ``primary`` leaves out the lookup files that go beside the file the run works
+        on (inputs marked "reference" in ui/solution.json).
+        """
         inputs = self.description().get("inputs")
         if not isinstance(inputs, list) or not inputs:
             return None
         accepted: set[str] = set()
         for item in inputs:
+            if primary and isinstance(item, dict) and item.get("reference") is True:
+                continue
             endings = item.get("extensions") if isinstance(item, dict) else None
             if not isinstance(endings, list) or not endings:
                 return None
             accepted.update(str(e).lower() for e in endings)
         return accepted
+
+    def _primary(self, names: list[str]) -> list[str]:
+        """The files of ``names`` the run works on, without the lookup files beside them."""
+        endings = self.accepted_suffixes(primary=True)
+        if not endings:
+            return list(names)
+        return [name for name in names if Path(name).suffix.lower() in endings]
 
     def status(self) -> dict:
         started, log_path = self._started, self._log_path
@@ -633,6 +646,13 @@ class Solution:
         )
         if not uploads and not examples:
             raise RefusalError(400, "no_input", "Add a file or a text first.")
+        if sent and not self._primary(sent) and not fields.get("text", "").strip():
+            raise RefusalError(
+                400,
+                "no_primary",
+                "Add the file the solution works on as well: "
+                "a table or data file alone is not enough.",
+            )
         if question_sent and not files and not carried and not self._has_documents(examples):
             # A package as delivered has no sample_input/: a question alone has
             # nothing to be asked of, and the run would only fail.
@@ -697,8 +717,8 @@ class Solution:
             isinstance(i, dict) and i.get("kind") != "text" for i in inputs
         ):
             return True
-        accepted = self.accepted_suffixes()
-        return any(accepted is None or p.suffix.lower() in accepted for p in examples)
+        accepted = self.accepted_suffixes(primary=True)
+        return any(not accepted or p.suffix.lower() in accepted for p in examples)
 
     def _checked_uploads(
         self,
@@ -789,6 +809,7 @@ class Solution:
             _remove(run_dir / ".env")
         duration = round(time.monotonic() - self._started, 1)
         used_examples = bool(examples)
+        primary = self._primary(sent)
 
         self._runs[run_id] = run_dir
         self._sent[run_id] = list(sent)
@@ -807,12 +828,13 @@ class Solution:
                 run_dir, next((o["name"] for o in outputs if o["name"].endswith(_TRACE_ENDING)), "")
             ),
             # There is no result-to-input mapping for a batch. Only a single
-            # uploaded document can safely be shown beside the selected result;
-            # output order need not be the order the files were uploaded in.
+            # uploaded document (a lookup file beside it aside) can safely be shown
+            # beside the selected result; output order need not be the order the
+            # files were uploaded in.
             "inputs": [
                 {"name": name, "url": f"/api/runs/{run_id}/inputs/{quote(name)}"}
-                for name in sent
-                if len(sent) == 1 and Path(name).suffix.lower() in _PREVIEW_TYPES
+                for name in primary
+                if len(primary) == 1 and Path(name).suffix.lower() in _PREVIEW_TYPES
             ],
         }
         if timed_out:

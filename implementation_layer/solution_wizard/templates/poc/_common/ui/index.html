@@ -548,6 +548,7 @@
         text_too_long: "The text is too long. Send it as a file instead.",
         no_input: "Add a file or a text first.",
         no_documents: "Add at least one document first: the question is asked of the documents you add.",
+        no_primary: "Add the file the solution works on as well: a table or data file alone is not enough.",
         run_failed: "The run ended with an error. The log below says why.",
         timeout: "The run took too long and was stopped.",
         network: "The test page's server is not answering. Is “python app.py” still running?",
@@ -611,6 +612,7 @@
         text_too_long: "Teksti on liian pitkä. Lähetä se tiedostona.",
         no_input: "Lisää ensin tiedosto tai teksti.",
         no_documents: "Lisää ensin vähintään yksi asiakirja: kysymys esitetään lisäämillesi asiakirjoille.",
+        no_primary: "Lisää myös tiedosto, jota ratkaisu käsittelee: pelkkä taulukko- tai datatiedosto ei riitä.",
         run_failed: "Ajo päättyi virheeseen. Alla oleva loki kertoo syyn.",
         timeout: "Ajo kesti liian kauan ja se pysäytettiin.",
         network: "Testisivun palvelin ei vastaa. Onko ”python app.py” vielä käynnissä?",
@@ -692,6 +694,22 @@
     return list.length > 0 && !list.every(function (i) { return i.kind === "text"; });
   }
   function takesMany() { return inputs().some(function (i) { return i.multiple; }) || inputs().length > 1; }
+  // The inputs a file may be for: those whose endings take it.
+  function inputsFor(name) {
+    var suffix = suffixOf(String(name));
+    return inputs().filter(function (i) {
+      var endings = Array.isArray(i.extensions) ? i.extensions : [];
+      return !endings.length || endings.some(function (e) { return String(e).toLowerCase() === suffix; });
+    });
+  }
+  // Not a lookup file that only goes beside the file the run works on.
+  function isPrimary(name) {
+    var primary = function (i) { return i.reference !== true; };
+    return !inputs().some(primary) || inputsFor(name).some(primary);
+  }
+  function noPrimary() {
+    return picked.length > 0 && !picked.some(function (file) { return isPrimary(file.name); });
+  }
   function accepted() {
     // null: no restriction (an input that names no endings takes anything).
     var all = [];
@@ -719,7 +737,8 @@
     if (!solution.asks_question) { return names; }
     return names.filter(function (name) {
       var suffix = suffixOf(String(name));
-      return QUESTION_SUFFIXES.indexOf(suffix) === -1 && (!endings || endings.indexOf(suffix) !== -1);
+      return QUESTION_SUFFIXES.indexOf(suffix) === -1 && isPrimary(name) &&
+        (!endings || endings.indexOf(suffix) !== -1);
     });
   }
 
@@ -832,7 +851,18 @@
         problem = fill(t.errors.badType, { name: file.name, list: endings.join(", ") });
         return;
       }
-      if (!takesMany()) { picked = []; before = 0; }
+      var own = inputsFor(file.name);
+      if (!takesMany()) {
+        picked = [];
+        before = 0;
+      } else if (own.length === 1 && own[0].multiple === false) {
+        // A file only this input takes, which takes one, replaces its earlier one.
+        picked = picked.filter(function (p) {
+          var other = inputsFor(p.name);
+          return other.length !== 1 || other[0] !== own[0];
+        });
+        before = Math.min(before, picked.length);
+      }
       picked.push(file);
     });
     var max = limits().max_files;
@@ -885,6 +915,7 @@
     // A next question is asked of the documents the conversation already has.
     var carried = carries();
     if (solution.asks_question && !question) { return t.errors.needQuestion; }
+    if (noPrimary() && !text) { return t.errors.no_primary; }
     if (solution.asks_question && takesDocuments() && !picked.length && !samples().length && !carried) {
       return t.errors.no_documents;
     }

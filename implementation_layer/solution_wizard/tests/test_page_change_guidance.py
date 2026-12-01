@@ -54,7 +54,9 @@ def test_regenerating_the_package_overwrites_the_files_the_agent_wired(tmp_path)
     poc_dir = Path(scaffold_poc(blueprint, tmp_path)["poc_dir"])
     for name in WIRED_FILES:
         path = poc_dir / name
-        path.write_text(path.read_text(encoding="utf-8") + "\n# wired by the agent\n")
+        path.write_text(
+            path.read_text(encoding="utf-8") + "\n# wired by the agent\n", encoding="utf-8"
+        )
     scaffold_poc(blueprint, tmp_path)
     for name in WIRED_FILES:
         assert "# wired by the agent" not in (poc_dir / name).read_text(encoding="utf-8"), name

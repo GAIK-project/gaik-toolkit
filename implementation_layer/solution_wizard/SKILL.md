@@ -975,7 +975,9 @@ The page is the same fixed code in every package that has one:
    the entrypoint keeps reading its inputs from `sample_input/` and writing its results to
    `output/`. If you later change what the solution takes in or the steps it runs, change
    the code as the change table in Gate 3 says, and edit `ui/solution.json` (its `inputs`
-   and `steps`) to match, leaving the rest of the page as it is. Do not generate the whole
+   and `steps`) to match, leaving the rest of the page as it is. Mark a lookup that only
+   goes beside the file the run works on `"reference": true` (the page refuses it alone),
+   and keep the key off an input the run can work on by itself. Do not generate the whole
    package again only to bring the page up to date: that writes `run_poc.py`, `README.md`
    and `config.yaml` anew over what you wired (Gate 3: regenerate only the affected
    files). A value the run needs besides the files (a client account, a period, a

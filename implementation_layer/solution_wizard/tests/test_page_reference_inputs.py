@@ -1,10 +1,16 @@
 """Declared lookup data reaches the page's run beside its primary document/audio."""
 
 import json
+import sys
+from pathlib import Path
 
 import pytest
-from solution_wizard.blueprint import Artifact, Blueprint
-from test_package_test_page import EXAMPLES, Page, _scaffold
+
+sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
+sys.path.insert(0, str(Path(__file__).parent))
+
+from solution_wizard.blueprint import Artifact, Blueprint  # noqa: E402
+from test_package_test_page import EXAMPLES, Page, _scaffold  # noqa: E402
 
 PATTERNS = [
     ("document_extraction_blueprint.json", "invoice.pdf"),
@@ -40,7 +46,7 @@ def test_pattern_page_includes_declared_lookup_data(
 
 
 @pytest.mark.parametrize("example,primary", PATTERNS)
-def test_uploaded_csv_is_read_by_the_run_beside_its_primary_input(tmp_path, example, primary):
+def test_uploaded_csv_reaches_the_run_beside_its_primary_input(tmp_path, example, primary):
     served = Page(_scaffold(tmp_path, blueprint(example)))
     (served.poc / "run_poc.py").write_text(
         "import csv, json\n"
@@ -87,3 +93,108 @@ def test_generated_lookup_shaped_outputs_and_unknown_types_do_not_widen_uploads(
     )
     assert all(i["extensions"] for i in described["inputs"])
     assert ".csv" not in {ext for i in described["inputs"] for ext in i["extensions"]}
+
+
+@pytest.mark.parametrize("example,primary", PATTERNS)
+def test_a_lookup_file_alone_is_refused(tmp_path, example, primary):
+    served = Page(_scaffold(tmp_path, blueprint(example)))
+    try:
+        status, refused = served.run(
+            files=[("clients.csv", b"id,name\n")], question="Find client C17"
+        )
+        assert status == 400 and refused["error"]["code"] == "no_primary", refused
+    finally:
+        served.close()
+
+
+def test_an_example_lookup_is_no_document_to_ask_of(tmp_path):
+    poc = _scaffold(tmp_path, blueprint("rag_workflow_blueprint.json"))
+    (poc / "sample_input").mkdir(exist_ok=True)
+    for path in (poc / "sample_input").iterdir():
+        path.unlink()
+    (poc / "sample_input" / "clients.csv").write_text("id,name\n", encoding="utf-8")
+    served = Page(poc)
+    try:
+        status, refused = served.run(question="Find client C17")
+        assert status == 400 and refused["error"]["code"] == "no_documents", refused
+    finally:
+        served.close()
+
+
+def test_a_search_still_takes_several_documents(tmp_path):
+    served = Page(_scaffold(tmp_path, blueprint("rag_workflow_blueprint.json")))
+    try:
+        status, answer = served.run(
+            files=[("a.pdf", b"%PDF"), ("b.pdf", b"%PDF"), ("clients.csv", b"id\n")],
+            question="Find client C17",
+        )
+        assert status == 200, answer
+        assert {"a.pdf", "b.pdf", "clients.csv"} <= set(answer["result"]["seen"])
+    finally:
+        served.close()
+
+
+def test_the_original_is_shown_also_with_a_lookup_beside_it(tmp_path):
+    served = Page(_scaffold(tmp_path, blueprint("document_extraction_blueprint.json")))
+    try:
+        status, answer = served.run(files=[("invoice.pdf", b"%PDF"), ("clients.csv", b"id,name\n")])
+        assert status == 200, answer
+        assert [i["name"] for i in answer["inputs"]] == ["invoice.pdf"]
+    finally:
+        served.close()
+
+
+def _generic(input_types):
+    from test_hybrid_generic import _hybrid_blueprint
+
+    bp = _hybrid_blueprint()
+    bp.technical_spec["input_types"] = input_types
+    bp.technical_spec["ui"] = {"include": True}
+    bp.artifacts["client_reference"] = Artifact(type="csv", source="user_upload", optional=False)
+    return bp
+
+
+def test_a_lookup_artifact_does_not_narrow_a_generic_package_to_lookup_files(tmp_path):
+    poc = _scaffold(tmp_path, _generic([]))
+    described = json.loads((poc / "ui/solution.json").read_text(encoding="utf-8"))
+    # No input type is declared: any file, so the package's own document is taken.
+    assert [i["extensions"] for i in described["inputs"]] == [[]]
+
+
+def test_a_generic_package_takes_its_tables_alone(tmp_path):
+    poc = _scaffold(tmp_path, _generic(["pdf"]))
+    described = json.loads((poc / "ui/solution.json").read_text(encoding="utf-8"))
+    assert {i["kind"] for i in described["inputs"]} == {"document", "table"}
+    # A pipeline the agent wires decides itself what it needs: nothing is a mere lookup.
+    served = Page(poc)
+    try:
+        status, answer = served.run(files=[("clients.csv", b"id,name")])
+        assert status == 200, answer
+    finally:
+        served.close()
+
+
+def test_a_generic_package_of_tables_only_still_says_so(tmp_path):
+    bp = _generic([])
+    bp.artifacts = {"client_reference": bp.artifacts["client_reference"]}
+    described = json.loads(
+        (_scaffold(tmp_path, bp) / "ui/solution.json").read_text(encoding="utf-8")
+    )
+    assert [i["extensions"] for i in described["inputs"]] == [[".csv", ".xlsx"]]
+
+
+def test_typed_text_goes_with_a_lookup_file(tmp_path):
+    poc = _scaffold(tmp_path, _generic(["text"]))
+    path = poc / "ui/solution.json"
+    described = json.loads(path.read_text(encoding="utf-8"))
+    for item in described["inputs"]:
+        item["reference"] = item["kind"] == "table"
+    path.write_text(json.dumps(described), encoding="utf-8")
+    served = Page(poc)
+    try:
+        status, answer = served.run(files=[("clients.csv", b"id,name")], text="Client C17")
+        assert status == 200, answer
+        status, refused = served.run(files=[("clients.csv", b"id,name")])
+        assert status == 400 and refused["error"]["code"] == "no_primary", refused
+    finally:
+        served.close()
