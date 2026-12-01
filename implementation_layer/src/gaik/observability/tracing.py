@@ -4,12 +4,12 @@ Each instrumented model call becomes one ``chat <model>`` span (``embeddings
 <model>`` for an embedding call) with the OpenTelemetry GenAI names
 (``gen_ai.*``) and gaik's own (``gaik.*``): which component made the call, the
 software module it was made for, if any, the provider, model and settings,
-tokens, an estimated cost and a configuration version. The settings are the ones the request carries: the code that sends it
-reports them with ``record_request``, after the provider's own adjustments (a
-temperature a reasoning model drops is left out), and the tokens the response
-reports with ``record_response``. Only lengths of the input and output are
-recorded, never their text, and an error is recorded by its type, never its
-message.
+tokens, an estimated cost and a configuration version. The settings are the
+ones the request carries: the code that sends it reports them with
+``record_request``, after the provider's own adjustments (a temperature a
+reasoning model drops is left out), and the tokens the response reports with
+``record_response``. Only lengths of the input and output are recorded, never
+their text, and an error is recorded by its type, never its message.
 
 Clients from ``create_llm_client()`` make these spans for every call (see
 ``gaik.software_components.llm.traced_client``); a component that opens its own

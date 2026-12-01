@@ -10,8 +10,8 @@ from __future__ import annotations
 
 import pytest
 from gaik.observability import module_span
-from gaik.software_components.llm.traced_client import TracedProviderClient
 from gaik.software_components.knowledge_curator.models import SectionSpec
+from gaik.software_components.llm.traced_client import TracedProviderClient
 
 from . import test_draft_reviewer as reviewer_tests
 from . import test_knowledge_curator as curator_tests
