@@ -1021,3 +1021,47 @@ def test_with_an_endpoint_a_run_and_its_calls_are_sent_as_one_trace(monkeypatch,
             assert span.parent_span_id == root.span_id
             assert attributes["gaik.component.name"] == "KnowledgeCurator"
     assert all(b"Matti" not in body and b"010101" not in body for body in bodies)
+
+
+# A run whose streamed answer is still referenced when the process exits. Python's own
+# exit handling of weakref.finalize was set up first here, the order in which the run
+# used to be lost: the provider shut down before anything ended the run.
+_EXIT_SCRIPT = """
+import weakref
+
+
+class Early:
+    pass
+
+
+early = Early()
+weakref.finalize(early, print, "an earlier finalizer")  # before gaik makes its provider
+
+from gaik.observability import llm_span, module_span
+
+
+def answer():
+    with llm_span("AnswerGenerator", provider="openai", model="gpt-4.1"):
+        pass
+    yield "Asiakas valittaa"
+
+
+with module_span("RAGWorkflow", "ask") as run:
+    kept = run.stream(answer())  # never read, and still referenced at exit
+"""
+
+
+@needs_exporter
+def test_a_run_whose_stream_is_still_open_at_exit_is_sent(tmp_path, receiver):
+    endpoint, bodies = receiver
+    script = tmp_path / "open_at_exit.py"
+    script.write_text(_EXIT_SCRIPT)
+    env = {k: v for k, v in os.environ.items() if not k.startswith("OTEL_")}
+    env |= {"OTEL_EXPORTER_OTLP_ENDPOINT": endpoint, "OTEL_SERVICE_NAME": "gaik-exit-test"}
+
+    done = subprocess.run(
+        [sys.executable, str(script)], env=env, capture_output=True, text=True, timeout=120
+    )
+
+    assert done.returncode == 0, done.stderr[-2000:]
+    assert [span.name for _, span in _received(bodies)] == ["RAGWorkflow.ask"]

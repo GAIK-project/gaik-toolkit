@@ -65,6 +65,7 @@ The ``gaik.*`` attribute names are a draft until the event schema v1.
 
 from __future__ import annotations
 
+import atexit
 import hashlib
 import importlib.util
 import json
@@ -132,6 +133,9 @@ _waiting_lock = threading.RLock()
 #: thread that is ending another span and holds the exporter's lock: ending the run from
 #: there would wait for that lock for ever. So the report only notes the stream here.
 _dropped: deque[tuple[_StreamHold, int]] = deque()
+
+#: Whether ``_settle_at_exit`` is registered: once, with the first stream that waits.
+_exit_hook = False
 
 #: gaik's provider names mapped to the GenAI convention's well-known values.
 _GEN_AI_PROVIDER = {
@@ -699,6 +703,7 @@ class ModuleRun:
         hold = _StreamHold(self, answer)
         with _waiting_lock:
             _waiting.add(hold)
+            _settle_at_exit_once()
         relay = _Relay(hold)
         # Dropped unread or half read: noted now, settled when gaik next starts a span.
         weakref.finalize(relay, _note_drop, hold)
@@ -898,6 +903,36 @@ def _settle_dropped() -> None:
             hold.drop(at)
         except Exception:
             logger.debug("gaik tracing could not settle a dropped stream", exc_info=True)
+
+
+def _settle_at_exit_once() -> None:
+    """Have ``_settle_at_exit`` run when the process exits. Call with ``_waiting_lock`` held.
+
+    Registered with the first stream that waits, so after the tracer provider
+    that records its run was made: exit hooks run last in, first out, so this
+    one runs before the provider shuts down, while a span can still be sent.
+    """
+    global _exit_hook
+    if not _exit_hook:
+        _exit_hook = True
+        atexit.register(_settle_at_exit)
+
+
+def _settle_at_exit() -> None:
+    """Close the streams still open when the process exits, and end their runs. Never raises.
+
+    Nothing else would: a stream that is still referenced is not dropped, and
+    the run it holds open would end after the provider has shut down, unsent.
+    """
+    try:
+        _settle_dropped()
+        now = time.time_ns()
+        with _waiting_lock:
+            holds = list(_waiting)
+        for hold in holds:
+            hold.drop(now)
+    except Exception:
+        logger.debug("gaik tracing could not settle its streams at exit", exc_info=True)
 
 
 def _as_exception(typ: Any, val: Any, tb: Any) -> BaseException:
