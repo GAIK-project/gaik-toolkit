@@ -401,6 +401,81 @@ def test_a_stream_never_read_still_ends_the_run(spans):
     assert len(_runs(spans)) == 1
 
 
+def test_a_stream_kept_and_never_read_does_not_hold_the_run_for_ever(monkeypatch, spans):
+    answer = _Answer()
+    run, stream = _ask(answer.chunks())
+    assert not run.ended and tracing._waiting == {run}
+
+    # Within the limit nothing happens when gaik starts its next span.
+    with llm_span("DataExtractor", provider="openai", model="gpt-4.1"):
+        pass
+    assert not run.ended
+
+    # Past the limit the next span that starts ends the run, and it is sent.
+    monkeypatch.setattr(tracing, "_STREAM_IDLE_LIMIT", -1.0)
+    with llm_span("DataExtractor", provider="openai", model="gpt-4.1"):
+        pass
+    assert run.ended and tracing._waiting == set()
+    (span,) = _runs(spans)
+    assert span.attributes["gaik.module.stream.unfinished"] is True
+    assert set(span.attributes) <= RUN_ALLOWED | {"gaik.module.stream.unfinished"}
+    assert span.status.status_code is trace.StatusCode.UNSET
+
+    # The stream is still there to read, and its model call is still the run's.
+    assert list(stream) == ["Asiakas ", "valittaa ", "laskusta"]
+    assert answer.closed
+    answered = [
+        c for c in _calls(spans) if c.attributes["gaik.component.name"] == "AnswerGenerator"
+    ]
+    (call,) = answered
+    assert call.attributes["gaik.module.name"] == "RAGWorkflow"
+    assert call.parent.span_id == span.context.span_id
+    assert len(_runs(spans)) == 1  # ended once
+
+
+def test_a_stream_that_is_being_read_is_not_taken_for_an_abandoned_one(monkeypatch, spans):
+    clock = [1000.0]
+    monkeypatch.setattr(tracing.time, "monotonic", lambda: clock[0])
+    run, stream = _ask(_Answer().chunks())
+    for expected in ("Asiakas ", "valittaa "):
+        clock[0] += tracing._STREAM_IDLE_LIMIT - 1  # slow, but each chunk comes within the limit
+        assert next(stream) == expected
+        tracing._end_abandoned_runs()
+        assert not run.ended
+    clock[0] += tracing._STREAM_IDLE_LIMIT + 1  # then the reader goes away
+    tracing._end_abandoned_runs()
+    assert run.ended
+    (span,) = _runs(spans)
+    assert span.attributes["gaik.module.stream.unfinished"] is True
+
+
+def test_a_run_whose_method_is_still_at_work_is_never_taken_for_an_abandoned_one(
+    monkeypatch, spans
+):
+    monkeypatch.setattr(tracing, "_STREAM_IDLE_LIMIT", -1.0)
+    with module_span("RAGWorkflow", "ask") as run:
+        stream = run.stream(_Answer().chunks())
+        with llm_span("Embedder", provider="openai", model="e", operation="embeddings"):
+            pass  # a span starts while the stream waits: the method is still running
+        assert not run.ended
+        assert list(stream) == ["Asiakas ", "valittaa ", "laskusta"]
+    assert run.ended and tracing._waiting == set()
+    (span,) = _runs(spans)
+    assert "gaik.module.stream.unfinished" not in span.attributes
+
+
+def test_a_finished_stream_leaves_no_run_waiting(spans):
+    run, stream = _ask(_Answer().chunks())
+    assert tracing._waiting == {run}
+    list(stream)
+    assert tracing._waiting == set()
+    closed_run, closed = _ask(_Answer().chunks())
+    next(closed)
+    closed.close()
+    assert tracing._waiting == set()
+    assert "gaik.module.stream.unfinished" not in _runs(spans)[0].attributes
+
+
 def test_a_failing_stream_raises_its_own_exception_and_fails_the_run(spans):
     answer = _Answer(fail_at=1)
     run, stream = _ask(answer.chunks())

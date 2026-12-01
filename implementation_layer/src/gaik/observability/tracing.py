@@ -20,7 +20,9 @@ itself with ``component_scope``.
 A software module's run is one ``<module>.<operation>`` span (``module_span``),
 with the module's name, the operation and gaik's version. The model calls made
 during the run nest under it, so a run is one trace, and each carries the
-module's name (``gaik.module.name``).
+module's name (``gaik.module.name``). A run that returns a streamed answer
+ends with the stream; if nobody reads the stream, the span is ended after
+ten minutes and marked ``gaik.module.stream.unfinished``.
 
 Enabled by the standard environment variables:
 
@@ -67,6 +69,7 @@ import json
 import logging
 import os
 import threading
+import time
 import weakref
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager, nullcontext
@@ -112,6 +115,15 @@ _current_run: ContextVar[ModuleRun | None] = ContextVar("gaik_module_run", defau
 
 #: The component the calls of this thread or task are made for, where a call does not say.
 _current_component: ContextVar[str | None] = ContextVar("gaik_component", default=None)
+
+#: Seconds a run waits for a streamed answer that nobody reads before its span is ended.
+_STREAM_IDLE_LIMIT = 600.0
+
+#: The runs a streamed answer keeps open. Looked over whenever a span starts, so a run
+#: whose answer is kept and never read still ends, and is sent, in a process that goes on.
+_waiting: set[ModuleRun] = set()
+#: Re-entrant: a dropped stream's finalizer can run in the thread that holds it.
+_waiting_lock = threading.RLock()
 
 #: gaik's provider names mapped to the GenAI convention's well-known values.
 _GEN_AI_PROVIDER = {
@@ -563,6 +575,8 @@ class ModuleRun:
         self._holds = 1  # the opener's; each stream passed on through ``stream`` adds one
         self._closed = False
         self._ended = False
+        self._entered = 0  # the ``active`` blocks open now, in any thread
+        self._idle_since = 0.0  # when a stream it passed on last produced a chunk
 
     @property
     def module(self) -> str:
@@ -573,6 +587,16 @@ class ModuleRun:
     def ended(self) -> bool:
         """Whether the run's span has ended."""
         return self._ended
+
+    @property
+    def in_use(self) -> bool:
+        """Whether the run is current somewhere right now: calls made there are its calls.
+
+        True inside the block that opened it, in a thread bound to it and while
+        a stream it passed on produces a chunk. False afterwards, also in a
+        context that was copied while the run was open and still holds it.
+        """
+        return self._entered > 0
 
     @property
     def recorded(self) -> bool:
@@ -593,6 +617,8 @@ class ModuleRun:
         unrecorded; ``fail`` records it.
         """
         token = _current_run.set(self)
+        with self._guard:
+            self._entered += 1
         scope = _current(self._span)
         try:
             scope.__enter__()
@@ -607,6 +633,8 @@ class ModuleRun:
         else:
             _leave(scope, None)
         finally:
+            with self._guard:
+                self._entered -= 1
             _current_run.reset(token)
 
     def bind(self, fn: Callable[..., Any]) -> Callable[..., Any]:
@@ -632,13 +660,22 @@ class ModuleRun:
         across a ``yield``. Only an iterator is a stream: a string, a list or
         any other answer, and any answer while the run is not kept, is
         returned as it is. Nothing is buffered.
+
+        A stream that is kept and not read does not hold the run for ever:
+        after ``_STREAM_IDLE_LIMIT`` seconds without a chunk the run's span is
+        ended, marked ``gaik.module.stream.unfinished``, the next time gaik
+        starts a span. Chunks read later still belong to the run.
         """
         if not isinstance(answer, Iterator) or not self.recording:
             return answer
+        now = time.monotonic()
         with self._guard:
             if self._ended:
                 return answer
             self._holds += 1
+            self._idle_since = now
+        with _waiting_lock:
+            _waiting.add(self)
         release = _once(self._release)
         chunks = self._relay(answer, release)
         weakref.finalize(chunks, release)  # never read: the run still ends
@@ -658,6 +695,7 @@ class ModuleRun:
                             chunk = iterator.throw(error)
                     except StopIteration:
                         break
+                self._idle_since = time.monotonic()
                 try:
                     yield chunk
                 except GeneratorExit:
@@ -700,7 +738,25 @@ class ModuleRun:
             if self._holds > 0 or self._ended:
                 return
             self._ended = True
+        with _waiting_lock:
+            _waiting.discard(self)
         _end(self._span)
+
+    def _end_if_abandoned(self, now: float) -> bool:
+        """End the span when only an unread stream has held it for too long. Never raises."""
+        with self._guard:
+            # Not while the block that opened the run is still at work.
+            idle = self._closed and now - self._idle_since > _STREAM_IDLE_LIMIT
+            if self._ended or not idle:
+                return self._ended
+            self._ended = True
+        try:
+            if self._span is not None:
+                self._span.set_attribute("gaik.module.stream.unfinished", True)
+        except Exception:
+            logger.debug("gaik tracing could not mark an unfinished stream", exc_info=True)
+        _end(self._span)
+        return True
 
 
 @contextmanager
@@ -718,7 +774,7 @@ def module_span(module: str, operation: str = "run") -> Iterator[ModuleRun]:
     ``in_module_run``.
     """
     outer = _current_run.get()
-    if outer is not None and not outer.ended:
+    if outer is not None and outer.in_use:
         yield outer
         return
     run = start_module_span(module, operation)
@@ -751,7 +807,7 @@ def in_module_run(fn: Callable[..., Any]) -> Callable[..., Any]:
     """
     try:
         run = _current_run.get()
-        if run is None or run.ended:
+        if run is None or not run.in_use:
             return fn
         return run.bind(fn)
     except Exception:
@@ -923,6 +979,7 @@ def _start(identity: dict[str, Any], operation: str = "chat") -> Any:
     # provider, as the client wrapper does (see tracing_enabled).
     if not tracing_enabled():
         return None
+    _end_abandoned_runs()
     tracer = _get_tracer()
     span = None
     try:
@@ -956,14 +1013,30 @@ def _start(identity: dict[str, Any], operation: str = "chat") -> Any:
 def _module_of_this_call() -> str | None:
     """The module a call made now belongs to, or ``None`` when it belongs to no recorded run.
 
-    Not a run that has ended: a context copied while it was open outlives it. Not
+    Not a run that is over: a context copied while it was open outlives it. Not
     a run whose own span was not kept, either (tracing came on after it started):
     its calls would name a run that no trace shows.
     """
     run = _current_run.get()
-    if run is None or run.ended or not run.recorded:
+    if run is None or not run.in_use or not run.recorded:
         return None
     return run.module
+
+
+def _end_abandoned_runs() -> None:
+    """End the runs whose streamed answer nobody has read for too long. Never raises."""
+    if not _waiting:
+        return
+    try:
+        now = time.monotonic()
+        with _waiting_lock:
+            runs = list(_waiting)
+        for run in runs:
+            if run._end_if_abandoned(now):
+                with _waiting_lock:
+                    _waiting.discard(run)
+    except Exception:
+        logger.debug("gaik tracing could not end an abandoned run", exc_info=True)
 
 
 def _is_recording(span: Any) -> bool:
@@ -976,6 +1049,7 @@ def _is_recording(span: Any) -> bool:
 def _start_run(module: str, operation: str) -> Any:
     if not tracing_enabled():
         return None
+    _end_abandoned_runs()
     tracer = _get_tracer()
     span = None
     try:
@@ -1029,3 +1103,5 @@ def _reset_for_tests() -> None:
         _provider = None
         _resolved = False
         _extra = None
+    with _waiting_lock:
+        _waiting.clear()
