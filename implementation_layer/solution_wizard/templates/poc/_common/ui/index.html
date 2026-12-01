@@ -1157,7 +1157,7 @@
       var name = base(o).toLowerCase();
       return name.slice(-9) === "report.md" && !/(^|[^a-z])(sample|example|template)s?([^a-z]|$)/.test(name);
     });
-    return others.length === 1 ? others[0] : undefined;
+    return others[0];  // several: the first by name, as before; none: undefined
   }
 
   function reportInto(parent, text) {

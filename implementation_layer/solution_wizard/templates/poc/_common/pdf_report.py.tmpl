@@ -146,8 +146,14 @@ def _render_value(value: Any, width: float = 105 * mm - _CELL_PADDING) -> Any:
     return Paragraph(_esc(value), _BODY)
 
 
+_MIN_NESTED_WIDTH = 40 * mm
+
+
 def _dict_table(data: dict, width: float = _TABLE_WIDTH) -> Table:
     """A 2-column (key | value) table from a dict, values rendered recursively."""
+    # Each level of nesting narrows the table; below this the cells overflow rather than
+    # leave ReportLab a negative width, which would lose the whole PDF.
+    width = max(width, _MIN_NESTED_WIDTH)
     key_width = min(50 * mm, width / 3)
     value_width = width - key_width
     rows = []

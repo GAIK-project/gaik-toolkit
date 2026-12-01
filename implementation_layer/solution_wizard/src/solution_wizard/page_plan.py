@@ -47,6 +47,8 @@ EXTRACTION_COMPONENTS = frozenset(
 ACCESS_COMPONENTS = frozenset(
     {"RAGWorkflow", "AnswerGenerator", "Retriever", "PostgresAgent", "TabularAgent"}
 )
+#: Components whose run writes answers to questions (query_result.json), not a report.
+_ANSWERING_COMPONENTS = frozenset({"RAGWorkflow", "AnswerGenerator"})
 
 _MAX_TITLE = 200
 _MAX_INTRO = 1000
@@ -146,10 +148,15 @@ def _deliverable_view(blueprint: Blueprint) -> View | None:
         return "synthesis"
     output_types = blueprint.technical_spec.get("output_types")
     names = [str(t) for t in output_types] if isinstance(output_types, list) else []
-    # The report view shows only report.md, which only a report-writing step writes: an
-    # extraction rendered as a PDF report, or RAG answers with a summary, are no report.
-    writes_report = bool(_components(blueprint) & SYNTHESIS_COMPONENTS)
-    if writes_report and any(_REPORT_OUTPUT.search(name) for name in names):
+    # The report view shows report.md. A report-writing step writes one, and so does a
+    # pipeline the agent wires with its own report step; an extraction rendered as a PDF
+    # report writes its record, and RAG answers with a summary write answers, so those
+    # two are no report unless a report-writing step is there too.
+    components = _components(blueprint)
+    writes_other = not components & SYNTHESIS_COMPONENTS and bool(
+        components & (EXTRACTION_COMPONENTS | _ANSWERING_COMPONENTS)
+    )
+    if not writes_other and any(_REPORT_OUTPUT.search(name) for name in names):
         return "synthesis"
     if any(_ANSWER_OUTPUT.search(name) for name in names):
         return "access"

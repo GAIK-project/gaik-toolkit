@@ -64,7 +64,11 @@ def test_a_page_change_edits_solution_json_and_does_not_regenerate_the_package()
     paragraph = _page_paragraph()
     assert "generate the package again so `ui/solution.json` matches" not in paragraph
     assert "edit `ui/solution.json`" in paragraph
-    assert "Do not generate the package again for a page change" in paragraph
+    assert "Do not generate the whole package again only to bring the page up to date" in (
+        paragraph
+    )
+    # A step change follows the change table, so the two rules do not pull apart.
+    assert "change the code as the change table in Gate 3 says" in paragraph
     # The same rule as Gate 3's.
     assert "regenerate only the affected files" in paragraph
     assert "do not re-scaffold everything from scratch" in SKILL
@@ -98,7 +102,7 @@ def test_a_package_the_agent_wires_gets_the_promised_text_field(tmp_path):
     assert "`text` in `technical_spec.input_types`" in paragraph
 
 
-def test_the_access_view_gets_no_text_field(tmp_path):
+def test_the_access_view_asks_a_question_and_takes_text_only_as_files(tmp_path):
     data = _hybrid_blueprint().model_dump()
     blueprint = _with_text_and_page(data)
     blueprint.technical_spec["ui"]["view"] = "access"

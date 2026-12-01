@@ -973,11 +973,12 @@ The page is the same fixed code in every package that has one:
    front-end code: no other page, server or screen. The page starts `run_poc.py` as it is,
    with the user's files in `sample_input/` (and a typed question as a text file there), so
    the entrypoint keeps reading its inputs from `sample_input/` and writing its results to
-   `output/`. If you later change what the solution takes in or the steps it runs, edit
-   `ui/solution.json` (its `inputs` and `steps`) to match and leave the rest of the page as
-   it is. Do not generate the package again for a page change: that writes `run_poc.py`,
-   `README.md` and `config.yaml` anew over what you wired (Gate 3: regenerate only the
-   affected files). A value the run needs besides the files (a client account, a period, a
+   `output/`. If you later change what the solution takes in or the steps it runs, change
+   the code as the change table in Gate 3 says, and edit `ui/solution.json` (its `inputs`
+   and `steps`) to match, leaving the rest of the page as it is. Do not generate the whole
+   package again only to bring the page up to date: that writes `run_poc.py`, `README.md`
+   and `config.yaml` anew over what you wired (Gate 3: regenerate only the affected
+   files). A value the run needs besides the files (a client account, a period, a
    reference) comes from the page's text field, which the page writes as
    `sample_input/input.txt`, in a package you wire yourself (`template_wired=False`) whose
    view is not access: put `text` in `technical_spec.input_types` so the field is there,

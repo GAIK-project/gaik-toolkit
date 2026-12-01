@@ -122,6 +122,31 @@ def test_rag_with_a_report_or_summary_output_keeps_the_question_view(pattern, ou
     assert plan.view == "access"
 
 
+@pytest.mark.parametrize(
+    ("components", "output_types"),
+    [
+        (["TabularAgent", "DraftReviewer"], ["monthly sales report", "pdf"]),
+        (["PostgresAgent"], ["weekly report"]),
+        (["Transcriber", "TranscriptEnhancer"], ["meeting summary"]),
+        (["DocumentClassifier"], ["classification report"]),
+        ([], ["weekly report"]),
+    ],
+)
+def test_a_report_the_agent_wires_without_a_report_component_keeps_the_report_view(
+    components, output_types
+):
+    # A wired pipeline often writes its report in its own step: report.md is its result.
+    plan = page_plan(_blueprint(components, output_types=output_types), "_generic")
+    assert plan.view == "synthesis"
+
+
+def test_rag_with_a_report_writing_step_is_shown_as_its_report():
+    plan = page_plan(
+        _blueprint(["RAGWorkflow", "ReportWriter"], output_types=["answer", "report"]), "rag"
+    )
+    assert plan.view == "synthesis"
+
+
 @pytest.mark.parametrize("pattern", ["document_to_structured", "_generic"])
 @pytest.mark.parametrize("querying", ["TabularAgent", "Retriever", "PostgresAgent"])
 def test_an_extraction_that_also_queries_data_keeps_the_extraction_view(pattern, querying):
