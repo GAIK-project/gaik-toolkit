@@ -1735,7 +1735,7 @@ def _spec_list(spec: Any, key: str) -> list:
 
 
 def _page_inputs(blueprint: Blueprint, pattern: str, ui_language: str) -> list[dict[str, Any]]:
-    """What the test page lets the user add, following what the entrypoint reads."""
+    """The primary inputs and any declared tabular/JSON lookup files for the run."""
     labels = _INPUT_LABELS[ui_language]
 
     def entry(kind: str, suffixes: list[str], multiple: bool, label: str | None = None) -> dict:
@@ -1746,15 +1746,28 @@ def _page_inputs(blueprint: Blueprint, pattern: str, ui_language: str) -> list[d
             "multiple": multiple,
         }
 
-    if pattern == "audio_to_structured":
-        return [entry("audio", _AUDIO_SUFFIXES, False)]
-    if pattern == "document_to_structured":
-        return [entry("document", _DOCUMENT_SUFFIXES, False)]
-    if pattern == "rag":
-        return [entry("document", [".pdf"], True, "documents")]
     found: dict[str, dict] = {}
-    for input_type in _spec_list(blueprint.technical_spec, "input_types"):
+    if pattern == "audio_to_structured":
+        found["audio"] = entry("audio", _AUDIO_SUFFIXES, False)
+    elif pattern == "document_to_structured":
+        found["document"] = entry("document", _DOCUMENT_SUFFIXES, False)
+    elif pattern == "rag":
+        found["document"] = entry("document", [".pdf"], True, "documents")
+    has_primary = bool(found)
+    reference_kinds = {"table", "data"}
+    input_types = list(_spec_list(blueprint.technical_spec, "input_types"))
+    # A lookup may be declared as an upload artifact rather than an input type.
+    # Generated outputs and packaged/static resources do not invite an upload.
+    for artifact in blueprint.artifacts.values():
+        known = _INPUT_KINDS.get(artifact.type.lower())
+        if artifact.source == "user_upload" and known and known[0] in reference_kinds:
+            input_types.append(artifact.type)
+    for input_type in input_types:
         kind, suffixes = _INPUT_KINDS.get(str(input_type).lower(), ("file", []))
+        # Keep the wired pattern's primary types and typed-text behavior intact.
+        # In particular, an unknown type must not open it up to arbitrary files.
+        if has_primary and kind not in reference_kinds:
+            continue
         if kind in found:
             merged = found[kind]["extensions"]
             merged.extend(s for s in suffixes if s not in merged)
