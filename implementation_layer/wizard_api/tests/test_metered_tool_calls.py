@@ -123,6 +123,7 @@ def test_a_script_that_calls_a_model_is_metered_however_it_is_written(dirs) -> N
         ("mcp__markitdown__convert_to_markdown", "mcp"),
         ("mcp__wizard__reopen_gate", "wizard"),
         ("mcp__wizard__offer_language", "wizard"),
+        ("mcp__wizard__review_bpmn", "wizard"),
         ("Read", "read"),
         ("Write", "write"),
         ("TodoWrite", "internal"),
@@ -171,6 +172,7 @@ def test_calls_that_are_not_metered_go_on_at_the_limit_and_use_nothing(dirs) -> 
         ("Write", {"file_path": str(s / "use_case.blueprint.json")}),
         ("Bash", {"command": f"python scripts/validate_blueprint.py --blueprint {s}/bp.json"}),
         ("mcp__wizard__reopen_gate", {"gate": 2, "reason": "x"}),
+        ("mcp__wizard__review_bpmn", {"purpose": "review"}),
         ("TodoWrite", {"todos": []}),
     ):
         assert guard.decide(tool, tool_input).code == "ok", tool

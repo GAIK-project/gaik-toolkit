@@ -266,8 +266,9 @@ web image serves it. To move a stack from the Keycloak sign-in to it:
      WIZARD_AUTH_MODE=supabase WIZARD_SUPABASE_ACCESS=access_requests WIZARD_DEV_USERS-
    ```
 
-5. Check: an approved demo account gets in, one still waiting is told so, and
-   the sign-in page links to the demo's sign-up.
+5. Check: an approved demo account gets in, one still waiting is told so (unless
+   `WIZARD_SUPABASE_PENDING_HOURS` is set), and the sign-in page links to the demo's
+   sign-up.
 
 Back to Keycloak: `oc set env "deployment/$WEB_DEPLOYMENT" WIZARD_AUTH_MODE-` and
 `./deploy.sh signin`. The sessions are kept either way; they belong to the
@@ -311,6 +312,12 @@ listed in `WIZARD_ALLOWED_EMAILS`, or, with `WIZARD_SUPABASE_ACCESS=access_reque
 one whose row in the demo's `access_requests` is approved
 (solution_wizard_v2/README.md, "Supabase-kirjautuminen"). Without either nobody
 gets in, since anyone can create an account in the project with its public key.
+`WIZARD_SUPABASE_PENDING_HOURS=<hours>` (at most 720) also lets in a row still
+`pending`, that long after sign-up: for an event, set it with `oc set env` and unset
+it afterwards. While it is set, open sign-up is open access. First turn *Confirm
+email* on and give test runs a capped key of their own (`WIZARD_POC_RUNNER_SECRET`,
+above): the usage caps count the chat, not the runs. Several accounts are bounded by
+`WIZARD_DEPLOYMENT_MAX_COST_USD` only, and reaching it stops the chat for everyone.
 The older build-time pair `NEXT_PUBLIC_SUPABASE_URL` / `NEXT_PUBLIC_SUPABASE_ANON_KEY`
 is still read when the run-time one is unset.
 `GAIK_DEMO_URL` (runtime, optional) is where the sign-in page and the account
@@ -327,7 +334,8 @@ address **and** it is listed in `WIZARD_ALLOWED_EMAILS` or, with
 `WIZARD_SUPABASE_ACCESS=access_requests`, the demo has approved their row. With
 neither, nobody gets in. With `access_requests` the demo's own approval is the
 gate, so its sign-up may stay open (for an event, only while it runs); the steps
-below on sign-up apply to the list.
+below on sign-up apply to the list. `WIZARD_SUPABASE_PENDING_HOURS` opens that gate
+to accounts not approved yet (above).
 
 1. **Set `WIZARD_ALLOWED_EMAILS` on the live web Deployment first.** It is in no
    manifest. Set it with `oc set env` before the rollout, so the new pods start

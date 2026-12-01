@@ -532,7 +532,65 @@ def package_problems(poc_dir: str) -> list[str]:
     problems.extend(_schema_problems(poc_dir))
     problems.extend(_transcription_problems(poc_dir))
     problems.extend(_test_page_problems(poc_dir))
+    problems.extend(_page_trace_problems(poc_dir))
     return problems
+
+
+#: The file the page's extraction view reads each value's source from.
+_TRACE_ENDING = "_source_trace.json"
+#: The scaffolder's own files at the package root: the page's server names the trace
+#: file to read it, and none of them writes it, so they say nothing about the run.
+_FIXED_PACKAGE_FILES = frozenset(
+    {"app.py", "poc_output.py", "input_bundle.py", "document_manifest.py", "provider_config.py"}
+)
+_TRACE_SKIP_DIRS = frozenset(
+    {"sample_input", "output", "evals", "ui", "__pycache__", "venv", "env", "node_modules"}
+)
+
+
+def _page_trace_problems(poc_dir: str) -> list[str]:
+    """A page that shows each value's source with no run code that writes the sources.
+
+    The page (``ui/solution.json``, ``page.evidence``) shows the quote and page of each
+    value from ``output/<input>_source_trace.json``. Without that file it shows the
+    values alone, and nothing says the sources are missing. The package's own Python
+    files are read as text, not run: a name that ends in ``_source_trace.json``
+    anywhere in them counts.
+    """
+    description = os.path.join(poc_dir, "ui", "solution.json")
+    if not regular_file(description, poc_dir):
+        return []
+    try:
+        with open(description, encoding="utf-8") as fh:
+            page = json.load(fh).get("page")
+    except (OSError, ValueError, AttributeError):
+        return []
+    if not isinstance(page, dict) or page.get("evidence") is not True:
+        return []
+    for current, dirs, names in os.walk(poc_dir):
+        relative = os.path.relpath(current, poc_dir)
+        # Not the run's folders, the test data or an environment.
+        dirs[:] = [
+            d
+            for d in dirs
+            if d not in _TRACE_SKIP_DIRS
+            and not d.startswith(".")
+            and not os.path.exists(os.path.join(current, d, "pyvenv.cfg"))
+        ]
+        for name in names:
+            if not name.endswith(".py") or (relative == "." and name in _FIXED_PACKAGE_FILES):
+                continue
+            path = os.path.join(current, name)
+            if not regular_file(path, poc_dir):
+                continue
+            with open(path, encoding="utf-8", errors="replace") as fh:
+                if _TRACE_ENDING in fh.read():
+                    return []
+    return [
+        f"the page shows each value's source, but no file of the package writes "
+        f"output/<input>{_TRACE_ENDING}: write it from SourceTracing's report as the "
+        "templates do (SKILL.md, The PoC's browser page)"
+    ]
 
 
 def _same_text(data: bytes, other: bytes) -> bool:
