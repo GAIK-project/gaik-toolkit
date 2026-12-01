@@ -246,6 +246,7 @@ def test_rag_workflow_streamed_answer_never_read_still_ends_the_run(spans):
     result = _rag(answer=lambda *args, **kwargs: _streamed_answer()).ask(SECRET)
     del result
     gc.collect()
+    tracing._settle_dropped()  # as the next span gaik starts does
     _one_run(spans, "RAGWorkflow.ask", ["Embedder"])
 
 

@@ -21,8 +21,9 @@ A software module's run is one ``<module>.<operation>`` span (``module_span``),
 with the module's name, the operation and gaik's version. The model calls made
 during the run nest under it, so a run is one trace, and each carries the
 module's name (``gaik.module.name``). A run that returns a streamed answer
-ends with the stream; if nobody reads the stream, the span is ended after
-ten minutes and marked ``gaik.module.stream.unfinished``.
+ends with the stream. A stream that is dropped, or kept and not read for ten
+minutes (then marked ``gaik.module.stream.unfinished``), ends its run the next
+time gaik starts a span.
 
 Enabled by the standard environment variables:
 
@@ -71,6 +72,7 @@ import os
 import threading
 import time
 import weakref
+from collections import deque
 from collections.abc import Callable, Generator, Iterator, Mapping
 from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
@@ -122,8 +124,13 @@ _STREAM_IDLE_LIMIT = 600.0
 #: The streams that keep a run open. Looked over whenever a span starts, so a run whose
 #: answer is kept and never read still ends, and is sent, in a process that goes on.
 _waiting: set[_StreamHold] = set()
-#: Re-entrant: a dropped stream's finalizer can run in the thread that holds it.
 _waiting_lock = threading.RLock()
+
+#: The streams whose reader dropped them, and when, until gaik next starts a span. The
+#: garbage collector reports a dropped stream wherever it happens to run, also in a
+#: thread that is ending another span and holds the exporter's lock: ending the run from
+#: there would wait for that lock for ever. So the report only notes the stream here.
+_dropped: deque[tuple[_StreamHold, int]] = deque()
 
 #: gaik's provider names mapped to the GenAI convention's well-known values.
 _GEN_AI_PROVIDER = {
@@ -667,6 +674,11 @@ class ModuleRun:
         like a generator, and passes each on to the stream, also before its
         first read.
 
+        A stream that is dropped, unread or half read, is closed and its run
+        ended the next time gaik starts a span, with the moment it was dropped
+        as the run's end. Not at once: the garbage collector reports the drop
+        wherever it happens to run, where ending a span is not safe.
+
         A stream that is kept and not read does not hold the run for ever:
         once the run's own block has ended, ``_STREAM_IDLE_LIMIT`` seconds
         without a chunk end the run's span, marked
@@ -685,8 +697,8 @@ class ModuleRun:
         with _waiting_lock:
             _waiting.add(hold)
         relay = _Relay(hold)
-        # Dropped unread or half read: the run still ends, after the stream itself.
-        weakref.finalize(relay, hold.drop)
+        # Dropped unread or half read: noted now, settled when gaik next starts a span.
+        weakref.finalize(relay, _note_drop, hold)
         return relay
 
     def _close(self, stream: Any) -> None:
@@ -713,13 +725,14 @@ class ModuleRun:
             self._idle_since = now
         self._release()
 
-    def _release(self) -> None:
+    def _release(self, end_time: int | None = None) -> None:
+        """Give up one hold; the last one ends the span, at ``end_time`` if it names one."""
         with self._guard:
             self._holds -= 1
             if self._holds > 0 or self._ended:
                 return
             self._ended = True
-        _end(self._span)
+        _end(self._span, end_time)
 
     def _end_if_abandoned(self, now: float) -> bool:
         """End the span when only an unread stream has held it for too long. Never raises."""
@@ -781,11 +794,11 @@ class _StreamHold:
             finally:
                 self._done()
 
-    def drop(self) -> None:
-        """The reader dropped the stream, unread or half read. Never raises.
+    def drop(self, at: int) -> None:
+        """The reader dropped the stream, unread or half read, at ``at``. Never raises.
 
-        The stream is closed first, so that a call it has open ends inside the
-        run and not after it.
+        The stream is closed as part of the run, which ends with the time of
+        the drop: this runs later, when gaik next starts a span.
         """
         if self._take():
             try:
@@ -793,12 +806,12 @@ class _StreamHold:
             except Exception:
                 logger.debug("gaik tracing could not close a dropped stream", exc_info=True)
             finally:
-                self._done()
+                self._done(at)
 
-    def _done(self) -> None:
+    def _done(self, end_time: int | None = None) -> None:
         with _waiting_lock:
             _waiting.discard(self)
-        self.run._release()
+        self.run._release(end_time)
 
 
 class _Relay(Generator):  # type: ignore[type-arg]
@@ -808,6 +821,7 @@ class _Relay(Generator):  # type: ignore[type-arg]
     one: a generator that has not started runs none of its code when it is
     closed or thrown into, so the stream would not hear of it, and one that is
     dropped runs its clean-up wherever the garbage collector happens to be.
+    Dropping this runs no code of its own: ``_note_drop`` only notes it.
     """
 
     __slots__ = ("_hold", "__weakref__")
@@ -852,6 +866,29 @@ class _Relay(Generator):  # type: ignore[type-arg]
             raise
         hold.finish()
         raise used_up
+
+
+def _note_drop(hold: _StreamHold) -> None:
+    """Note that a relay was dropped, for ``_settle_dropped``.
+
+    Called by the garbage collector, in any thread and at any point of it:
+    nothing here may take a lock, end a span or run the stream's code.
+    """
+    if not hold._settled:
+        _dropped.append((hold, time.time_ns()))
+
+
+def _settle_dropped() -> None:
+    """Close the streams that were dropped, and end their runs. Never raises."""
+    while _dropped:
+        try:
+            hold, at = _dropped.popleft()
+        except IndexError:  # another thread took the last one
+            return
+        try:
+            hold.drop(at)
+        except Exception:
+            logger.debug("gaik tracing could not settle a dropped stream", exc_info=True)
 
 
 def _as_exception(typ: Any, val: Any, tb: Any) -> BaseException:
@@ -1077,6 +1114,7 @@ def _start(identity: dict[str, Any], operation: str = "chat") -> Any:
     # provider, as the client wrapper does (see tracing_enabled).
     if not tracing_enabled():
         return None
+    _settle_dropped()
     _end_abandoned_runs()
     tracer = _get_tracer()
     span = None
@@ -1152,6 +1190,7 @@ def _is_recording(span: Any) -> bool:
 def _start_run(module: str, operation: str) -> Any:
     if not tracing_enabled():
         return None
+    _settle_dropped()
     _end_abandoned_runs()
     tracer = _get_tracer()
     span = None
@@ -1189,11 +1228,15 @@ def _fail(span: Any, exc: BaseException) -> None:
         logger.debug("gaik tracing could not record an error", exc_info=True)
 
 
-def _end(span: Any) -> None:
+def _end(span: Any, end_time: int | None = None) -> None:
+    """End ``span``, now or at ``end_time`` (nanoseconds since the epoch). Never raises."""
     if span is None:
         return
     try:
-        span.end()
+        if end_time is None:
+            span.end()
+        else:
+            span.end(end_time=end_time)
     except Exception:
         logger.debug("gaik tracing could not end a span", exc_info=True)
 
@@ -1208,3 +1251,4 @@ def _reset_for_tests() -> None:
         _extra = None
     with _waiting_lock:
         _waiting.clear()
+    _dropped.clear()
