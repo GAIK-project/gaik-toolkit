@@ -5,8 +5,13 @@
 // first reply, and the answer is given here, once. Until it is "stored",
 // wizard_api sends none of the session's traces anywhere.
 //
-// 200: taken. 409: the session already has the other answer, named in
+// POST: 200: taken. 409: the session already has the other answer, named in
 // `recording`. 400: not one of the two answers.
+//
+// GET: the answer the session has now, as `recording` ("not_asked" before
+// one, null from an API that does not ask). The chat reads it when its page
+// may be an old copy (the browser's Back restores one), so a question
+// answered before is not asked again.
 
 import { NextRequest } from "next/server";
 import { revalidatePath } from "next/cache";
@@ -18,6 +23,22 @@ import { logger } from "@/lib/logger";
 import { audit } from "@/lib/audit";
 
 export const dynamic = "force-dynamic";
+
+export const GET = withLogging("session.recording.read", async (
+  _req: NextRequest,
+  { params }: { params: Promise<{ id: string }> },
+) => {
+  const { id } = await params;
+  const owned = await requireOwnedSession(id);
+  if (!owned) {
+    return new Response("Session not found", { status: 404 });
+  }
+  setContextUserId(owned.user.email);
+  return Response.json(
+    { recording: owned.session.recording ?? null },
+    { headers: { "Cache-Control": "no-store" } },
+  );
+});
 
 export const POST = withLogging("session.recording", async (
   req: NextRequest,

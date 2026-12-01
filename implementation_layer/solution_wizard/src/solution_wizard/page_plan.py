@@ -9,7 +9,10 @@ synthesis, access), whether each value shows its source, and a few settings
 
 The view follows what the solution delivers first (a report, answers to
 questions) and its components second, so a report workflow that retrieves
-internally is still shown as a report.
+internally is still shown as a report. Each view shows one kind of result
+(report.md, answers, a record), so a deliverable picks a view only when the
+run writes that kind: a report needs a step that writes one, and an extraction
+that also queries tables, a database or an index is still shown as its record.
 """
 
 from __future__ import annotations
@@ -44,6 +47,8 @@ EXTRACTION_COMPONENTS = frozenset(
 ACCESS_COMPONENTS = frozenset(
     {"RAGWorkflow", "AnswerGenerator", "Retriever", "PostgresAgent", "TabularAgent"}
 )
+#: Components whose run writes answers to questions (query_result.json), not a report.
+_ANSWERING_COMPONENTS = frozenset({"RAGWorkflow", "AnswerGenerator"})
 
 _MAX_TITLE = 200
 _MAX_INTRO = 1000
@@ -143,11 +148,15 @@ def _deliverable_view(blueprint: Blueprint) -> View | None:
         return "synthesis"
     output_types = blueprint.technical_spec.get("output_types")
     names = [str(t) for t in output_types] if isinstance(output_types, list) else []
+    # The report view shows report.md. A report-writing step writes one, and so does a
+    # pipeline the agent wires with its own report step; an extraction rendered as a PDF
+    # report writes its record, and RAG answers with a summary write answers, so those
+    # two are no report unless a report-writing step is there too.
     components = _components(blueprint)
-    # An extraction that also renders its record as a PDF report is still an extraction:
-    # the report view would show only report.md, which it does not write.
-    extracts = bool(components & EXTRACTION_COMPONENTS) and not components & SYNTHESIS_COMPONENTS
-    if not extracts and any(_REPORT_OUTPUT.search(name) for name in names):
+    writes_other = not components & SYNTHESIS_COMPONENTS and bool(
+        components & (EXTRACTION_COMPONENTS | _ANSWERING_COMPONENTS)
+    )
+    if not writes_other and any(_REPORT_OUTPUT.search(name) for name in names):
         return "synthesis"
     if any(_ANSWER_OUTPUT.search(name) for name in names):
         return "access"
@@ -160,6 +169,10 @@ def _component_view(blueprint: Blueprint, pattern: str) -> View:
         return "access"
     if components & SYNTHESIS_COMPONENTS:
         return "synthesis"
+    # The run writes the extracted record, also when a step queries tables, a database
+    # or an index along the way; the question view would find no answer in it.
+    if components & EXTRACTION_COMPONENTS:
+        return "extraction"
     if components & ACCESS_COMPONENTS:
         return "access"
     return "extraction"

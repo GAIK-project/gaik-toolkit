@@ -1,0 +1,37 @@
+{
+  "id": "poc-page-test",
+  "name": "Policy questions",
+  "purpose": "Synthetic test of the PoC page.",
+  "language": "en",
+  "content_language": "en",
+  "pattern": "_generic",
+  "inputs": [
+    {
+      "kind": "document",
+      "label": "Policies",
+      "extensions": [
+        ".pdf"
+      ],
+      "multiple": true
+    },
+    {
+      "kind": "text",
+      "label": "A text file",
+      "extensions": [
+        ".txt",
+        ".md"
+      ],
+      "multiple": true
+    }
+  ],
+  "asks_question": true,
+  "question_label": "Your question",
+  "output_fields": [],
+  "steps": [],
+  "page": {
+    "view": "access",
+    "evidence": false,
+    "out_of_scope": ""
+  },
+  "settings": {}
+}

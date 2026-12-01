@@ -13,7 +13,7 @@ vi.mock("@/lib/sessions", () => ({
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/audit", () => ({ audit: vi.fn() }));
 
-import { POST } from "@/app/api/sessions/[id]/recording/route";
+import { GET, POST } from "@/app/api/sessions/[id]/recording/route";
 import { requireOwnedSession } from "@/lib/session-access";
 import { answerSessionRecording } from "@/lib/sessions";
 import { audit } from "@/lib/audit";
@@ -94,5 +94,33 @@ describe("POST /sessions/[id]/recording", () => {
     vi.mocked(answerSessionRecording).mockResolvedValue({ status: "failed" });
 
     expect((await post({ answer: "stored" })).status).toBe(502);
+  });
+});
+
+describe("GET /sessions/[id]/recording", () => {
+  const get = () =>
+    GET(new NextRequest("http://localhost/api/sessions/s1/recording"), { params: Promise.resolve({ id: "s1" }) });
+
+  it.each(["stored", "not_stored", "not_asked"])("says the session's answer is %s, uncached", async (recording) => {
+    vi.mocked(requireOwnedSession).mockResolvedValue({
+      user: { email: "dev@gaik.local" },
+      session: { id: "s1", step: 1, recording },
+    } as never);
+
+    const res = await get();
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ recording });
+    expect(res.headers.get("Cache-Control")).toBe("no-store");
+  });
+
+  it("says null for a session from an API that does not ask", async () => {
+    expect(await (await get()).json()).toEqual({ recording: null });
+  });
+
+  it("answers 404 for a session that is not the signed-in user's", async () => {
+    vi.mocked(requireOwnedSession).mockResolvedValue(null);
+
+    expect((await get()).status).toBe(404);
   });
 });

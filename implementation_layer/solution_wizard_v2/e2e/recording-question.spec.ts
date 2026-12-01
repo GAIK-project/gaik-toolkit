@@ -492,4 +492,72 @@ test.describe("the recording question in a chat beside the workspace", () => {
     await page.waitForTimeout(500);
     expect(sent()).toEqual([]);
   });
+
+  test("an answered question does not come back when the session is left and the browser's Back returns to it", async ({
+    page,
+  }) => {
+    const given = answerPosts(page);
+    await startUnanswered(page);
+    // No first message: no reply follows the answer to read the page again.
+    await page.evaluate(() => window.sessionStorage.clear());
+    await page.reload();
+    await hydrated(page);
+    await decline(page).click();
+    await expect(question(page)).toHaveCount(0);
+
+    // Left by the sidebar (in the same document) and come back to by Back.
+    await page.getByTestId("new-session").click();
+    await expect(page.getByTestId("start-view")).toBeVisible();
+    await page.goBack();
+    await page.waitForURL(/\/sessions\/[^/]+$/);
+    await expect(field(page)).toBeVisible();
+
+    await page.waitForTimeout(500);
+    await expect(question(page)).toHaveCount(0);
+    await expect(field(page)).not.toHaveAttribute("readonly", "");
+    expect(given()).toEqual(["not_stored"]);
+  });
+
+  test("a first message held for the answer is not posted when the answer is given after another tab began the conversation", async ({
+    page,
+  }) => {
+    // This tab's posts reach the server, which knows the conversation: a
+    // stubbed reply would hide the check. Those it took are counted.
+    const taken: string[] = [];
+    page.on("response", (res) => {
+      if (res.request().method() === "POST" && /\/api\/sessions\/[^/]+\/chat$/.test(res.url()) && res.ok()) {
+        taken.push((res.request().postDataJSON() as { message: string }).message);
+      }
+    });
+    const sid = await startUnanswered(page);
+    const other = await page.context().newPage();
+    await other.goto(`/sessions/${sid}`);
+    await hydrated(other);
+    await decline(other).click();
+    await field(other).fill("Aloitetaan laskuista.");
+    const reply = other.waitForResponse((r) => /\/chat$/.test(r.url()) && r.request().method() === "POST");
+    await field(other).press("Enter");
+    // The conversation is stored once its reply is whole.
+    await (await reply).finished();
+    await other.close();
+
+    // This tab has not read the page again: it still asks, and its answer is
+    // the one that stands.
+    const refused = page.waitForResponse((r) => /\/chat$/.test(r.url()) && r.request().method() === "POST");
+    await decline(page).click();
+
+    expect((await refused).status()).toBe(409);
+    await expect(question(page)).toHaveCount(0);
+    await expect(field(page)).toHaveValue(TEXT);
+    // The conversation is the other tab's, with nothing of this one in it.
+    await expect(page.getByTestId("chat-message").filter({ hasText: "Aloitetaan laskuista." })).toHaveCount(1);
+    await expect(bubbles(page)).toHaveCount(0);
+    expect(taken).toEqual([]);
+    // Nothing of it is left to go out after a reload either.
+    await page.reload();
+    await hydrated(page);
+    await page.waitForTimeout(500);
+    expect(taken).toEqual([]);
+    await expect(bubbles(page)).toHaveCount(0);
+  });
 });

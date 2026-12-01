@@ -369,6 +369,13 @@ def test_the_scaffolded_test_page_is_shipped_and_is_no_problem_of_the_package(tm
     assert package_problems(str(poc)) == with_page
 
 
+def _changed(relative: str) -> str:
+    return (
+        f"{relative} is not a test page the wizard wrote: the file was changed after the "
+        "package was generated. Undo the change, or generate the package again"
+    )
+
+
 def _page_package(tmp_path):
     """A complete package with the test page as the scaffolder writes it."""
     import pytest
@@ -393,14 +400,7 @@ def test_a_changed_test_page_is_a_problem_of_the_package(tmp_path):
     page = poc / "ui" / "index.html"
     page.write_bytes(page.read_bytes().replace(b"<body", b"<body data-changed", 1))
 
-    assert package_problems(str(poc)) == [
-        "app.py is not the wizard's current test page: the package was generated with an "
-        "earlier version of it, or the file was changed afterwards. Generate the package "
-        "again to update it",
-        "ui/index.html is not the wizard's current test page: the package was generated "
-        "with an earlier version of it, or the file was changed afterwards. Generate the "
-        "package again to update it",
-    ]
+    assert package_problems(str(poc)) == [_changed("app.py"), _changed("ui/index.html")]
 
 
 def test_the_test_page_with_other_line_ends_is_the_same_page(tmp_path):
@@ -435,11 +435,87 @@ def test_a_manifest_hash_does_not_make_a_changed_test_page_pass(tmp_path):
         encoding="utf-8",
     )
 
-    assert package_problems(str(poc)) == [
-        "app.py is not the wizard's current test page: the package was generated with an "
-        "earlier version of it, or the file was changed afterwards. Generate the package "
-        "again to update it",
-    ]
+    assert package_problems(str(poc)) == [_changed("app.py")]
+
+
+def _earlier_page(relative: str, release: str = "0.5") -> bytes:
+    """A page as an earlier release wrote it: not today's, but one the wizard wrote."""
+    return f"# the wizard's {relative} of release {release}\n".encode()
+
+
+def _released(*releases: str) -> frozenset:
+    import hashlib
+
+    return frozenset(
+        tuple(
+            hashlib.sha256(_earlier_page(name, r)).hexdigest()
+            for name in ("app.py", "ui/index.html")
+        )
+        for r in releases
+    )
+
+
+def test_a_page_from_an_earlier_release_is_the_wizards_own(tmp_path, monkeypatch):
+    """After an upgrade a package keeps the page it was generated with (R86 on staging:
+    36 of 39 packages with a page, every one an unchanged released page, were refused)."""
+    from wizard_api.services import poc_service
+
+    poc = _page_package(tmp_path)
+    for relative in ("app.py", "ui/index.html"):
+        data = _earlier_page(relative)
+        (poc / relative).write_bytes(data.replace(b"\n", b"\r\n"))  # written on Windows
+    monkeypatch.setattr(poc_service, "TEST_PAGE_VERSIONS", _released("0.5"))
+    assert package_problems(str(poc)) == []
+
+    # Changed after generation, it is no page the wizard wrote.
+    (poc / "app.py").write_bytes(_earlier_page("app.py") + b"print('one more thing')\n")
+    assert package_problems(str(poc)) == [_changed("app.py")]
+
+
+def test_files_of_two_releases_together_are_not_a_page_the_wizard_wrote(tmp_path, monkeypatch):
+    """Each release shipped its app.py with its own index.html: a mix never ran together."""
+    from wizard_api.services import poc_service
+
+    poc = _page_package(tmp_path)
+    (poc / "app.py").write_bytes(_earlier_page("app.py", "0.5"))
+    (poc / "ui" / "index.html").write_bytes(_earlier_page("ui/index.html", "0.9"))
+    monkeypatch.setattr(poc_service, "TEST_PAGE_VERSIONS", _released("0.5", "0.9"))
+    assert len(package_problems(str(poc))) == 1
+
+
+def test_a_page_that_no_release_shipped_is_refused(tmp_path, monkeypatch):
+    """Only released pages are listed: a version from between two releases is not."""
+    from wizard_api.services import poc_service
+
+    poc = _page_package(tmp_path)
+    for relative in ("app.py", "ui/index.html"):
+        (poc / relative).write_bytes(_earlier_page(relative, "between"))
+    monkeypatch.setattr(poc_service, "TEST_PAGE_VERSIONS", _released("0.5"))
+    assert package_problems(str(poc)) == [_changed("app.py"), _changed("ui/index.html")]
+
+
+def test_the_list_of_pages_has_the_current_templates():
+    """Changing a page template without running scripts/test_page_versions.py would
+    leave the packages generated with it refused after the next change."""
+    import hashlib
+
+    import pytest
+
+    pytest.importorskip("solution_wizard.scaffolder")
+    from solution_wizard.scaffolder import TEMPLATES_DIR, TEST_PAGE_TEMPLATES
+    from wizard_api.services.test_page_versions import TEST_PAGE_FILES, TEST_PAGE_VERSIONS
+
+    assert set(TEST_PAGE_FILES) == set(TEST_PAGE_TEMPLATES)
+    current = tuple(
+        hashlib.sha256(
+            (TEMPLATES_DIR / TEST_PAGE_TEMPLATES[name]).read_bytes().replace(b"\r\n", b"\n")
+        ).hexdigest()
+        for name in TEST_PAGE_FILES
+    )
+    assert current in TEST_PAGE_VERSIONS, (
+        "a page template changed: run implementation_layer/wizard_api/scripts/"
+        "test_page_versions.py and commit what it writes"
+    )
 
 
 # ---------------------------------------------------------------------------

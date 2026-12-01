@@ -74,6 +74,17 @@ def test_list_of_records(tmp_path):
     assert _is_pdf(out)
 
 
+def test_a_deeply_nested_record_still_produces_a_pdf(tmp_path):
+    # Each nesting level narrows its table; eight levels must not leave a negative width.
+    write = _load_renderer(tmp_path)
+    data: object = "value"
+    for level in reversed(range(8)):
+        data = {f"level_{level}": data}
+    out = tmp_path / "deep.pdf"
+    write(data, out, title="Deep record")
+    assert _is_pdf(out)
+
+
 def test_unstructured_text_with_headings(tmp_path):
     write = _load_renderer(tmp_path)
     text = (
