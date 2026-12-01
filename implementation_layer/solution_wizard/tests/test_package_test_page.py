@@ -185,6 +185,18 @@ def test_solution_json_names_the_page_plan(tmp_path):
     assert data["settings"] == {}
 
 
+def test_a_rag_package_with_a_summary_output_shows_the_answers_its_run_writes(tmp_path):
+    bp = Blueprint.from_file(EXAMPLES / "rag_workflow_blueprint.json")
+    bp.technical_spec["output_types"] = ["answer", "summary"]
+    poc = _scaffold(tmp_path, bp)
+    data = json.loads((poc / "ui" / "solution.json").read_text(encoding="utf-8"))
+    run = (poc / "run_poc.py").read_text(encoding="utf-8")
+    # The answers the run writes are what the question view shows; it writes no report.md.
+    assert '"query_result.json"' in run and "report.md" not in run
+    assert data["page"]["view"] == "access"
+    assert data["asks_question"] is True
+
+
 def test_page_settings_reach_solution_json_as_data(tmp_path):
     bp = _example(
         "document_extraction_blueprint.json",
