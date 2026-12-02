@@ -10,7 +10,9 @@
 # 11.6.16). Grafana resolves the organisation name Security when it starts, so restart Grafana once
 # after grafana-setup has first created that organisation (README.md). The local admin stays for
 # grafana-setup's API calls. With the sign-in form off it cannot sign in through the page: when
-# Keycloak is down, use the API with basic auth or switch the form back on (README.md). The client and
+# Keycloak is down, use the API with basic auth or switch the form back on with
+#   oc set env deploy/grafana -c grafana GF_AUTH_DISABLE_LOGIN_FORM=false
+# and set it back to true when done. The client and
 # its Secret come from
 #   SECRET_NAMESPACE=gaik-aiops PROJECT=gaik implementation_layer/deploy/keycloak/deploy.sh \
 #     add-client aiops-grafana https://grafana-gaik-aiops.2.rahtiapp.fi /login/generic_oauth

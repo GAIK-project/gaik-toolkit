@@ -371,9 +371,10 @@ def test_grafanas_sign_in_page_offers_only_sign_in_with_gaik() -> None:
     patch = aiops_docs("patch-grafana-oidc.yaml")[0]
     env = {e["name"]: e for e in patch["spec"]["template"]["spec"]["containers"][0]["env"]}
     assert env["GF_AUTH_DISABLE_LOGIN_FORM"]["value"] == "true"
-    # The local admin then has no sign-in page; the README says how to get in without Keycloak.
-    readme = (AIOPS_RAHTI / "README.md").read_text()
-    assert "GF_AUTH_DISABLE_LOGIN_FORM=false" in readme
+    # The local admin then has no sign-in page; the patch says how to get in without Keycloak
+    # (the Rahti guide that said it lives outside the repository since wizard-v2-0.9.3).
+    patch_text = (AIOPS_RAHTI / "patch-grafana-oidc.yaml").read_text()
+    assert "GF_AUTH_DISABLE_LOGIN_FORM=false" in patch_text
 
 
 def test_cpu_limits_stay_within_rahtis_ratio() -> None:
