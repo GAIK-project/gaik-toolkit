@@ -425,3 +425,52 @@ class _Info:
     def __init__(self, assessments):
         self.trace_id, self.request_time, self.execution_duration = "t", 1, 1
         self.trace_metadata, self.tags, self.assessments = {}, {}, assessments
+
+
+def test_only_the_wizards_own_attributes_of_a_span_are_read():
+    read = job._facts_only(
+        {
+            "gaik.turn.cost.eur": 0.12,
+            "gaik.gate_statuses": "gate_1=approved",
+            "mlflow.spanInputs": '{"messages": [{"role": "user", "content": "what the user wrote"}]}',
+            "mlflow.spanOutputs": '{"messages": [{"role": "assistant", "content": "the reply"}]}',
+            "http.route": "/sessions/{session_id}/chat",
+        }
+    )
+    assert read == {"gaik.turn.cost.eur": 0.12, "gaik.gate_statuses": "gate_1=approved"}
+
+
+def test_every_attribute_the_scores_read_is_one_of_the_wizards_own():
+    # facts.py reads span attributes by name; a name outside gaik.* would be read as missing.
+    import re
+    from pathlib import Path
+
+    source = Path(facts.__file__).read_text()
+    read = set(re.findall(r'attributes\.get\("([^"]+)"', source))
+    read |= set(re.findall(r'_listed\(span, "([^"]+)"', source))
+    read |= set(re.findall(r'_total\(spans, "([^"]+)"', source))
+    read |= set(re.findall(r'"([^"]+)" in span\.attributes', source))
+    assert len(read) >= 7
+    assert not [name for name in read if not name.startswith("gaik.")]
+
+
+def test_a_sessions_scores_are_the_same_without_what_is_not_the_wizards_own():
+    # The behaviour the filter must keep: nothing outside gaik.* changes a score.
+    extra = {
+        "mlflow.spanInputs": '{"messages": [{"role": "user", "content": "what the user wrote"}]}',
+        "mlflow.spanOutputs": '{"messages": [{"role": "assistant", "content": "the reply"}]}',
+        "http.route": "/sessions/{session_id}/chat",
+        "session.id": "a-pseudonym",
+    }
+    whole = [_approve_last_gate(90), _passed_run(), _turn(0.5), _turn(0.25)]
+    for span in whole:
+        span.attributes.update(extra)
+    read = [Span(s.name, s.start_ns, s.end_ns, s.ok, job._facts_only(s.attributes)) for s in whole]
+    started, ended = min(s.start_ns for s in whole), max(s.end_ns for s in whole)
+
+    scored = facts.scores(read, started, ended)
+
+    assert scored == facts.scores(whole, started, ended)
+    assert scored[facts.FINISHED] == 1.0 and scored[facts.POC_PASSED] == 1.0
+    assert scored[facts.COST_EUR] == 0.75
+    assert not [key for span in read for key in span.attributes if not key.startswith("gaik.")]

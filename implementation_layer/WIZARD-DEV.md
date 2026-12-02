@@ -51,12 +51,9 @@ Varmista:
 
 ### 2. Kirjautuminen
 
-| Kenttä | Arvo |
-|--------|------|
-| Sähköposti | Salasana |
-|------------|----------|
-| `dev@gaik.local` | `gaik` |
-| `dev2@gaik.local` | `gaik2` |
+Kirjaudu jollakin paikallisista dev-tunnuksista. Ne on määritelty tiedostossa
+`solution_wizard_v2/lib/auth.ts`, ja ne toimivat vain paikallisesti (`NEXT_PUBLIC_DEV_AUTH=true`, ei tuotantobuildissa).
+Omat tunnukset voi antaa muuttujalla `WIZARD_DEV_USERS`.
 
 Docker-stackissa `NEXT_PUBLIC_DEV_AUTH=true` — ei Supabasea.
 
@@ -176,7 +173,7 @@ cd implementation_layer
 ./wizard_dev.sh
 ```
 
-Login (dev): `dev@gaik.local` / `gaik`
+Login (dev): one of the local dev accounts in `solution_wizard_v2/lib/auth.ts`
 
 ---
 
@@ -263,4 +260,4 @@ uvx ruff@0.14.10 format --check implementation_layer/
 
 ## Security
 
-See [docs/SECURITY.md](solution_wizard_v2/docs/SECURITY.md).
+See the repository's [SECURITY.md](../SECURITY.md).

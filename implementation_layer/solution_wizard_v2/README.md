@@ -180,7 +180,7 @@ hyväksyntäkriteeri jää siis PR-ajon ulkopuolelle, näkyy matriisista
 [`docs/sprint3-acceptance.md`](docs/sprint3-acceptance.md) — stack-ajo pyörii
 öisin workflow'ssa `wizard-v2-acceptance.yml`.
 
-Koko stack + CI: [`../WIZARD-DEV.md`](../WIZARD-DEV.md). Tietoturva: [`docs/SECURITY.md`](docs/SECURITY.md).
+Koko stack + CI: [`../WIZARD-DEV.md`](../WIZARD-DEV.md). Tietoturva: [`../../SECURITY.md`](../../SECURITY.md).
 
 ## Logitus
 

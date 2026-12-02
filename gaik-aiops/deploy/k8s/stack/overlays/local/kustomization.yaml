@@ -24,6 +24,8 @@ secretGenerator:
       - mlflow-password=mlflow-local-only
   - name: aiops-pseudonym
     literals: [key=local-dev-key]
+  - name: aiops-otlp-wizard-api
+    literals: [token=wizard-api-local-only]
   - name: aiops-grafana
     literals: [admin-password=admin-local-only]
 

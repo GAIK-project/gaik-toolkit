@@ -33,6 +33,12 @@ import {
   type WizardSession,
 } from "@/lib/mock-sessions";
 import * as mock from "@/lib/mock-sessions";
+import {
+  FIRST_RECORDING_NOTICE,
+  UNKNOWN_NOTICE,
+  noticeVersion,
+  type StandingNotice,
+} from "@/lib/recording-notice";
 
 export {
   GATE_STEPS,
@@ -288,10 +294,15 @@ export async function createSession(
   return detailToWizardSession(detail);
 }
 
-/** "answered": the session already has the other answer, `inForce`. */
+/**
+ * "answered": the session already has the other answer, `inForce`, given to the
+ * wording of version `notice`, or to a wording this app does not know.
+ */
 export type RecordingAnswerResult =
-  | { status: "ok" }
-  | { status: "answered"; inForce: SessionRecording | null }
+  /** Taken. `notice` is the wording the answer that stands was given to: the one sent, unless
+   *  the same answer already stood, given to another wording. */
+  | { status: "ok"; notice: StandingNotice }
+  | { status: "answered"; inForce: SessionRecording | null; notice: StandingNotice }
   | { status: "failed" };
 
 function answerInForce(value: unknown): SessionRecording | null {
@@ -301,24 +312,50 @@ function answerInForce(value: unknown): SessionRecording | null {
 /**
  * Gives the session's answer to whether its usage data may be stored. It is
  * taken once: when the session already has the other answer, that one stands
- * and is returned, so the page can say which.
+ * and is returned, so the page can say which. `notice` is the version of the
+ * wording the user answered (lib/recording-notice.ts), kept with the answer.
  */
 export async function answerSessionRecording(
   id: string,
   answer: SessionRecording,
+  notice: number = FIRST_RECORDING_NOTICE,
 ): Promise<RecordingAnswerResult> {
   if (!wizardApiEnabled()) {
-    const result = mock.answerRecording(id, answer);
+    const result = mock.answerRecording(id, answer, notice);
     if (result === "missing") return { status: "failed" };
-    if (result === "ok") return { status: "ok" };
-    return { status: "answered", inForce: answerInForce(mock.getSession(id)?.recording) };
+    if (result === "ok") {
+      return { status: "ok", notice: mock.getSession(id)?.recordingNotice ?? notice };
+    }
+    const standing = mock.getSession(id);
+    return {
+      status: "answered",
+      inForce: answerInForce(standing?.recording),
+      notice: standing?.recordingNotice ?? FIRST_RECORDING_NOTICE,
+    };
   }
   try {
-    const res = await apiAnswerRecording(id, answer);
-    if (res.ok) return { status: "ok" };
+    const res = await apiAnswerRecording(id, answer, notice);
+    if (res.ok) {
+      // The same answer may already stand, given elsewhere to another wording: the API
+      // takes it and names the wording that stands. One that names none took it as sent.
+      const taken = (await res.json().catch(() => null)) as { aiops_notice_version?: unknown } | null;
+      const standing = taken?.aiops_notice_version;
+      return {
+        status: "ok",
+        notice: standing === undefined || standing === null ? notice : (noticeVersion(standing) ?? UNKNOWN_NOTICE),
+      };
+    }
     if (res.status !== 409) return { status: "failed" };
-    const body = (await res.json().catch(() => null)) as { detail?: { aiops_recording?: unknown } } | null;
-    return { status: "answered", inForce: answerInForce(body?.detail?.aiops_recording) };
+    const body = (await res.json().catch(() => null)) as {
+      detail?: { aiops_recording?: unknown; aiops_notice_version?: unknown };
+    } | null;
+    return {
+      status: "answered",
+      inForce: answerInForce(body?.detail?.aiops_recording),
+      // An API that names none answered the first wording. One that names a wording this app
+      // does not know (a newer API) is passed on as that: the page claims nothing of the text.
+      notice: noticeVersion(body?.detail?.aiops_notice_version) ?? UNKNOWN_NOTICE,
+    };
   } catch {
     return { status: "failed" };
   }

@@ -467,7 +467,11 @@ export type Dict = {
   startFailed: string;
   /** The account has started as many sessions as it may (429 session_limit). */
   sessionLimit: string;
-  /** Asked as a session starts: may its usage data be stored for monitoring. */
+  /**
+   * Asked as a session starts: may its usage data, and the text of its messages
+   * and replies, be stored for monitoring. A change to what `title` and `body`
+   * say is stored needs a new RECORDING_NOTICE_VERSION (lib/recording-notice.ts).
+   */
   recordingChoice: {
     title: string;
     body: string;
@@ -477,6 +481,10 @@ export type Dict = {
     waiting: string;
     /** The session already had the other answer: which one stands. */
     inForceStored: string;
+    /** It stands, and was given to a wording that says message text is stored too. */
+    inForceStoredText: string;
+    /** It stands, and was given to a wording this app does not know: nothing is said of the text. */
+    inForceStoredUnknown: string;
     inForceNotStored: string;
   };
   sessionNotFound: string;
@@ -1509,14 +1517,16 @@ const fi: Dict = {
   sessionLimit:
     "Tunnuksellasi on jo niin monta keskeneräistä sessiota kuin se sallii. Vie yksi loppuun (hyväksy sen viimeinen gate) tai poista sessio, jota et enää tarvitse.",
   recordingChoice: {
-    title: "Saako tämän session käyttötiedot tallentaa?",
-    body: "Käyttötiedoilla seurataan ja kehitetään wizardia: kestot, token-määrät, kustannukset ja vaiheiden tilat. Viestiesi tai wizardin vastausten tekstiä ei tallenneta. Palvelun yleiset mittarit ja virhelokit kerätään kaikista sessioista ilman sessiotunnusta. Vastausta ei voi muuttaa myöhemmin.",
+    title: "Saako tämän session tiedot ja viestit tallentaa?",
+    body: "Jos sallit, tallennetaan wizardin seurantaa ja kehittämistä varten kestot, token-määrät, kustannukset ja vaiheiden tilat sekä viestiesi ja wizardin vastausten teksti. Palvelun yleiset mittarit ja virhelokit kerätään kaikista sessioista ilman sessiotunnusta. Vastausta ei voi muuttaa myöhemmin.",
     allow: "Saa tallentaa",
     decline: "Älä tallenna",
     failed: "Vastauksen tallennus ei onnistunut. Yritä uudelleen.",
     waiting: "Vastaa ensin yllä olevaan kysymykseen",
-    inForceStored: "Tähän sessioon on jo vastattu: käyttötiedot tallennetaan. Vastausta ei voi muuttaa.",
-    inForceNotStored: "Tähän sessioon on jo vastattu: käyttötietoja ei tallenneta. Vastausta ei voi muuttaa.",
+    inForceStored: "Tähän sessioon on jo vastattu: käyttötiedot tallennetaan, viestien tekstiä ei. Vastausta ei voi muuttaa.",
+    inForceStoredText: "Tähän sessioon on jo vastattu: tiedot ja viestien teksti tallennetaan. Vastausta ei voi muuttaa.",
+    inForceStoredUnknown: "Tähän sessioon on jo vastattu: tallennus on sallittu. Vastausta ei voi muuttaa.",
+    inForceNotStored: "Tähän sessioon on jo vastattu: tietoja ja viestejä ei tallenneta. Vastausta ei voi muuttaa.",
   },
   sessionNotFound: "Sessiota ei löytynyt.",
   done: "Valmis",
@@ -2610,14 +2620,16 @@ const en: Dict = {
   sessionLimit:
     "Your account has as many sessions in progress as it allows. Finish one (approve its last gate) or remove one you no longer need.",
   recordingChoice: {
-    title: "May this session's usage data be stored?",
-    body: "Usage data helps monitor and improve the wizard: durations, token counts, costs and step statuses. The text of your messages and the wizard's replies is not stored. The service's general metrics and error logs are collected for every session, without a session id. The answer cannot be changed later.",
+    title: "May this session's data and messages be stored?",
+    body: "If you allow it, durations, token counts, costs and step statuses are stored to monitor and improve the wizard, and so is the text of your messages and the wizard's replies. The service's general metrics and error logs are collected for every session, without a session id. The answer cannot be changed later.",
     allow: "Store it",
     decline: "Do not store",
     failed: "The answer could not be saved. Try again.",
     waiting: "Answer the question above first",
-    inForceStored: "This session was already answered: its usage data is stored. The answer cannot be changed.",
-    inForceNotStored: "This session was already answered: its usage data is not stored. The answer cannot be changed.",
+    inForceStored: "This session was already answered: its usage data is stored, the text of messages is not. The answer cannot be changed.",
+    inForceStoredText: "This session was already answered: its data and the text of messages are stored. The answer cannot be changed.",
+    inForceStoredUnknown: "This session was already answered: storing is allowed. The answer cannot be changed.",
+    inForceNotStored: "This session was already answered: its data and messages are not stored. The answer cannot be changed.",
   },
   sessionNotFound: "Session not found.",
   done: "Done",
