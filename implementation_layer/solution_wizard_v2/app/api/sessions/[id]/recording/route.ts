@@ -7,12 +7,17 @@
 // version of the wording the page showed (lib/recording-notice.ts); it is kept
 // with the answer, and a request that names none answered the first wording.
 //
-// 200: taken, with the version of the wording that stands in `notice`: not the
-// page's own when the same answer was already given to another wording.
+// POST: 200: taken, with the version of the wording that stands in `notice`: not
+// the page's own when the same answer was already given to another wording.
 // 409: the session already has the other answer, named in
 // `recording`, with the version of the wording it was given to in `notice`, or
 // "unknown" there for a wording this app does not know. 400: not one of the two
 // answers, or a wording version later than the one there is.
+//
+// GET: the answer the session has now, as `recording` ("not_asked" before
+// one, null from an API that does not ask). The chat reads it when its page
+// may be an old copy (the browser's Back restores one), so a question
+// answered before is not asked again.
 
 import { NextRequest } from "next/server";
 import { revalidatePath } from "next/cache";
@@ -25,6 +30,22 @@ import { logger } from "@/lib/logger";
 import { audit } from "@/lib/audit";
 
 export const dynamic = "force-dynamic";
+
+export const GET = withLogging("session.recording.read", async (
+  _req: NextRequest,
+  { params }: { params: Promise<{ id: string }> },
+) => {
+  const { id } = await params;
+  const owned = await requireOwnedSession(id);
+  if (!owned) {
+    return new Response("Session not found", { status: 404 });
+  }
+  setContextUserId(owned.user.email);
+  return Response.json(
+    { recording: owned.session.recording ?? null },
+    { headers: { "Cache-Control": "no-store" } },
+  );
+});
 
 export const POST = withLogging("session.recording", async (
   req: NextRequest,

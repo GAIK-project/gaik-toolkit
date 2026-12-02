@@ -1425,6 +1425,96 @@ def _reopen_gate_for_agent(session_id: str, gate: int, reason: str) -> str:
 agent_service.set_gate_reopener(_reopen_gate_for_agent)
 
 
+def _bpmn_snapshot_for_agent(
+    session_id: str, purpose: Any, turn_key: str, turn_digest: str = ""
+) -> tuple[str, bool]:
+    """The agent's review_bpmn tool, in its own database session: the diagram the
+    Workflow tab shows, drawn now from the current blueprint, with its mapping and
+    that blueprint under one digest; or a refusal (True) when the host's cycle
+    limit (``bpmn_review.next_state``) allows no further round. The blueprint is
+    only read; the session's review state and the agent's ui_view files are the
+    only things written."""
+    from wizard_api.db import SessionLocal
+    from wizard_api.services import bpmn_review, bpmn_service
+
+    if purpose not in (bpmn_review.REVIEW, bpmn_review.VERIFY):
+        return 'purpose must be "review" or "verify".', True
+    with SessionLocal() as db:
+        session = session_service.get_session(db, uuid.UUID(session_id))
+        if session is None:
+            return "The session no longer exists.", True
+        output_dir = session.output_dir
+        blueprint = session_service.session_detail(db, session).blueprint.model_dump()
+        try:
+            xml, mapping, drawn_from = bpmn_service.generate_bpmn_view(
+                blueprint,
+                session_id=session_id,
+                agent_draft=artifact_sync.read_draft_blueprint(output_dir),
+                extra_lane_ids=artifact_sync.user_lanes(session.session_metadata),
+            )
+        except bpmn_service.BpmnGenerationError:
+            logger.warning("session %s: no diagram for the review", session_id, exc_info=True)
+            return (
+                "The diagram could not be drawn from the current blueprint, so it cannot be "
+                "reviewed. Do not claim it was; tell the user the automatic review did not run.",
+                True,
+            )
+        digest = bpmn_review.source_digest(drawn_from)
+        try:
+            session_service.lock_fresh(db, session)
+            metadata = dict(session.session_metadata or {})
+            stored = metadata.get(bpmn_review.STATE_KEY)
+            state, refusal = bpmn_review.next_state(stored, purpose, turn_key, digest, turn_digest)
+            if refusal is not None:
+                db.rollback()
+                logger.info("session %s: review_bpmn %s refused", session_id, purpose)
+                return refusal, True
+            # Prepare a deliverable snapshot before consuming this review round.
+            # The mapping on disk must be the same named mapping as the inline one.
+            named = bpmn_service.named_mapping(mapping, drawn_from)
+            written = artifact_sync.write_ui_view(output_dir, xml, named, drawn_from)
+            files = (
+                {
+                    "xml": os.path.join(output_dir, artifact_sync.UI_VIEW_BPMN_FILE),
+                    "mapping": os.path.join(output_dir, artifact_sync.UI_VIEW_MAPPING_FILE),
+                    "blueprint": os.path.join(output_dir, artifact_sync.UI_VIEW_BLUEPRINT_FILE),
+                }
+                if written
+                else None
+            )
+            try:
+                text = bpmn_review.render(purpose, state, digest, xml, named, drawn_from, files)
+            except bpmn_review.SnapshotTooLargeError as error:
+                db.rollback()
+                return str(error), True
+            if state != stored:
+                # A new dict, so the JSON column sees the change.
+                session.session_metadata = {**metadata, bpmn_review.STATE_KEY: state}
+            db.commit()
+        except BaseException:
+            db.rollback()
+            raise
+    logger.info("session %s: review_bpmn %s, cycle %s", session_id, purpose, state.get("cycle"))
+    return text, False
+
+
+agent_service.set_bpmn_snapshotter(_bpmn_snapshot_for_agent)
+
+
+def _bpmn_review_done(db: Session, session, turn_key: str) -> None:
+    """Record that turn ``turn_key`` ended with a whole reply, so the review cycle
+    it opened counts as done (``bpmn_review.turn_finished``)."""
+    from wizard_api.services import bpmn_review
+
+    session_service.lock_fresh(db, session)
+    metadata = dict(session.session_metadata or {})
+    stored = metadata.get(bpmn_review.STATE_KEY)
+    state = bpmn_review.turn_finished(stored, turn_key)
+    if state != stored:
+        session.session_metadata = {**metadata, bpmn_review.STATE_KEY: state}
+    db.commit()
+
+
 def _reopened_gate_note(session, lang: str = "en") -> str | None:
     """The line telling the agent that a gate it had passed is pending again, and why.
 
@@ -1694,13 +1784,18 @@ async def chat(
         user_changed = artifact_sync.user_changed_blueprint(db, session)
         if session.step >= artifact_sync.STEP_BPMN or user_changed:
             blueprint = session_service.session_detail(db, session).blueprint.model_dump()
-            view_written = await asyncio.to_thread(
+            view_digest = await asyncio.to_thread(
                 _write_ui_view,
                 blueprint,
                 str(session_id),
                 session.output_dir,
                 artifact_sync.user_lanes(session.session_metadata),
             )
+            view_written = view_digest is not None
+            # The workflow as the turn found it: the review tool's limit tells by
+            # it whether the workflow changed since the last review, also when the
+            # agent's corrections bring it back to that review's state.
+            turn.workflow_digest = view_digest or ""
             if view_written and session.step >= artifact_sync.STEP_BPMN:
                 view_note = _UI_VIEW_NOTE
             # A version that carries the agent's full draft was written to
@@ -1794,6 +1889,8 @@ async def chat(
         replied = False
         # The frame that says the user stopped this reply, once it has come.
         stopped: dict | None = None
+        # The agent's reply ended whole (not stopped, not cut at a limit).
+        whole = False
         async for frame in agent_service.stream_turn_for(agent, agent_message, parts):
             if (
                 agent.get("resumed") == "sdk"
@@ -1839,13 +1936,26 @@ async def chat(
                     agent["stop_requested"] = True
                 async for retry_frame in agent_service.stream_turn_for(agent, agent_message, parts):
                     stopped = stopped or agent_service.frame_stopped(retry_frame)
+                    whole = whole or agent_service.frame_is_whole_reply(retry_frame)
                     yield retry_frame
                 break
             if '"delta"' in frame:
                 replied = True
             stopped = stopped or agent_service.frame_stopped(frame)
+            whole = whole or agent_service.frame_is_whole_reply(frame)
             yield frame
         agent["resume_verified"] = True
+        # The reply as the turn left it (the agent's final text, or nothing).
+        said = "".join(parts).strip()
+        if whole and stopped is None and said:
+            # Only now has a review this turn took a snapshot for been done: a
+            # turn stopped, cut at a limit or ended with nothing said (after the
+            # quiet nudges) leaves it open for the next one.
+            try:
+                await asyncio.to_thread(_bpmn_review_done, turn_db, turn_session, turn.id)
+            except Exception:  # noqa: BLE001 - the reply is whole; the cause is in the log
+                logger.warning("the review state of a turn could not be saved", exc_info=True)
+                await asyncio.to_thread(turn_db.rollback)
         sdk_id = agent.get("sdk_session_id")
         if sdk_id and sdk_id != metadata.get("agent_sdk_session_id"):
             # Remembered so the next process can resume this CLI session. A
@@ -2173,15 +2283,17 @@ def _write_ui_view(
     session_id: str,
     output_dir: str,
     extra_lane_ids: frozenset[str] = frozenset(),
-) -> bool:
-    """Write the diagram the user sees, and the blueprint behind it, for the agent.
+) -> str | None:
+    """Write the diagram the user sees, and the blueprint behind it, for the agent;
+    the digest of that blueprint (``bpmn_review.source_digest``), or None when
+    nothing was written.
 
     The Workflow tab renders BPMN generated from the session blueprint, and the
     agent only knew its own workflow.bpmn, so asked why a node or lane was there
     it explained a different diagram or found nothing. Best-effort: a chat turn
     must not fail because the diagram could not be generated or written.
     """
-    from wizard_api.services import bpmn_service
+    from wizard_api.services import bpmn_review, bpmn_service
 
     try:
         xml, mapping, v1 = bpmn_service.generate_bpmn_view(
@@ -2192,8 +2304,10 @@ def _write_ui_view(
         )
     except Exception:  # noqa: BLE001 - see the docstring
         logger.warning("UI diagram for the agent could not be generated", exc_info=True)
-        return False
-    return artifact_sync.write_ui_view(output_dir, xml, mapping, v1)
+        return None
+    if not artifact_sync.write_ui_view(output_dir, xml, mapping, v1):
+        return None
+    return bpmn_review.source_digest(v1)
 
 
 #: How long the list of the user's changes in ``_blueprint_edits_note`` may be.
@@ -3121,7 +3235,7 @@ async def upload_poc_input(
     Only that directory: the package root holds ``run_poc.py``, the file the Job
     executes, and an upload must never be able to become it.
     """
-    from wizard_api.services import input_content, malware_scan, poc_service
+    from wizard_api.services import case_service, input_content, malware_scan, poc_service
     from wizard_api.services.artifact_sync import read_draft_blueprint
 
     session = session_service.get_session(db, session_id)
@@ -3142,8 +3256,13 @@ async def upload_poc_input(
         await malware_scan.check_upload(data)
         # An image is stored without the text its file carries besides the
         # pixels, so neither the agent nor the PoC's model reads that text.
+        # Before the limits below, so they count the bytes that are stored.
         data, removed = await asyncio.to_thread(input_content.without_image_metadata, kind, data)
-        name = poc_service.save_sample_input(poc, file.filename or "", data)
+        # Within the limits a case's input has, and counted with the cases'. Off the
+        # event loop: it waits for the session's input lock and writes the file.
+        name = await asyncio.to_thread(
+            case_service.save_sample_input, session.output_dir, poc, file.filename or "", data
+        )
     # Both name the user's own file and the limit it broke.
     except poc_service.InputTooLargeError as exc:
         raise api_error(413, "input_too_large", str(exc)) from exc
@@ -3226,7 +3345,7 @@ def create_poc_sample_input(
 def delete_poc_input(
     session_id: uuid.UUID, filename: str, db: Session = Depends(get_db)
 ) -> Response:
-    from wizard_api.services import poc_service
+    from wizard_api.services import case_service, poc_service
 
     session = session_service.get_session(db, session_id)
     if session is None:
@@ -3235,7 +3354,8 @@ def delete_poc_input(
     if not poc or not os.path.isdir(poc):
         raise HTTPException(status_code=404, detail="no PoC package")
     try:
-        removed = poc_service.delete_sample_input(poc, filename)
+        # Under the session's input lock, as the upload is.
+        removed = case_service.delete_sample_input(session.output_dir, poc, filename)
     except poc_service.InputRejectedError as exc:
         raise api_error(422, "input_rejected", str(exc)) from exc
     if not removed:

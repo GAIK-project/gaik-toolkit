@@ -53,7 +53,11 @@ _WRITE_TOOLS = {"Write": "file_path", "Edit": "file_path", "MultiEdit": "file_pa
 _HARMLESS_TOOLS = {"TodoWrite", "ToolSearch"}
 #: The wizard's own in-process tools (agent_service). Each checks its own input
 #: and acts only on the session the agent belongs to.
-_WIZARD_TOOLS = {"mcp__wizard__reopen_gate", "mcp__wizard__offer_language"}
+_WIZARD_TOOLS = {
+    "mcp__wizard__reopen_gate",
+    "mcp__wizard__offer_language",
+    "mcp__wizard__review_bpmn",
+}
 
 _PATH, _VALUE, _URL, _FLAG = "path", "value", "url", "flag"
 _RENDER = {"--blueprint": _PATH, "--output-dir": _PATH, "--skip-validation": _FLAG}

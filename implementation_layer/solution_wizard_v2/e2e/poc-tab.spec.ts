@@ -3,6 +3,7 @@ import { loginAsDev } from "./helpers/auth";
 import { setMockSessionStep } from "./helpers/dev-step";
 import { resetMockSessions } from "./helpers/mock";
 import { openBlueprintEditor, setChatOpen } from "./helpers/workspace";
+import { CHAT_REPLYING_EVENT } from "../lib/chat-events";
 
 /**
  * The PoC tab after Gate 2: a checked package folds to one status line with
@@ -515,6 +516,110 @@ test.describe("PoC tab", () => {
       "number",
     );
     await page.waitForTimeout(1_000);
+    expect(fake.runs).toBe(0);
+  });
+
+  test("the inputs follow a package the wizard rewrites, and its run waits for the input it now needs", async ({
+    page,
+  }) => {
+    const fake = await fakePoc(page, { inputs: false });
+    const pdf = { kind: "document", label: "Asiakirja", extensions: [".pdf"], required: true };
+    const mp3 = { kind: "audio", label: "Äänite", extensions: [".mp3"], required: true };
+    let expected_inputs = [pdf];
+    let accepted_inputs = [{ kind: "pdf", label: "PDF", extensions: [".pdf"] }];
+    const files = [{ name: "invoice_001.pdf", bytes: 184320, uploaded: true }];
+    await page.route(`${API}/poc/input`, async (route) => {
+      // Slower than the new package's check: the run must wait for the list.
+      if (fake.version === "v2") await new Promise((done) => setTimeout(done, 2_500));
+      await route.fulfill({ json: { files, expected_inputs, accepted_inputs } });
+    });
+    await openCheckedPoc(page);
+    await expect(page.getByTestId("poc-run-output")).toBeVisible({ timeout: 20_000 });
+    expect(fake.runs).toBe(1);
+
+    // The new package needs a recording as well.
+    expected_inputs = [mp3, pdf];
+    accepted_inputs = [{ kind: "mp3", label: "MP3", extensions: [".mp3"] }, ...accepted_inputs];
+    fake.version = "v2";
+
+    await expect(page.getByTestId("poc-expected-slot-audio-0")).toHaveAttribute("data-satisfied", "false", {
+      timeout: 30_000,
+    });
+    await expect(page.getByTestId("poc-input-file")).toHaveAttribute("accept", ".mp3,.pdf");
+    await expect(checkPassed(page)).toBeVisible();
+    // The step says what is missing, and is not ticked for the earlier package's run.
+    await expect(page.getByTestId("poc-auto-run")).toHaveText(
+      "Lisää vielä: Äänite. Testiajo käynnistyy sen jälkeen automaattisesti.",
+    );
+    await expect(page.getByTestId("poc-inputs").locator("[data-mark]").first()).toHaveAttribute("data-mark", "number");
+    const runStep = page.locator("section", { has: page.getByTestId("poc-run-phase") }).last();
+    await expect(runStep.locator("[data-mark]")).toHaveAttribute("data-mark", "number");
+    await page.waitForTimeout(1_000);
+    expect(fake.runs).toBe(1);
+  });
+
+  test("a reply that changes only the package's input slots shows the new ones", async ({ page }) => {
+    const fake = await fakePoc(page, { inputs: false });
+    const pdf = { kind: "document", label: "Asiakirja", extensions: [".pdf"], required: true };
+    const mp3 = { kind: "audio", label: "Äänite", extensions: [".mp3"], required: true };
+    let expected_inputs = [pdf];
+    const files = [{ name: "invoice_001.pdf", bytes: 184320, uploaded: true }];
+    await page.route(`${API}/poc/input`, (route) => route.fulfill({ json: { files, expected_inputs } }));
+    await openCheckedPoc(page);
+    await expect(page.getByTestId("poc-run-output")).toBeVisible({ timeout: 20_000 });
+
+    const reply = (replying: boolean) =>
+      page.evaluate(
+        ([event, now]) => window.dispatchEvent(new CustomEvent(event as string, { detail: now })),
+        [CHAT_REPLYING_EVENT, replying] as const,
+      );
+    await reply(true);
+    // ui/solution.json names the slots and is no part of the package's version.
+    expected_inputs = [mp3, pdf];
+    await reply(false);
+
+    await page.getByTestId("poc-setup-toggle").click();
+    await expect(page.getByTestId("poc-expected-slot-audio-0")).toHaveAttribute("data-satisfied", "false");
+    expect(fake.runs).toBe(1);
+  });
+
+  test("an input list that could not be read holds the automatic run, and is read again by itself", async ({
+    page,
+  }) => {
+    const fake = await fakePoc(page, { inputs: false });
+    let readable = false;
+    const agenda = { name: "agenda.pdf", bytes: 4096, uploaded: true };
+    await page.route(`${API}/poc/input`, (route) => {
+      if (route.request().method() === "POST") return route.fulfill({ status: 201, json: agenda });
+      if (!readable) return route.fulfill({ status: 502, json: { detail: "upstream" } });
+      return route.fulfill({
+        json: {
+          files: [agenda],
+          expected_inputs: [
+            { kind: "audio", label: "Äänite", extensions: [".mp3"], required: true },
+            { kind: "document", label: "Asiakirja", extensions: [".pdf"] },
+          ],
+        },
+      });
+    });
+    await openCheckedPoc(page);
+    await expect(page.getByTestId("poc-inputs-load-error")).toBeVisible();
+
+    const upload = { name: "agenda.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4") };
+    await page.getByTestId("poc-input-file").setInputFiles(upload);
+    await expect(page.getByTestId("poc-inputs")).toContainText("agenda.pdf");
+    // Nothing promises a run that cannot start, and the step is not ticked.
+    await expect(page.getByTestId("poc-auto-run")).toHaveCount(0);
+    await expect(page.getByTestId("poc-inputs").locator("[data-mark]").first()).toHaveAttribute("data-mark", "number");
+    await page.waitForTimeout(1_000);
+    expect(fake.runs).toBe(0);
+
+    // Readable again: the next look at the package reads it, with nothing pressed.
+    readable = true;
+    await expect(page.getByTestId("poc-expected-slot-audio-0")).toHaveAttribute("data-satisfied", "false", {
+      timeout: 30_000,
+    });
+    await expect(page.getByTestId("poc-inputs-load-error")).toHaveCount(0);
     expect(fake.runs).toBe(0);
   });
 

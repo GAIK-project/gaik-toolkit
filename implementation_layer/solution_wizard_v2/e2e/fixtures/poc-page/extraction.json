@@ -1,0 +1,56 @@
+{
+  "id": "poc-page-test",
+  "name": "Invoice check",
+  "purpose": "Synthetic test of the PoC page.",
+  "language": "en",
+  "content_language": "en",
+  "pattern": "_generic",
+  "inputs": [
+    {
+      "kind": "document",
+      "label": "Invoice",
+      "extensions": [
+        ".pdf"
+      ],
+      "multiple": true
+    }
+  ],
+  "asks_question": false,
+  "question_label": "",
+  "output_fields": [
+    {
+      "key": "supplier_name",
+      "label": "Supplier name",
+      "type": "string"
+    },
+    {
+      "key": "invoice_number",
+      "label": "Invoice number",
+      "type": "string"
+    },
+    {
+      "key": "due_date",
+      "label": "Due date",
+      "type": "date"
+    },
+    {
+      "key": "reference",
+      "label": "Reference",
+      "type": "string"
+    }
+  ],
+  "steps": [],
+  "page": {
+    "view": "extraction",
+    "evidence": true,
+    "out_of_scope": ""
+  },
+  "settings": {
+    "labels": {
+      "due_date": "Payment due"
+    },
+    "hidden_fields": [
+      "reference"
+    ]
+  }
+}

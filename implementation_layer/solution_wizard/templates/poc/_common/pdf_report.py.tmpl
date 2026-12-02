@@ -53,6 +53,7 @@ _H2 = ParagraphStyle("ReportH2", parent=_STYLES["Heading2"], fontSize=13,
 _H3 = ParagraphStyle("ReportH3", parent=_STYLES["Heading3"], fontSize=11,
                      textColor=colors.HexColor("#1f3a5f"), spaceBefore=8, spaceAfter=4)
 _BODY = ParagraphStyle("ReportBody", parent=_STYLES["Normal"], fontSize=10, leading=14)
+_BULLET = ParagraphStyle("ReportBullet", parent=_BODY, leftIndent=12)
 _KEY = ParagraphStyle("ReportKey", parent=_BODY, fontName="Helvetica-Bold")
 _META = ParagraphStyle("ReportMeta", parent=_BODY, fontSize=9,
                        textColor=colors.HexColor("#555555"))
@@ -108,23 +109,32 @@ def _is_blank(value: Any) -> bool:
     return value is None or (isinstance(value, str) and value.strip() == "")
 
 
-def _render_value(value: Any) -> Any:
-    """Recursively turn a value into a flowable (or nested table)."""
+#: The width of a top-level key/value table; a table inside a cell gets the
+#: cell's width, so nothing runs past the page's edge.
+_TABLE_WIDTH = 155 * mm
+#: A cell's left and right padding together (_TABLE_STYLE).
+_CELL_PADDING = 12
+
+
+def _render_value(value: Any, width: float = 105 * mm - _CELL_PADDING) -> Any:
+    """Recursively turn a value into a flowable (or nested table) `width` wide at most."""
     if _is_blank(value):
         return Paragraph(_BLANK, _BODY)
 
     if isinstance(value, dict):
-        return _dict_table(value)
+        return _dict_table(value, width)
 
     if isinstance(value, (list, tuple)):
         if not value:
             return Paragraph(_BLANK, _BODY)
         # list of dicts -> stacked sub-tables; list of scalars -> bullet list
         if all(isinstance(v, dict) for v in value):
-            rows = [_dict_table(v) for v in value]
-            inner = Table([[r] for r in rows], colWidths=[150 * mm])
+            rows = [_dict_table(v, width) for v in value]
+            inner = Table([[r] for r in rows], colWidths=[width])
             inner.setStyle(TableStyle([
                 ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                ("LEFTPADDING", (0, 0), (-1, -1), 0),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 0),
                 ("TOPPADDING", (0, 0), (-1, -1), 2),
                 ("BOTTOMPADDING", (0, 0), (-1, -1), 2),
             ]))
@@ -137,33 +147,109 @@ def _render_value(value: Any) -> Any:
     return Paragraph(_esc(value), _BODY)
 
 
-def _dict_table(data: dict) -> Table:
+_MIN_NESTED_WIDTH = 40 * mm
+
+
+def _dict_table(data: dict, width: float = _TABLE_WIDTH) -> Table:
     """A 2-column (key | value) table from a dict, values rendered recursively."""
+    # Each level of nesting narrows the table; below this the cells overflow rather than
+    # leave ReportLab a negative width, which would lose the whole PDF.
+    width = max(width, _MIN_NESTED_WIDTH)
+    key_width = min(50 * mm, width / 3)
+    value_width = width - key_width
     rows = []
     for key, value in data.items():
-        rows.append([Paragraph(_esc(_humanize(key)), _KEY), _render_value(value)])
+        rows.append([
+            Paragraph(_esc(_humanize(key)), _KEY),
+            _render_value(value, value_width - _CELL_PADDING),
+        ])
     if not rows:
         rows = [[Paragraph(_BLANK, _BODY), Paragraph(_BLANK, _BODY)]]
-    table = Table(rows, colWidths=[50 * mm, 105 * mm])
+    table = Table(rows, colWidths=[key_width, value_width])
     table.setStyle(_TABLE_STYLE)
     return table
+
+
+def _is_record_list(value: Any) -> bool:
+    return isinstance(value, (list, tuple)) and bool(value) and all(
+        isinstance(v, dict) for v in value
+    )
+
+
+#: A table row cannot break across pages: the page less its margins (write_pdf_report)
+#: and the frame's padding.
+_MAX_ROW_HEIGHT = A4[1] - 38 * mm - 12
+
+
+def _fits_a_row(key: Any, value: Any) -> bool:
+    """Whether a top-level field is short enough for one table row."""
+    if not isinstance(value, (dict, list, tuple)) and len(f"{key}{value}") < 300:
+        return True
+    return _dict_table({key: value}).wrap(_TABLE_WIDTH, _MAX_ROW_HEIGHT)[1] <= _MAX_ROW_HEIGHT
+
+
+def _record(data: dict, path: str = "", lists_apart: bool = True) -> list:
+    """A record's key/value table, then under its own heading each value that is no table row.
+
+    That is a list of sub-records (line items, an answer's citations), unless
+    `lists_apart` is False, and any value too tall for a row: one stopped the report
+    with a LayoutError. `path` names the object the record is, as the closing section
+    does ("Buyer.", "Invoices 1: "), so a heading says whose value follows.
+    """
+    apart = {
+        key
+        for key, value in data.items()
+        if (lists_apart and _is_record_list(value)) or not _fits_a_row(key, value)
+    }
+    fields = {k: v for k, v in data.items() if k not in apart}
+    story: list = []
+    if fields or not data:
+        story.append(_dict_table(fields))
+    for key, value in data.items():
+        if key in apart:
+            name = f"{path}{_humanize(key)}"
+            story.append(Paragraph(_esc(name), _H3))
+            story += _apart(value, name)
+    return story
+
+
+def _apart(value: Any, name: str) -> list:
+    """Flowables for the value `name` outside the table, which break across pages."""
+    if isinstance(value, dict):
+        return _record(value, f"{name}.")
+    if _is_record_list(value):
+        items = [
+            _record(item, f"{name} {i}: ", lists_apart=False) for i, item in enumerate(value, 1)
+        ]
+        # An item in several parts needs its number, and then so do the others.
+        numbered = any(len(parts) > 1 for parts in items)
+        story: list = []
+        for i, parts in enumerate(items, 1):
+            if numbered:
+                story.append(Paragraph(_esc(f"{name} {i}"), _H3))
+            story += [*parts, Spacer(1, 3)]
+        return story
+    if isinstance(value, (list, tuple)) and value:
+        # No ListFlowable: it cannot break a long item at every line.
+        return [Paragraph(_esc(v), _BULLET, bulletText="•") for v in value]
+    return [_render_value(value, _TABLE_WIDTH)]
 
 
 def _render_structured(data: Any) -> list:
     """Flowables for dict / list[dict] / list[scalar] output."""
     story: list = []
     if isinstance(data, dict):
-        story.append(_dict_table(data))
+        story += _record(data)
     elif isinstance(data, (list, tuple)):
         if all(isinstance(v, dict) for v in data) and data:
             for i, record in enumerate(data, 1):
                 story.append(Paragraph(f"Record {i}", _H2))
-                story.append(_dict_table(record))
+                story += _record(record)
                 story.append(Spacer(1, 6))
         else:
-            story.append(_render_value(list(data)))
+            story.append(_render_value(list(data), _TABLE_WIDTH))
     else:
-        story.append(_render_value(data))
+        story.append(_render_value(data, _TABLE_WIDTH))
     return story
 
 
@@ -278,8 +364,8 @@ def write_pdf_report(
     """Render `data` as a formatted PDF at `output_path`.
 
     `data` may be a dict, a list[dict], a list of scalars, or a str. Structured
-    data is rendered as key/value tables (nested objects become sub-tables);
-    string data is rendered as titled sections. `unverified` lists what a check
+    data is rendered as key/value tables (nested objects become sub-tables, or
+    sections of their own when they are too tall for a table row); string data is rendered as titled sections. `unverified` lists what a check
     of the pipeline flagged (an unmatched citation, an unresolved conflict); it
     goes into the closing "Not verified" section. Returns the written Path.
     """

@@ -336,6 +336,33 @@
   .made { display: inline-flex; align-items: center; gap: 12px; flex: none; white-space: nowrap; }
   .made img { display: block; height: 48px; width: auto; }
 
+  /* ---- the result's views: the original beside the record, a report, a conversation ---- */
+
+  .layout { display: grid; gap: 24px; }
+  @media (min-width: 900px) {
+    .layout.with-preview { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
+    .layout.with-preview .frow, .layout.with-preview dl.fields.traced .frow { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+    .layout.with-preview dd.source { padding-left: 12px; border-left: 1px solid var(--line); }
+    /* One column: a table of rows stays under its label, not in a column of its own. */
+    .layout.with-preview dl.fields.traced dd.value.wide { grid-column: auto; }
+  }
+  #preview {
+    display: block; width: 100%; height: 70vh; min-height: 360px;
+    border: 1px solid var(--line); border-radius: var(--radius-control); background: #fff;
+  }
+  .report h3 { font-size: 1.125rem; margin: 20px 0 8px; }
+  .report h4 { margin: 16px 0 6px; }
+  .report h3:first-child, .report h4:first-child { margin-top: 0; }
+  .report p { white-space: pre-wrap; line-height: 1.7; max-width: 72ch; margin-bottom: 10px; overflow-wrap: anywhere; }
+  .report p.flag { padding: 8px 12px; border-left: 3px solid var(--warn); background: var(--surface-2, #161d36); border-radius: 0 var(--radius-control) var(--radius-control) 0; }
+  .report p.flag.conflict { border-left-color: var(--danger); }
+  ul.sources { list-style: none; margin: 8px 0 0; padding: 0; }
+  ul.sources li { padding: 6px 0; overflow-wrap: anywhere; }
+  ul.sources .where, .citations .where { color: var(--muted); font-size: 0.8125rem; margin-left: 8px; }
+  .citations { margin-top: 10px; color: var(--muted); font-size: 0.8125rem; }
+  .citations li { margin-top: 4px; overflow-wrap: anywhere; }
+  .citations q { color: var(--fg); }
+
   @media (max-width: 720px) {
     .wrap { padding: 0 16px 32px; }
     .hero { padding: 44px 0 28px; }
@@ -424,7 +451,10 @@
         <p id="result-status"></p>
       </div>
       <div id="result-alert"></div>
-      <div id="result-body"></div>
+      <div id="layout" class="layout">
+        <div id="result-body"></div>
+        <div id="preview-block" hidden><iframe id="preview" title="Original document"></iframe></div>
+      </div>
       <div id="outputs-block" class="block" hidden>
         <h3 id="outputs-heading">Files</h3>
         <ul id="outputs" class="rows"></ul>
@@ -492,11 +522,15 @@
       done: "Done in {time}",
       usedExamples: "The run used the package's example material.",
       noResult: "The run wrote no result the page can show. See the files and the log.",
+      noAnswer: "The run gave no answer the page can show to this question. See the files and the log.",
       noEnv: "No .env file in the package folder yet. Copy .env.example to .env and fill in the keys, unless they are set in the environment already.",
       how: "How it works",
       stepKinds: { input: "Input", ai: "AI", auto: "Automated", review: "Human review", decision: "Decision", step: "Step" },
       sourceHeading: "Take the source code with you",
       sourceText: "The pipeline, its configuration, prompts and schemas, and this page, as one zip. Your keys and the files you add are not in it.",
+      original: "Original document",
+      downloads: "Downloads",
+      sources: "Sources",
       sourceLabel: "Download source code",
       madeWith: "Made with",
       footer: "The result is produced by an AI model. Check it before you use it. Files you add stay on this computer; the solution sends their content to the model it is configured to use.",
@@ -514,10 +548,13 @@
         text_too_long: "The text is too long. Send it as a file instead.",
         no_input: "Add a file or a text first.",
         no_documents: "Add at least one document first: the question is asked of the documents you add.",
+        no_primary: "Add the file the solution works on as well: a table or data file alone is not enough.",
+        one_file: "This solution takes one such file at a time: send only one.",
         run_failed: "The run ended with an error. The log below says why.",
         timeout: "The run took too long and was stopped.",
         network: "The test page's server is not answering. Is “python app.py” still running?",
         load: "The solution's description could not be read. Is “python app.py” still running?",
+        unknown_run: "That run is no longer here. Add the files again.",
         other: "Something went wrong on the test page. Its terminal window says more."
       }
     },
@@ -550,11 +587,15 @@
       done: "Valmis, kesto {time}",
       usedExamples: "Ajo käytti paketin esimerkkiaineistoa.",
       noResult: "Ajo ei kirjoittanut tulosta, jonka sivu osaa näyttää. Katso tiedostot ja loki.",
+      noAnswer: "Ajo ei antanut tähän kysymykseen vastausta, jonka sivu osaa näyttää. Katso tiedostot ja loki.",
       noEnv: "Paketin kansiossa ei ole vielä .env-tiedostoa. Kopioi .env.example nimelle .env ja täytä avaimet, ellei niitä ole jo asetettu ympäristöön.",
       how: "Näin se toimii",
       stepKinds: { input: "Syöte", ai: "Tekoäly", auto: "Automaattinen", review: "Ihmisen tarkistus", decision: "Päätös", step: "Vaihe" },
       sourceHeading: "Ota lähdekoodi mukaasi",
       sourceText: "Putki, sen asetukset, kehotteet ja skeemat sekä tämä sivu yhtenä zip-tiedostona. Avaimesi ja lisäämäsi tiedostot eivät ole mukana.",
+      original: "Alkuperäinen asiakirja",
+      downloads: "Ladattavat",
+      sources: "Lähteet",
       sourceLabel: "Lataa lähdekoodi",
       madeWith: "Tehty työkalulla",
       footer: "Tuloksen on tuottanut tekoälymalli. Tarkista se ennen käyttöä. Lisäämäsi tiedostot pysyvät tällä koneella; ratkaisu lähettää niiden sisällön mallille, jota se on määritetty käyttämään.",
@@ -572,10 +613,13 @@
         text_too_long: "Teksti on liian pitkä. Lähetä se tiedostona.",
         no_input: "Lisää ensin tiedosto tai teksti.",
         no_documents: "Lisää ensin vähintään yksi asiakirja: kysymys esitetään lisäämillesi asiakirjoille.",
+        no_primary: "Lisää myös tiedosto, jota ratkaisu käsittelee: pelkkä taulukko- tai datatiedosto ei riitä.",
+        one_file: "Ratkaisu ottaa yhden tällaisen tiedoston kerrallaan: lähetä vain yksi.",
         run_failed: "Ajo päättyi virheeseen. Alla oleva loki kertoo syyn.",
         timeout: "Ajo kesti liian kauan ja se pysäytettiin.",
         network: "Testisivun palvelin ei vastaa. Onko ”python app.py” vielä käynnissä?",
         load: "Ratkaisun kuvausta ei saatu luettua. Onko ”python app.py” vielä käynnissä?",
+        unknown_run: "Tätä ajoa ei enää ole. Lisää tiedostot uudelleen.",
         other: "Testisivulla meni jokin vikaan. Sen pääteikkuna kertoo lisää."
       }
     }
@@ -586,6 +630,16 @@
   var t = TEXTS.en;
   var picked = [];
   var running = false;
+  // The last run, whose files a next question works on again, and
+  // the questions asked and answered so far (the access view).
+  var lastRunId = "";
+  var conversation = [];
+  var asked = "";
+  var VIEWS = ["extraction", "synthesis", "access"];
+  var RUN_INPUT = /^\/api\/runs\/[0-9a-f]{16}\/inputs\/[^/]+$/;
+  var RUN_FILE = /^\/api\/runs\/[0-9a-f]{16}\/files\//;
+  // The text files a solution that answers questions reads as its questions (app.py).
+  var QUESTION_SUFFIXES = [".txt", ".md"];
   var calm = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   function $(id) { return document.getElementById(id); }
@@ -632,8 +686,32 @@
   // ---- what the solution takes in ----------------------------------------
 
   function inputs() { return Array.isArray(solution.inputs) ? solution.inputs.filter(isObject) : []; }
-  function takesText() { return inputs().some(function (i) { return i.kind === "text"; }); }
+  // A typed text field; where the page asks a question, the question box is it.
+  function takesText() {
+    return !solution.asks_question && inputs().some(function (i) { return i.kind === "text"; });
+  }
+  // Whether a question needs documents to be asked of (not when text is all it takes).
+  function takesDocuments() {
+    var list = inputs();
+    return list.length > 0 && !list.every(function (i) { return i.kind === "text"; });
+  }
   function takesMany() { return inputs().some(function (i) { return i.multiple; }) || inputs().length > 1; }
+  // The inputs a file may be for: those whose endings take it.
+  function inputsFor(name) {
+    var suffix = suffixOf(String(name));
+    return inputs().filter(function (i) {
+      var endings = Array.isArray(i.extensions) ? i.extensions : [];
+      return !endings.length || endings.some(function (e) { return String(e).toLowerCase() === suffix; });
+    });
+  }
+  // Not a lookup file that only goes beside the file the run works on.
+  function isPrimary(name) {
+    var primary = function (i) { return i.reference !== true; };
+    return !inputs().some(primary) || inputsFor(name).some(primary);
+  }
+  function noPrimary() {
+    return picked.length > 0 && !picked.some(function (file) { return isPrimary(file.name); });
+  }
   function accepted() {
     // null: no restriction (an input that names no endings takes anything).
     var all = [];
@@ -647,14 +725,23 @@
     return all;
   }
   function limits() { return isObject(solution.limits) ? solution.limits : {}; }
+  // What the wizard decided for this page (ui/solution.json "page" and "settings").
+  function pagePlan() { return isObject(solution.page) ? solution.page : {}; }
+  function settings() { return isObject(solution.settings) ? solution.settings : {}; }
+  function view() { return VIEWS.indexOf(pagePlan().view) === -1 ? "extraction" : pagePlan().view; }
+  function stringList(value) { return Array.isArray(value) ? value.filter(function (v) { return typeof v === "string"; }) : []; }
   // The package's example files a run without an added file works on. Where the
   // solution answers questions these are the documents only: the examples' own
   // question files are not part of a run that brings a question.
   function samples() {
     var names = Array.isArray(solution.sample_files) ? solution.sample_files : [];
     var endings = accepted();
-    if (!solution.asks_question || !endings) { return names; }
-    return names.filter(function (name) { return endings.indexOf(suffixOf(String(name))) !== -1; });
+    if (!solution.asks_question) { return names; }
+    return names.filter(function (name) {
+      var suffix = suffixOf(String(name));
+      return QUESTION_SUFFIXES.indexOf(suffix) === -1 && isPrimary(name) &&
+        (!endings || endings.indexOf(suffix) !== -1);
+    });
   }
 
   function runLabel() {
@@ -669,8 +756,10 @@
     var name = solution.name ? String(solution.name) : t.title;
     document.title = name;
     $("name").textContent = name;
-    $("purpose").textContent = solution.purpose ? String(solution.purpose) : "";
-    show($("purpose"), Boolean(solution.purpose));
+    var intro = typeof settings().intro === "string" && settings().intro ? settings().intro : solution.purpose;
+    $("purpose").textContent = intro ? String(intro) : "";
+    show($("purpose"), Boolean(intro));
+    $("preview").title = t.original;
     $("skip").textContent = t.skip;
     $("input-heading").textContent = t.input;
     $("result-heading").textContent = t.result;
@@ -764,7 +853,18 @@
         problem = fill(t.errors.badType, { name: file.name, list: endings.join(", ") });
         return;
       }
-      if (!takesMany()) { picked = []; before = 0; }
+      var own = inputsFor(file.name);
+      if (!takesMany()) {
+        picked = [];
+        before = 0;
+      } else if (own.length === 1 && own[0].multiple === false) {
+        // A file only this input takes, which takes one, replaces its earlier one.
+        picked = picked.filter(function (p) {
+          var other = inputsFor(p.name);
+          return other.length !== 1 || other[0] !== own[0];
+        });
+        before = Math.min(before, picked.length);
+      }
       picked.push(file);
     });
     var max = limits().max_files;
@@ -814,9 +914,15 @@
   function check() {
     var question = $("question").value.trim();
     var text = $("text").value.trim();
+    // A next question is asked of the documents the conversation already has.
+    var carried = carries();
     if (solution.asks_question && !question) { return t.errors.needQuestion; }
-    if (solution.asks_question && !picked.length && !samples().length) { return t.errors.no_documents; }
-    if (!picked.length && !text && !samples().length) { return t.errors.needInput; }
+    if (noPrimary() && !text) { return t.errors.no_primary; }
+    if (solution.asks_question && takesDocuments() && !picked.length && !samples().length && !carried) {
+      return t.errors.no_documents;
+    }
+    if (solution.asks_question && !takesDocuments()) { return ""; }
+    if (!picked.length && !text && !samples().length && !carried) { return t.errors.needInput; }
     var max = limits().max_upload_bytes;
     var total = picked.reduce(function (sum, file) { return sum + file.size; }, 0);
     if (max && total > max) { return fill(t.errors.tooLarge, { size: formatSize(max) }); }
@@ -867,9 +973,19 @@
 
     var data = new FormData();
     picked.forEach(function (file) { data.append("files", file, file.name); });
-    if (solution.asks_question) { data.append("question", $("question").value.trim()); }
+    if (solution.asks_question) {
+      asked = $("question").value.trim();
+      data.append("question", asked);
+    }
     if (takesText() && $("text").value.trim()) { data.append("text", $("text").value.trim()); }
+    if (!picked.length && carries()) { data.append("again", lastRunId); }
+    send(data);
+  }
 
+  function carries() { return view() === "access" && Boolean(lastRunId); }
+
+  // One run of the solution with what ``data`` carries, its answer shown when it ends.
+  function send(data) {
     var started = Date.now();
     var stop = setRunning(true, started);
     fetch("/api/run", { method: "POST", body: data })
@@ -932,37 +1048,37 @@
       status.appendChild(el("span", "state", fill(t.done, { time: formatTime(answer.duration_seconds || 0) })));
     }
     if (answer.used_examples) { body.appendChild(el("p", "note", t.usedExamples)); }
+    if (typeof answer.run_id === "string" && /^[0-9a-f]{16}$/.test(answer.run_id)) { lastRunId = answer.run_id; }
 
+    var outputs = Array.isArray(answer.outputs) ? answer.outputs.filter(isObject) : [];
     var result = answer.result;
     if (isObject(result) && (isObject(result.extracted_fields) || Array.isArray(result.extracted_fields))) {
       result = result.extracted_fields;
     }
-    if (result !== null && result !== undefined) {
-      renderResult(body, result, traceIndex(answer.source_trace));
-    } else if (answer.ok) {
-      body.appendChild(el("p", "muted", t.noResult));
+    var current = view();
+    showPreview([]);
+    if (current === "synthesis") {
+      renderReport(body, answer, outputs);
+    } else if (current === "access") {
+      renderConversation(body, alert, result, answer.ok);
+      if (answer.ok) {
+        $("question").value = "";
+        // The next question goes to the same documents (again): no new upload.
+        picked = [];
+        renderPicked();
+      }
+    } else {
+      if (result !== null && result !== undefined) {
+        renderResult(body, result, traceIndex(answer.source_trace));
+      } else if (answer.ok) {
+        body.appendChild(el("p", "muted", t.noResult));
+      }
+      showPreview(Array.isArray(answer.inputs) ? answer.inputs : []);
     }
 
-    var outputs = Array.isArray(answer.outputs) ? answer.outputs.filter(isObject) : [];
     var list = $("outputs");
     list.replaceChildren();
-    outputs.forEach(function (output) {
-      var item = el("li", "out");
-      var link = el("a", "file");
-      link.appendChild(icon("file"));
-      link.appendChild(el("span", "name", output.name));
-      var kind = t.kinds[output.kind] || t.kinds.file;
-      link.appendChild(el("span", "size", kind + " · " + formatSize(Number(output.size) || 0)));
-      // Only an address of this server's own files route is made a link.
-      if (/^\/api\/runs\/[0-9a-f]{16}\/files\//.test(String(output.url))) {
-        link.href = String(output.url);
-        link.setAttribute("download", "");
-        link.setAttribute("aria-label", fill(t.downloadNamed, { name: output.name }));
-        link.appendChild(icon("download"));
-      }
-      item.appendChild(link);
-      list.appendChild(item);
-    });
+    outputs.forEach(function (output) { list.appendChild(outputItem(output)); });
     show($("outputs-block"), outputs.length > 0);
 
     var log = String(answer.log_tail || "");
@@ -977,6 +1093,167 @@
     panel.classList.add("enter");
     panel.focus({ preventScroll: true });
     panel.scrollIntoView({ block: "start", behavior: calm ? "auto" : "smooth" });
+  }
+
+  // An output file as a row that downloads it.
+  function outputItem(output) {
+    var item = el("li", "out");
+    var link = el("a", "file");
+    link.appendChild(icon("file"));
+    link.appendChild(el("span", "name", output.name));
+    var kind = t.kinds[output.kind] || t.kinds.file;
+    link.appendChild(el("span", "size", kind + " · " + formatSize(Number(output.size) || 0)));
+    // Only an address of this server's own files route is made a link.
+    if (RUN_FILE.test(String(output.url))) {
+      link.href = String(output.url);
+      link.setAttribute("download", "");
+      link.setAttribute("aria-label", fill(t.downloadNamed, { name: output.name }));
+      link.appendChild(icon("download"));
+    }
+    item.appendChild(link);
+    return item;
+  }
+
+  // The extraction view: the uploaded original beside the record.
+  function showPreview(inputs) {
+    var first = inputs.filter(function (i) { return isObject(i) && RUN_INPUT.test(String(i.url)); })[0];
+    var frame = $("preview");
+    if (first) {
+      frame.src = String(first.url);
+    } else {
+      frame.removeAttribute("src");
+    }
+    show($("preview-block"), Boolean(first));
+    $("layout").classList.toggle("with-preview", Boolean(first));
+  }
+
+  // The synthesis view: the report as text (its "#" lines as headings), its sources, its files.
+  function renderReport(body, answer, outputs) {
+    var report = el("div", "report");
+    body.appendChild(report);
+    var named = function (ending) {
+      return outputs.filter(function (o) {
+        return typeof o.name === "string" && o.name.slice(-ending.length) === ending && RUN_FILE.test(String(o.url));
+      })[0];
+    };
+    var reportFile = ownReport(outputs);
+    if (reportFile) {
+      fetch(String(reportFile.url)).then(function (r) { return r.text(); })
+        .then(function (text) { reportInto(report, text); })
+        .catch(function () { report.appendChild(el("p", "muted", t.noResult)); });
+    } else if (isObject(answer.result) && typeof answer.result.report === "string") {
+      reportInto(report, answer.result.report);
+    } else if (answer.ok) {
+      report.appendChild(el("p", "muted", t.noResult));
+    }
+    var sourcesFile = named("sources.json");
+    if (sourcesFile) {
+      var block = el("div", "block");
+      block.appendChild(el("h3", null, t.sources));
+      var list = el("ul", "sources");
+      block.appendChild(list);
+      body.appendChild(block);
+      fetch(String(sourcesFile.url)).then(function (r) { return r.json(); }).then(function (items) {
+        (Array.isArray(items) ? items.filter(isObject) : []).slice(0, 200).forEach(function (item) {
+          var li = el("li");
+          li.appendChild(el("span", null, String(item.title || item.document || "")));
+          var where = whereText(item);
+          if (where) { li.appendChild(el("span", "where", where)); }
+          list.appendChild(li);
+        });
+      }).catch(function () {});
+    }
+    var wanted = stringList(settings().downloads);
+    if (!wanted.length) { wanted = [".pdf", ".docx", ".md"]; }
+    var files = outputs.filter(function (o) {
+      return RUN_FILE.test(String(o.url)) && wanted.indexOf(suffixOf(String(o.name))) !== -1;
+    });
+    if (files.length) {
+      var downloads = el("div", "block downloads");
+      downloads.appendChild(el("h3", null, t.downloads));
+      var rows = el("ul", "rows");
+      files.forEach(function (o) { rows.appendChild(outputItem(o)); });
+      downloads.appendChild(rows);
+      body.appendChild(downloads);
+    }
+  }
+
+  // The run's report: report.md itself (top level first), else the one other
+  // "...report.md" that is not a sample, example or template the run kept beside it.
+  function ownReport(outputs) {
+    var files = outputs.filter(function (o) { return typeof o.name === "string" && RUN_FILE.test(String(o.url)); });
+    var base = function (o) { return o.name.slice(o.name.lastIndexOf("/") + 1); };
+    var exact = files.filter(function (o) { return base(o) === "report.md"; });
+    exact.sort(function (a, b) { return a.name.split("/").length - b.name.split("/").length; });
+    if (exact.length) { return exact[0]; }
+    var others = files.filter(function (o) {
+      var name = base(o).toLowerCase();
+      return name.slice(-9) === "report.md" && !/(^|[^a-z])(sample|example|template)s?([^a-z]|$)/.test(name);
+    });
+    return others[0];  // several: the first by name, as before; none: undefined
+  }
+
+  function reportInto(parent, text) {
+    var lines = String(text).replace(/\r\n/g, "\n").split("\n");
+    var paragraph = [];
+    var flush = function () {
+      if (paragraph.length) {
+        var text = paragraph.join("\n");
+        // What gaik's report writer marks for a person to settle: a conflict between
+        // sources it could not resolve, and a required item no source covers.
+        var flag = /\bUnresolved:/.test(text) ? "flag conflict"
+          : /\(missing:[^)]*\)/.test(text) ? "flag gap" : null;
+        parent.appendChild(el("p", flag, text));
+      }
+      paragraph = [];
+    };
+    lines.forEach(function (line) {
+      var heading = /^(#{1,6})\s+(.*)$/.exec(line);
+      if (heading) {
+        flush();
+        parent.appendChild(el(heading[1].length <= 1 ? "h3" : "h4", null, heading[2]));
+      } else if (!line.trim()) {
+        flush();
+      } else {
+        paragraph.push(line);
+      }
+    });
+    flush();
+  }
+
+  function whereText(item) {
+    var where = [];
+    if (item.document) { where.push(String(item.document)); }
+    if (item.page !== null && item.page !== undefined && item.page !== "") { where.push(fill(t.page, { n: item.page })); }
+    return where.join(", ");
+  }
+
+  // The access view: every question asked while the page runs, with its answer.
+  function renderConversation(body, alert, result, ok) {
+    if (ok) {
+      var answers = isAnswer(result) ? [result] : (Array.isArray(result) ? result.filter(isAnswer) : []);
+      if (!answers.length && isObject(result) && typeof result.answer === "string") {
+        // A pipeline the agent wired may leave out the question, and name its
+        // citations "sources": the question is the one just asked.
+        answers = [{
+          query: asked,
+          answer: result.answer,
+          citations: Array.isArray(result.citations) ? result.citations : result.sources
+        }];
+      }
+      if (!answers.length) {
+        // The run ended but its result is no answer: the question stays in the
+        // conversation with that said, and the earlier answers are not its answer.
+        answers = [{ query: asked, unanswered: true }];
+        var box = el("div", "msg info");
+        box.setAttribute("role", "status");
+        box.appendChild(icon("alert"));
+        box.appendChild(el("p", null, t.noAnswer));
+        alert.appendChild(box);
+      }
+      conversation = conversation.concat(answers).slice(-50);
+    }
+    conversation.forEach(function (item) { body.appendChild(answerNode(item)); });
   }
 
   function isAnswer(item) {
@@ -1006,7 +1283,23 @@
   function answerNode(item) {
     var block = el("div", "qa");
     block.appendChild(el("h3", null, item.query || item.question));
+    if (item.unanswered) {
+      block.appendChild(el("p", "muted", t.noAnswer));
+      return block;
+    }
     block.appendChild(el("p", "answer", item.answer));
+    var citations = Array.isArray(item.citations) ? item.citations.filter(isObject).slice(0, 20) : [];
+    if (citations.length) {
+      var list = el("ul", "plain citations");
+      citations.forEach(function (citation) {
+        var li = el("li");
+        if (citation.quote) { li.appendChild(el("q", null, String(citation.quote).slice(0, 600))); }
+        var where = whereText(citation);
+        if (where) { li.appendChild(el("span", "where", where)); }
+        list.appendChild(li);
+      });
+      block.appendChild(list);
+    }
     return block;
   }
 
@@ -1024,6 +1317,8 @@
   }
 
   function labelOf(key) {
+    var labels = isObject(settings().labels) ? settings().labels : {};
+    if (typeof labels[key] === "string" && labels[key]) { return labels[key]; }
     var fields = Array.isArray(solution.output_fields) ? solution.output_fields : [];
     for (var i = 0; i < fields.length; i++) {
       if (isObject(fields[i]) && fields[i].key === key && fields[i].label) { return String(fields[i].label); }
@@ -1032,11 +1327,15 @@
   }
 
   function orderedKeys(record) {
+    var has = function (key) { return typeof key === "string" && Object.prototype.hasOwnProperty.call(record, key); };
+    var first = stringList(settings().field_order).filter(has);
     var known = (Array.isArray(solution.output_fields) ? solution.output_fields : [])
       .map(function (f) { return isObject(f) ? f.key : null; })
-      .filter(function (key) { return typeof key === "string" && Object.prototype.hasOwnProperty.call(record, key); });
-    var rest = Object.keys(record).filter(function (key) { return known.indexOf(key) === -1; });
-    return known.concat(rest);
+      .filter(function (key) { return has(key) && first.indexOf(key) === -1; });
+    var listed = first.concat(known);
+    var rest = Object.keys(record).filter(function (key) { return listed.indexOf(key) === -1; });
+    var hidden = stringList(settings().hidden_fields);
+    return listed.concat(rest).filter(function (key) { return hidden.indexOf(key) === -1; });
   }
 
   // One record as a list: the field's name, its value and, where the solution

@@ -18,12 +18,14 @@ import re
 import shutil
 import sys
 import tempfile
+import unicodedata
 from pathlib import Path, PurePosixPath
 from typing import Any
 
 import yaml
 
 from wizard_api.services import artifact_sync, blueprint_service, scaffold_guard
+from wizard_api.services.test_page_versions import TEST_PAGE_FILES, TEST_PAGE_VERSIONS
 
 try:
     from solution_wizard.blueprint import Blueprint
@@ -531,50 +533,119 @@ def package_problems(poc_dir: str) -> list[str]:
     problems.extend(_schema_problems(poc_dir))
     problems.extend(_transcription_problems(poc_dir))
     problems.extend(_test_page_problems(poc_dir))
+    problems.extend(_page_trace_problems(poc_dir))
     return problems
 
 
-def _same_text(data: bytes, other: bytes) -> bool:
-    """Whether two files have the same content, whichever line ends they were written with."""
-    return data.replace(b"\r\n", b"\n") == other.replace(b"\r\n", b"\n")
+#: The file the page's extraction view reads each value's source from.
+_TRACE_ENDING = "_source_trace.json"
+#: The scaffolder's own files at the package root: the page's server names the trace
+#: file to read it, and none of them writes it, so they say nothing about the run.
+_FIXED_PACKAGE_FILES = frozenset(
+    {"app.py", "poc_output.py", "input_bundle.py", "document_manifest.py", "provider_config.py"}
+)
+_TRACE_SKIP_DIRS = frozenset(
+    {"sample_input", "output", "evals", "ui", "__pycache__", "venv", "env", "node_modules"}
+)
+
+
+def _page_trace_problems(poc_dir: str) -> list[str]:
+    """A page that shows each value's source with no run code that writes the sources.
+
+    The page (``ui/solution.json``, ``page.evidence``) shows the quote and page of each
+    value from ``output/<input>_source_trace.json``. Without that file it shows the
+    values alone, and nothing says the sources are missing. The package's own Python
+    files are read as text, not run: a name that ends in ``_source_trace.json``
+    anywhere in them counts.
+    """
+    description = os.path.join(poc_dir, "ui", "solution.json")
+    if not regular_file(description, poc_dir):
+        return []
+    try:
+        with open(description, encoding="utf-8") as fh:
+            page = json.load(fh).get("page")
+    except (OSError, ValueError, AttributeError):
+        return []
+    if not isinstance(page, dict) or page.get("evidence") is not True:
+        return []
+    for current, dirs, names in os.walk(poc_dir):
+        relative = os.path.relpath(current, poc_dir)
+        # Not the run's folders, the test data or an environment.
+        dirs[:] = [
+            d
+            for d in dirs
+            if d not in _TRACE_SKIP_DIRS
+            and not d.startswith(".")
+            and not os.path.exists(os.path.join(current, d, "pyvenv.cfg"))
+        ]
+        for name in names:
+            if not name.endswith(".py") or (relative == "." and name in _FIXED_PACKAGE_FILES):
+                continue
+            path = os.path.join(current, name)
+            if not regular_file(path, poc_dir):
+                continue
+            with open(path, encoding="utf-8", errors="replace") as fh:
+                if _TRACE_ENDING in fh.read():
+                    return []
+    return [
+        f"the page shows each value's source, but no file of the package writes "
+        f"output/<input>{_TRACE_ENDING}: write it from SourceTracing's report as the "
+        "templates do (SKILL.md, The PoC's browser page)"
+    ]
+
+
+def _page_digest(data: bytes) -> str:
+    return hashlib.sha256(data.replace(b"\r\n", b"\n")).hexdigest()
 
 
 def _test_page_problems(poc_dir: str) -> list[str]:
-    """A test page file (``app.py``, ``ui/index.html``) that is not the one the wizard writes.
+    """A test page file (``app.py``, ``ui/index.html``) that is not one the wizard wrote.
 
     The README tells the user to start ``app.py``, with the package's keys beside
-    it, and the page and its server are the same files in every package. A copy
-    that differs from the template as it is on this server is either from an
-    earlier template or was changed after generation, a change nobody reviewed;
-    the message names both, as the server cannot tell them apart. Only the template counts: the
-    scaffold manifest lives in the session folder, which the agent can write, so
-    a hash recorded there could be made to match any file. A package generated
-    from an earlier template is reported too; generating it again brings the
-    current page. A package without the page (one the agent built, or one from
-    before the page) has nothing to compare.
+    it, and the page and its server are the same files in every package. The page
+    passes when its files are, together, the template as it is on this server or a
+    page a release shipped (``TEST_PAGE_VERSIONS``): a package keeps the page it was
+    generated with, so after an upgrade a package of an earlier session has an
+    earlier page, which is still the wizard's own. Anything else was changed after
+    generation, a change nobody reviewed, and so is a mix of two releases' files.
+    Only lists kept with the server count: the scaffold manifest lives in the
+    session folder, which the agent can write, so a hash recorded there could be
+    made to match any file. A package without the page (one the agent built, or
+    one from before the page) has nothing to compare.
     """
     if _TEMPLATES_DIR is None or not _TEST_PAGE_TEMPLATES:
         return []
-    problems: list[str] = []
-    for relative, template in _TEST_PAGE_TEMPLATES.items():
-        native = os.path.join(*relative.split("/"))
-        path = os.path.join(poc_dir, native)
+    present: dict[str, str] = {}
+    current: list[str] = []
+    for relative in TEST_PAGE_FILES:
+        template = _TEST_PAGE_TEMPLATES.get(relative)
+        try:
+            current.append(_page_digest((_TEMPLATES_DIR / template).read_bytes()))
+        except (OSError, TypeError):
+            return []  # nothing to compare with
+        path = os.path.join(poc_dir, os.path.join(*relative.split("/")))
         if not regular_file(path, poc_dir):
             continue
         try:
             with open(path, "rb") as fh:
-                data = fh.read()
-            expected = (_TEMPLATES_DIR / template).read_bytes()
+                present[relative] = _page_digest(fh.read())
         except OSError:
             continue
-        if _same_text(data, expected):
-            continue
-        problems.append(
-            f"{relative} is not the wizard's current test page: the package was generated "
-            "with an earlier version of it, or the file was changed afterwards. Generate the "
-            "package again to update it"
-        )
-    return problems
+    if not present:
+        return []
+    pages = [tuple(current), *TEST_PAGE_VERSIONS]  # today's page first: named on a tie
+
+    def matching(page: tuple[str, ...]) -> list[str]:
+        return [name for name, digest in zip(TEST_PAGE_FILES, page) if present.get(name) == digest]
+
+    closest = max(pages, key=lambda page: len(matching(page)))
+    same = matching(closest)
+    return [
+        f"{relative} is not a test page the wizard wrote: the file was changed after "
+        "the package was generated. Undo the change, or generate the package again"
+        for relative in TEST_PAGE_FILES
+        if relative in present and relative not in same
+    ]
 
 
 CONFIG_NAME = "config.yaml"
@@ -1170,9 +1241,15 @@ def safe_input_name(filename: str) -> str:
     if raw.startswith("/") or raw.startswith("\\") or (len(raw) > 1 and raw[1] == ":"):
         raise InputRejectedError(f"'{filename}' is an absolute path", reason="name")
 
-    name = parts[-1]
+    # The list of the user's files has one name a line (UPLOADED_NAMES_FILE): a name
+    # is stored as it is read back there, with no space around it and no line break.
+    name = parts[-1].strip()
     if name in {"", ".", ".."} or name.startswith("."):
         raise InputRejectedError(f"'{filename}' is not a usable file name", reason="name")
+    if any(unicodedata.category(char) in {"Cc", "Zl", "Zp"} for char in name):
+        raise InputRejectedError(
+            "the file name has a control character or a line break", reason="name"
+        )
     if os.sep in name or (os.altsep and os.altsep in name):
         raise InputRejectedError(f"'{filename}' is not a usable file name", reason="name")
     if len(name) > 200:
@@ -1254,16 +1331,22 @@ def list_sample_inputs(poc_dir: str) -> list[dict[str, object]]:
     those examples beside the user's documents.
     """
     target_dir = sample_input_dir(poc_dir)
-    if not os.path.isdir(target_dir):
+    try:
+        names = sorted(os.listdir(target_dir))
+    except (FileNotFoundError, NotADirectoryError):
         return []
     uploaded = set(uploaded_sample_inputs(poc_dir))
     entries = []
-    for name in sorted(os.listdir(target_dir)):
+    for name in names:
         path = os.path.join(target_dir, name)
-        if name != UPLOADED_NAMES_FILE and os.path.isfile(path):
-            entries.append(
-                {"name": name, "bytes": os.path.getsize(path), "uploaded": name in uploaded}
-            )
+        if name == UPLOADED_NAMES_FILE or not os.path.isfile(path):
+            continue
+        # The agent can remove one of its examples at any moment: gone is not counted.
+        try:
+            size = os.path.getsize(path)
+        except FileNotFoundError:
+            continue
+        entries.append({"name": name, "bytes": size, "uploaded": name in uploaded})
     return entries
 
 

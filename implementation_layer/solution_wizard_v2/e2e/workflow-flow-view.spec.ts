@@ -49,17 +49,34 @@ async function openAfterGate2(page: Page) {
 
 /** Every node of the flow lies inside the canvas, under the zoom controls. */
 async function expectAllInView(page: Page) {
-  const canvas = (await page.locator(".simple-flow").boundingBox())!;
-  const controls = (await page.getByTestId("simple-flow-zoom-controls").boundingBox())!;
-  const all = [...(await nodes(page).all()), ...(await page.getByTestId("simple-flow-outcomes").all())];
-  expect(all.length).toBeGreaterThan(0);
-  for (const el of all) {
-    const box = (await el.boundingBox())!;
-    expect(box.x).toBeGreaterThanOrEqual(canvas.x);
-    expect(box.x + box.width).toBeLessThanOrEqual(canvas.x + canvas.width);
-    expect(box.y).toBeGreaterThanOrEqual(controls.y + controls.height);
-    expect(box.y + box.height).toBeLessThanOrEqual(canvas.y + canvas.height);
-  }
+  // Closing chat animates its width; ResizeObserver then refits the flow.
+  // Read every rectangle in one frame and wait for the fitted result, rather
+  // than comparing an earlier canvas width with nodes measured after it grew.
+  await expect(async () => {
+    const { canvas, controls, all } = await page.locator(".simple-flow").evaluate((pane) => {
+      const rect = (el: Element) => {
+        const { x, y, width, height } = el.getBoundingClientRect();
+        return { x, y, width, height };
+      };
+      const controls = pane.querySelector('[data-testid="simple-flow-zoom-controls"]');
+      if (!controls) throw new Error("Flow zoom controls are not ready");
+      return {
+        canvas: rect(pane),
+        controls: rect(controls),
+        all: Array.from(
+          pane.querySelectorAll('[data-testid^="simple-flow-node-"], [data-testid="simple-flow-outcomes"]'),
+          rect,
+        ),
+      };
+    });
+    expect(all.length).toBeGreaterThan(0);
+    for (const box of all) {
+      expect(box.x).toBeGreaterThanOrEqual(canvas.x);
+      expect(box.x + box.width).toBeLessThanOrEqual(canvas.x + canvas.width);
+      expect(box.y).toBeGreaterThanOrEqual(controls.y + controls.height);
+      expect(box.y + box.height).toBeLessThanOrEqual(canvas.y + canvas.height);
+    }
+  }).toPass({ timeout: 5_000 });
 }
 
 const zoomLevel = async (page: Page) =>

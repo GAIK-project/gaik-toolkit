@@ -37,7 +37,7 @@ browser ──> Route ──> oauth2-proxy (<stack>-signin) ──> web app ─�
 Groups: `pending` (waiting for approval), `wizard-user` (Solution Wizard),
 `demo-user` (reserved for the demo app), `admin` (approvers), `aiops-admin` and
 `aiops-viewer` (the AIOps stack's Grafana and MLflow, in project `gaik-aiops`;
-`gaik-aiops/deploy/k8s/stack/overlays/rahti/README.md` says what each gets).
+the maintainers' Rahti deployment guide for the AIOps stack says what each gets).
 
 ## Bringing it up
 
@@ -227,7 +227,7 @@ Name and address pass to Google's sign-in; say so in the privacy notice.
 Grafana signs in here with its own OIDC support; MLflow, which has none, behind
 an oauth2-proxy like the wizard's. Both are in project `gaik-aiops` and reach
 Keycloak over its public address. Their clients and how the groups map are in
-`gaik-aiops/deploy/k8s/stack/overlays/rahti/README.md` (Signing in).
+the maintainers' Rahti deployment guide for the AIOps stack (Signing in).
 
 ## Adding another app (for example the demo app)
 

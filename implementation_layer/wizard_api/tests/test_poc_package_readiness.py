@@ -7,6 +7,7 @@ means, using the two checks the reviewer named plus the two files the report
 found missing.
 """
 
+import json
 from pathlib import Path
 
 from wizard_api.services.poc_service import package_is_ready, package_problems
@@ -344,7 +345,11 @@ def test_the_scaffolded_test_page_is_shipped_and_is_no_problem_of_the_package(tm
     from wizard_api.services import poc_service
 
     example = TEMPLATES_DIR.parent.parent / "examples" / "document_extraction_blueprint.json"
-    poc = scaffold_poc(Blueprint.from_file(example), tmp_path)["poc_dir"]
+    blueprint = Blueprint.from_file(example)
+    # The page is written only when the user asked for it.
+    spec = {**blueprint.technical_spec, "ui": {"include": True}}
+    blueprint = blueprint.model_copy(update={"technical_spec": spec})
+    poc = scaffold_poc(blueprint, tmp_path)["poc_dir"]
 
     shipped = set(poc_service.deployable_files(str(poc)))
     assert {
@@ -362,6 +367,13 @@ def test_the_scaffolded_test_page_is_shipped_and_is_no_problem_of_the_package(tm
     (poc / "app.py").unlink()
     shutil.rmtree(poc / "ui")
     assert package_problems(str(poc)) == with_page
+
+
+def _changed(relative: str) -> str:
+    return (
+        f"{relative} is not a test page the wizard wrote: the file was changed after the "
+        "package was generated. Undo the change, or generate the package again"
+    )
 
 
 def _page_package(tmp_path):
@@ -388,14 +400,7 @@ def test_a_changed_test_page_is_a_problem_of_the_package(tmp_path):
     page = poc / "ui" / "index.html"
     page.write_bytes(page.read_bytes().replace(b"<body", b"<body data-changed", 1))
 
-    assert package_problems(str(poc)) == [
-        "app.py is not the wizard's current test page: the package was generated with an "
-        "earlier version of it, or the file was changed afterwards. Generate the package "
-        "again to update it",
-        "ui/index.html is not the wizard's current test page: the package was generated "
-        "with an earlier version of it, or the file was changed afterwards. Generate the "
-        "package again to update it",
-    ]
+    assert package_problems(str(poc)) == [_changed("app.py"), _changed("ui/index.html")]
 
 
 def test_the_test_page_with_other_line_ends_is_the_same_page(tmp_path):
@@ -403,7 +408,8 @@ def test_the_test_page_with_other_line_ends_is_the_same_page(tmp_path):
     poc = _page_package(tmp_path)
     for relative in ("app.py", "ui/index.html"):
         path = poc / relative
-        path.write_bytes(path.read_bytes().replace(b"\n", b"\r\n"))
+        lf = path.read_bytes().replace(b"\r\n", b"\n")  # a checkout may have CRLF already
+        path.write_bytes(lf.replace(b"\n", b"\r\n"))
 
     assert package_problems(str(poc)) == []
 
@@ -430,8 +436,190 @@ def test_a_manifest_hash_does_not_make_a_changed_test_page_pass(tmp_path):
         encoding="utf-8",
     )
 
-    assert package_problems(str(poc)) == [
-        "app.py is not the wizard's current test page: the package was generated with an "
-        "earlier version of it, or the file was changed afterwards. Generate the package "
-        "again to update it",
-    ]
+    assert package_problems(str(poc)) == [_changed("app.py")]
+
+
+def _earlier_page(relative: str, release: str = "0.5") -> bytes:
+    """A page as an earlier release wrote it: not today's, but one the wizard wrote."""
+    return f"# the wizard's {relative} of release {release}\n".encode()
+
+
+def _released(*releases: str) -> frozenset:
+    import hashlib
+
+    return frozenset(
+        tuple(
+            hashlib.sha256(_earlier_page(name, r)).hexdigest()
+            for name in ("app.py", "ui/index.html")
+        )
+        for r in releases
+    )
+
+
+def test_a_page_from_an_earlier_release_is_the_wizards_own(tmp_path, monkeypatch):
+    """After an upgrade a package keeps the page it was generated with (R86 on staging:
+    36 of 39 packages with a page, every one an unchanged released page, were refused)."""
+    from wizard_api.services import poc_service
+
+    poc = _page_package(tmp_path)
+    for relative in ("app.py", "ui/index.html"):
+        data = _earlier_page(relative)
+        (poc / relative).write_bytes(data.replace(b"\n", b"\r\n"))  # written on Windows
+    monkeypatch.setattr(poc_service, "TEST_PAGE_VERSIONS", _released("0.5"))
+    assert package_problems(str(poc)) == []
+
+    # Changed after generation, it is no page the wizard wrote.
+    (poc / "app.py").write_bytes(_earlier_page("app.py") + b"print('one more thing')\n")
+    assert package_problems(str(poc)) == [_changed("app.py")]
+
+
+def test_files_of_two_releases_together_are_not_a_page_the_wizard_wrote(tmp_path, monkeypatch):
+    """Each release shipped its app.py with its own index.html: a mix never ran together."""
+    from wizard_api.services import poc_service
+
+    poc = _page_package(tmp_path)
+    (poc / "app.py").write_bytes(_earlier_page("app.py", "0.5"))
+    (poc / "ui" / "index.html").write_bytes(_earlier_page("ui/index.html", "0.9"))
+    monkeypatch.setattr(poc_service, "TEST_PAGE_VERSIONS", _released("0.5", "0.9"))
+    assert len(package_problems(str(poc))) == 1
+
+
+def test_a_page_that_no_release_shipped_is_refused(tmp_path, monkeypatch):
+    """Only released pages are listed: a version from between two releases is not."""
+    from wizard_api.services import poc_service
+
+    poc = _page_package(tmp_path)
+    for relative in ("app.py", "ui/index.html"):
+        (poc / relative).write_bytes(_earlier_page(relative, "between"))
+    monkeypatch.setattr(poc_service, "TEST_PAGE_VERSIONS", _released("0.5"))
+    assert package_problems(str(poc)) == [_changed("app.py"), _changed("ui/index.html")]
+
+
+def test_the_list_keeps_its_releases_without_their_tags(monkeypatch):
+    """The upstream repository takes the releases in without their tags: writing the list
+    there must not drop the pages of earlier packages."""
+    import importlib.util
+
+    import pytest
+    from wizard_api.services.test_page_versions import TEST_PAGE_VERSIONS
+
+    path = Path(__file__).parents[1] / "scripts" / "test_page_versions.py"
+    if not path.is_file():
+        pytest.skip("the script is not in the test image")
+    spec = importlib.util.spec_from_file_location("write_test_page_versions", path)
+    script = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(script)
+    monkeypatch.setattr(script, "_git", lambda *args: b"")
+    released = {page for page, origin in script.releases().items() if origin != "this branch"}
+    assert len(released) >= 3
+    assert released <= TEST_PAGE_VERSIONS
+    assert len(TEST_PAGE_VERSIONS - released) <= 1  # the page of this branch
+
+
+def test_the_list_of_pages_has_the_current_templates():
+    """Changing a page template without running scripts/test_page_versions.py would
+    leave the packages generated with it refused after the next change."""
+    import hashlib
+
+    import pytest
+
+    pytest.importorskip("solution_wizard.scaffolder")
+    from solution_wizard.scaffolder import TEMPLATES_DIR, TEST_PAGE_TEMPLATES
+    from wizard_api.services.test_page_versions import TEST_PAGE_FILES, TEST_PAGE_VERSIONS
+
+    assert set(TEST_PAGE_FILES) == set(TEST_PAGE_TEMPLATES)
+    current = tuple(
+        hashlib.sha256(
+            (TEMPLATES_DIR / TEST_PAGE_TEMPLATES[name]).read_bytes().replace(b"\r\n", b"\n")
+        ).hexdigest()
+        for name in TEST_PAGE_FILES
+    )
+    assert current in TEST_PAGE_VERSIONS, (
+        "a page template changed: run implementation_layer/wizard_api/scripts/"
+        "test_page_versions.py and commit what it writes"
+    )
+
+
+# ---------------------------------------------------------------------------
+# The page shows sources: the run must write them
+# ---------------------------------------------------------------------------
+
+
+def _page(poc: str, *, evidence: bool) -> None:
+    ui = Path(poc) / "ui"
+    ui.mkdir()
+    page = {"view": "extraction", "evidence": evidence, "out_of_scope": ""}
+    (ui / "solution.json").write_text(json.dumps({"page": page}), encoding="utf-8")
+
+
+TRACING_ENTRYPOINT = WIRED_ENTRYPOINT + (
+    "trace_path = output_dir / f'{input_file.stem}_source_trace.json'\n"
+)
+
+
+def test_a_page_that_shows_sources_needs_a_run_that_writes_them(tmp_path):
+    poc = _package(tmp_path)
+    _page(poc, evidence=True)
+
+    problems = package_problems(poc)
+
+    assert any("_source_trace.json" in problem for problem in problems), problems
+
+
+def test_a_run_that_writes_the_trace_file_is_no_problem(tmp_path):
+    poc = _package(tmp_path, entrypoint=TRACING_ENTRYPOINT)
+    _page(poc, evidence=True)
+    assert package_problems(poc) == []
+
+
+def test_the_trace_may_be_written_by_a_module_beside_the_entrypoint(tmp_path):
+    poc = _package(tmp_path)
+    (Path(poc) / "tracing.py").write_text("NAME = 'x_source_trace.json'\n", encoding="utf-8")
+    _page(poc, evidence=True)
+    assert package_problems(poc) == []
+
+
+def test_a_page_without_sources_or_without_a_page_needs_no_trace(tmp_path):
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    with_page = _package(tmp_path / "a")
+    _page(with_page, evidence=False)
+    assert package_problems(with_page) == []
+    assert package_problems(_package(tmp_path / "b")) == []
+
+
+def test_a_scaffolded_page_package_whose_run_writes_no_trace_is_reported(tmp_path):
+    # Review finding 1: app.py names the trace file itself, which hid every case.
+    import pytest
+
+    pytest.importorskip("solution_wizard.scaffolder")
+    from solution_wizard.blueprint import Blueprint
+    from solution_wizard.scaffolder import TEMPLATES_DIR, scaffold_poc
+
+    example = TEMPLATES_DIR.parent.parent / "examples" / "document_extraction_blueprint.json"
+    blueprint = Blueprint.from_file(example)
+    spec = {**blueprint.technical_spec, "ui": {"include": True, "evidence": True}}
+    poc = scaffold_poc(blueprint.model_copy(update={"technical_spec": spec}), tmp_path)["poc_dir"]
+    (poc / "run_poc.py").write_text(WIRED_ENTRYPOINT, encoding="utf-8")
+
+    problems = package_problems(str(poc))
+
+    assert any("_source_trace.json" in problem for problem in problems), problems
+
+
+def test_a_trace_written_by_a_module_in_a_subfolder_counts(tmp_path):
+    # Review finding 6: only the top level was read.
+    poc = _package(tmp_path)
+    (Path(poc) / "pipeline").mkdir()
+    (Path(poc) / "pipeline" / "trace.py").write_text(
+        "NAME = 'x_source_trace.json'\n", encoding="utf-8"
+    )
+    _page(poc, evidence=True)
+    assert package_problems(poc) == []
+
+
+def test_an_unreadable_page_description_is_no_trace_problem(tmp_path):
+    poc = _package(tmp_path)
+    (Path(poc) / "ui").mkdir()
+    (Path(poc) / "ui" / "solution.json").write_text("{not json", encoding="utf-8")
+    assert package_problems(poc) == []

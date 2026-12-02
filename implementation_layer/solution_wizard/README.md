@@ -485,7 +485,7 @@ solution_wizard/
 | `poc/prompts/extraction_requirements.md` | Agent (SKILL.md) | Domain-specific field definitions, language cues, output policy |
 | `run_poc.py` for audio, document, or RAG pattern | `scaffolder.py` via per-pattern template | LLMJudge section injected when judge is in the blueprint; PDF block injected when `output_types` includes `"pdf"` |
 | `run_poc.py` for custom/composed pipelines | Agent (SKILL.md) + `scaffolder.py` | Wiring TODOs filled from component reference cards; PDF block injected when requested |
-| `poc/pdf_report.py` | `scaffolder.py` (copied from `_common/pdf_report.py.tmpl`) | Only present when `output_types` includes `"pdf"`. ReportLab renderer: dict/list[dict] → key/value tables with nested sub-tables; str → titled sections. Writes `output/result_report.pdf` alongside the JSON. |
+| `poc/pdf_report.py` | `scaffolder.py` (copied from `_common/pdf_report.py.tmpl`) | Only present when `output_types` includes `"pdf"`. ReportLab renderer: dict/list[dict] → key/value tables with nested sub-tables (a value too tall for a row: a section of its own); str → titled sections. Writes `output/result_report.pdf` alongside the JSON. |
 | `workflow.mmd` | `visualizer.py` (deterministic) | Mermaid flowchart from `workflow.steps` |
 | `workflow.bpmn` + `visualizations.bpmn_mapping` | `bpmn_generator.py` (deterministic) | BPMN 2.0 model from `workflow` + `artifacts` + `business_process` + enrichment conventions; the agent authors meaning into the JSON (`business_process`), Python renders the diagram |
 | `evals/run_basic_eval.py` | `scaffolder.py` | Per `evaluation.eval_framework` from blueprint |

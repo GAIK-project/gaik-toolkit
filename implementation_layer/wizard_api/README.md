@@ -247,13 +247,15 @@ server_owned_metadata`, so a successful run cannot be forged into existence.
 
 ## Case limits
 
-A case holds at most 20 input files and 200 MB. A session's cases share one
-volume with every other session, so the session is bounded as a whole too:
+A case holds at most 20 input files and 200 MB, and so do the files a user adds
+to the PoC tab's test data (the wizard's own example inputs there take none of
+that room). A session shares one volume with every other session, so its input
+is bounded as a whole too:
 
 | Variable | Default | Bounds |
 |---|---|---|
 | `WIZARD_MAX_CASES_PER_SESSION` | `100` | cases a session may open |
-| `WIZARD_MAX_SESSION_INPUT_MB` | `1024` | input of all the session's cases together |
+| `WIZARD_MAX_SESSION_INPUT_MB` | `1024` | input of the session's open cases and its PoC test files together |
 
 Size them to the sessions volume (5 GiB on Rahti). Both are checked under a
 session-wide lock, so requests at the same time cannot pass them together.
@@ -350,6 +352,9 @@ not the provider's bill, which keeps its own cap as the hard limit.
   user's spend never resets; the month's starts again each calendar month. To
   start a user or the deployment again (between two events, say), delete their
   rows from `usage_totals`, by `scope` and `key`.
+- A resumed agent's CLI goes on from the cost in its transcript, so what the
+  conversation cost before is taken off what it reports (`transcript_cost`): it was
+  charged already.
 - Counting starts when revision 003 is applied: spend before it is not known,
   and the sessions users already have in progress count against their limit.
 - Before an agent is woken, a reached cap, or one that leaves less than
@@ -674,13 +679,17 @@ any model API key. It checks that:
   built from those types, the guard refuses a disallowed tool, a path outside
   the session and a shell operator, and lets an allowed call through.
 
-To upgrade: change the pin, reinstall, run the test, and read the SDK's
+`tests/test_resumed_agent_cost.py` runs the bundled CLI against a stand-in for the
+model's API, also without a key: the usage caps read the cost a resume goes on from
+in the CLI's transcript, which is not a documented format.
+
+To upgrade: change the pin, reinstall, run both tests, and read the SDK's
 changelog for hook changes the test cannot see (for example a new hook event
 that runs tools). Do not loosen the test to make a new version pass; fix the
 guard or its wiring first.
 
 ```bash
-uv run --with-editable ../solution_wizard pytest -q tests/test_agent_sdk_contract.py
+uv run --with-editable ../solution_wizard pytest -q tests/test_agent_sdk_contract.py tests/test_resumed_agent_cost.py
 ```
 
 ## Model

@@ -60,6 +60,20 @@ describe("updateSession (Supabase sign-in)", () => {
     expect(res.headers.get("location")).toBe("https://wizard.example.test/login?error=pending");
   });
 
+  it("lets a waiting account through within WIZARD_SUPABASE_PENDING_HOURS of sign-up", async () => {
+    configure();
+    vi.stubEnv("WIZARD_SUPABASE_PENDING_HOURS", "48");
+    state.row = { status: "pending", email: "ada@gaik.local" };
+    state.user = { ...confirmed, created_at: new Date(Date.now() - 3_600_000).toISOString() };
+    expect((await updateSession(request("/"))).headers.get("location")).toBeNull();
+    forgetAccessReads();
+    state.user = { ...confirmed, created_at: new Date(Date.now() - 49 * 3_600_000).toISOString() };
+    expect((await updateSession(request("/"))).headers.get("location")).toBe(
+      "https://wizard.example.test/login?error=pending",
+    );
+    expect((await updateSession(request("/api/sessions"))).status).toBe(401);
+  });
+
   it("sends an anonymous visitor to the login page and leaves the login page open", async () => {
     configure();
     expect((await updateSession(request("/"))).headers.get("location")).toBe(
