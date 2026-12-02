@@ -140,6 +140,36 @@ def test_a_second_main_file_is_refused_where_the_run_reads_one(tmp_path, example
         served.close()
 
 
+def test_an_input_that_takes_any_file_takes_a_second_one_too(tmp_path):
+    poc = _scaffold(tmp_path, blueprint("document_extraction_blueprint.json"))
+    path = poc / "ui/solution.json"
+    described = json.loads(path.read_text(encoding="utf-8"))
+    described["inputs"].append({"kind": "file", "label": "Any", "extensions": [], "multiple": True})
+    path.write_text(json.dumps(described), encoding="utf-8")
+    served = Page(poc)
+    try:
+        # The page keeps both, as two inputs take a .pdf: the server takes both too.
+        status, answer = served.run(files=[("a.pdf", b"one"), ("b.pdf", b"two")])
+        assert status == 200, answer
+    finally:
+        served.close()
+
+
+def test_an_input_of_any_file_that_takes_one_refuses_a_second(tmp_path):
+    poc = _scaffold(tmp_path, blueprint("document_extraction_blueprint.json"))
+    path = poc / "ui/solution.json"
+    described = json.loads(path.read_text(encoding="utf-8"))
+    described["inputs"] = [{"kind": "file", "label": "Any", "extensions": [], "multiple": False}]
+    path.write_text(json.dumps(described), encoding="utf-8")
+    served = Page(poc)
+    try:
+        # The page keeps the last one: the server refuses two.
+        status, refused = served.run(files=[("a.pdf", b"one"), ("b.txt", b"two")])
+        assert status == 400 and refused["error"]["code"] == "one_file", refused
+    finally:
+        served.close()
+
+
 def test_a_search_still_takes_several_documents(tmp_path):
     served = Page(_scaffold(tmp_path, blueprint("rag_workflow_blueprint.json")))
     try:

@@ -615,11 +615,19 @@ class Solution:
             return {str(e).lower() for e in found} if isinstance(found, list) else set()
 
         for item in inputs:
-            own = endings(item)
-            if item.get("multiple") is not False or not own:
+            if item.get("multiple") is not False:
                 continue
-            others = set().union(*(endings(i) for i in inputs if i is not item))
-            ones = [n for n in names if Path(n).suffix.lower() in own - others]
+            rest = [i for i in inputs if i is not item]
+            if any(not endings(i) for i in rest):
+                continue  # another input takes any file, this one too
+            own = endings(item)  # none: any file
+            others = set().union(*(endings(i) for i in rest))
+            ones = [
+                n
+                for n in names
+                if (not own or Path(n).suffix.lower() in own)
+                and Path(n).suffix.lower() not in others
+            ]
             if len(ones) > 1:
                 raise RefusalError(
                     400,

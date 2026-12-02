@@ -30,7 +30,7 @@ TEST_PAGE_VERSIONS: frozenset[tuple[str, ...]] = frozenset(
         ),
         # this branch
         (
-            "bb7f84ce689e78e4876dc81de2d285697616c648ffcf2f30ac3d498eb6c844d3",
+            "ae7dd2f19a360c3b158411f0b25e5fd9af8641af7f07e57fbafc4acaa0e7a824",
             "1efe05bb98ae4422dfde731f0bb0150444396a7930461f152592aa7d85b96743",
         ),
     }
