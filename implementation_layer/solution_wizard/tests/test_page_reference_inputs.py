@@ -121,6 +121,25 @@ def test_an_example_lookup_is_no_document_to_ask_of(tmp_path):
         served.close()
 
 
+@pytest.mark.parametrize("example,primary", PATTERNS[:2])
+def test_a_second_main_file_is_refused_where_the_run_reads_one(tmp_path, example, primary):
+    served = Page(_scaffold(tmp_path, blueprint(example)))
+    try:
+        second = f"b_{primary}"
+        status, refused = served.run(
+            files=[(primary, b"first"), (second, b"second"), ("clients.csv", b"id\n")]
+        )
+        assert status == 400 and refused["error"]["code"] == "one_file", refused
+        assert primary in refused["error"]["message"] and second in refused["error"]["message"]
+        # Several lookups beside one main file are taken.
+        status, answer = served.run(
+            files=[(primary, b"first"), ("a.csv", b"id\n"), ("b.csv", b"id\n")]
+        )
+        assert status == 200, answer
+    finally:
+        served.close()
+
+
 def test_a_search_still_takes_several_documents(tmp_path):
     served = Page(_scaffold(tmp_path, blueprint("rag_workflow_blueprint.json")))
     try:

@@ -603,6 +603,31 @@ class Solution:
             return list(names)
         return [name for name in names if Path(name).suffix.lower() in endings]
 
+    def _check_one_each(self, names: list[str]) -> None:
+        """Refuse a second file of an input that takes one (``"multiple": false``): the
+        run reads one, and the result would not say that the other was left out. A file
+        that another input takes as well is not counted, as the page does not either."""
+        inputs = self.description().get("inputs")
+        inputs = [i for i in inputs if isinstance(i, dict)] if isinstance(inputs, list) else []
+
+        def endings(item: dict) -> set[str]:
+            found = item.get("extensions")
+            return {str(e).lower() for e in found} if isinstance(found, list) else set()
+
+        for item in inputs:
+            own = endings(item)
+            if item.get("multiple") is not False or not own:
+                continue
+            others = set().union(*(endings(i) for i in inputs if i is not item))
+            ones = [n for n in names if Path(n).suffix.lower() in own - others]
+            if len(ones) > 1:
+                raise RefusalError(
+                    400,
+                    "one_file",
+                    f"Send only one of {', '.join(ones)}: this solution takes one at a time "
+                    f"({item.get('label') or 'its main file'}).",
+                )
+
     def status(self) -> dict:
         started, log_path = self._started, self._log_path
         if started is None or log_path is None:
@@ -762,6 +787,7 @@ class Solution:
             taken.add(name.lower())
             uploads.append((name, content))
             sent.append(name)
+        self._check_one_each(sent)
         # The RAG entrypoint reads a text file beside the documents as its questions,
         # one a line, when the run has no terminal; a pasted text is an input file.
         for field, filename in typed:
