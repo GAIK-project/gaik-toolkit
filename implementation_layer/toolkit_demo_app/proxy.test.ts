@@ -81,6 +81,8 @@ let overLimit: string[] = [];
 // A backend reply as a stream of events, when a test sets one.
 let backendEvents: string | null = null;
 let backendHeaders: Headers | null = null;
+// When set, the backend gives no answer before the runtime's own timeout.
+let backendTimesOut = false;
 // The signed-in user's access_requests row.
 let accessRow = { status: "approved", wizard_access: false };
 
@@ -127,6 +129,8 @@ beforeAll(() => {
     }
     backendCalls += 1;
     backendHeaders = new Headers(init?.headers);
+    if (backendTimesOut)
+      throw new DOMException("The operation timed out.", "TimeoutError");
     if (backendEvents !== null)
       return new Response(backendEvents, {
         headers: { "content-type": "text/event-stream" },
@@ -149,6 +153,7 @@ beforeEach(() => {
   backendCalls = 0;
   backendHeaders = null;
   backendEvents = null;
+  backendTimesOut = false;
   overLimit = [];
   delete user.email;
   accessRow = { status: "approved", wizard_access: false };
@@ -768,6 +773,25 @@ test("an unreachable backend is reported with an id, not the connection error", 
   expect(error).toContain("error id");
   expect(error).not.toContain("ECONNREFUSED");
   expect(error).not.toContain("10.1.2.3");
+});
+
+test("a run the API does not answer in time names the picked model", async () => {
+  backendTimesOut = true;
+  const response = await proxy(
+    new NextRequest("https://demo.test/api/extract", {
+      method: "POST",
+      headers: {
+        cookie: sessionCookie("r1", fresh()),
+        "x-gaik-server-model": "aitta:google/gemma-4-31b-it",
+      },
+    }),
+  );
+  expect(response.status).toBe(504);
+  const body = await response.json();
+  expect(body.error).toStartWith("Gemma 4 31B on CSC Aitta did not finish");
+  // The pages read `detail`, the proxy's other refusals `error`.
+  expect(body.detail).toBe(body.error);
+  expect(backendCalls).toBe(1);
 });
 
 test("the generic proxy does not pass on the report run header", async () => {
