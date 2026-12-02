@@ -5,6 +5,7 @@ import {
   forgetAccessReads,
   devAuthActive,
   hasWizardAccess,
+  pendingHours,
   rowGrantsAccess,
   supabaseAuthEnabled,
   supabaseSettings,
@@ -87,17 +88,30 @@ describe("supabase sign-in settings", () => {
 
 describe("who may use the wizard", () => {
   it("a row lets its user in only once the demo has approved it", () => {
-    expect(rowGrantsAccess({ status: "approved" })).toBe(true);
-    expect(rowGrantsAccess({ status: "approved", wizard_access: true })).toBe(true);
+    const ada = "ada@example.test";
+    expect(rowGrantsAccess({ status: "approved", email: ada }, ada)).toBe(true);
+    expect(rowGrantsAccess({ status: "approved", wizard_access: true, email: ada }, ada)).toBe(true);
     // The demo's first-wizard grant opens nothing without approval.
-    expect(rowGrantsAccess({ status: "pending", wizard_access: true })).toBe(false);
-    expect(rowGrantsAccess({ status: "rejected", wizard_access: true })).toBe(false);
-    expect(rowGrantsAccess({ status: "pending", wizard_access: false })).toBe(false);
-    expect(rowGrantsAccess(null)).toBe(false);
+    expect(rowGrantsAccess({ status: "pending", wizard_access: true, email: ada }, ada)).toBe(false);
+    expect(rowGrantsAccess({ status: "rejected", wizard_access: true, email: ada }, ada)).toBe(false);
+    expect(rowGrantsAccess({ status: "pending", wizard_access: false, email: ada }, ada)).toBe(false);
+    expect(rowGrantsAccess(null, ada)).toBe(false);
+  });
+
+  it("an approval holds only for the address it was given to", async () => {
+    const ada = "ada@example.test";
+    expect(rowGrantsAccess({ status: "approved", email: " Ada@Example.test " }, ada)).toBe(true);
+    expect(rowGrantsAccess({ status: "approved", email: "eve@example.test" }, ada)).toBe(false);
+    expect(rowGrantsAccess({ status: "approved", email: null }, ada)).toBe(false);
+    expect(rowGrantsAccess({ status: "approved" }, ada)).toBe(false);
+    // An account that changed its address after approval is not let in under the new one.
+    const c = client({ status: "approved", email: ada });
+    expect(await access(c, { ...confirmed, email: "ada.new@example.test" }, byRows)).toBe(false);
+    expect(c.query.select).toHaveBeenCalledWith("status, wizard_access, email");
   });
 
   it("lets in a confirmed account whose own row is approved", async () => {
-    const c = client({ status: "approved", wizard_access: false });
+    const c = client({ email: "ada@example.test", status: "approved", wizard_access: false });
     expect(await access(c, confirmed, byRows)).toBe(true);
     expect(c.from).toHaveBeenCalledWith("access_requests");
     expect(c.query.eq).toHaveBeenCalledWith("user_id", "u1");
@@ -107,18 +121,18 @@ describe("who may use the wizard", () => {
     expect(await access(client({ status: "pending" }), confirmed, byRows)).toBe(false);
     expect(await access(client(null), confirmed, byRows)).toBe(false);
     expect(
-      await access(client({ status: "approved" }, { message: "denied" }), confirmed, byRows),
+      await access(client({ email: "ada@example.test", status: "approved" }, { message: "denied" }), confirmed, byRows),
     ).toBe(false);
   });
 
   it("refuses an address that is not confirmed, whatever its row says", async () => {
-    const c = client({ status: "approved" });
+    const c = client({ email: "ada@example.test", status: "approved" });
     expect(await access(c, { ...confirmed, email_confirmed_at: null }, byRows)).toBe(false);
     expect(c.from).not.toHaveBeenCalled();
   });
 
   it("without access_requests only the listed addresses get in", async () => {
-    const c = client({ status: "approved" });
+    const c = client({ email: "ada@example.test", status: "approved" });
     expect(await access(c, confirmed, env({}))).toBe(false);
     expect(
       await access(c, confirmed, env({ WIZARD_ALLOWED_EMAILS: "ada@example.test" })),
@@ -136,12 +150,74 @@ describe("who may use the wizard", () => {
   });
 });
 
+describe("a waiting account's time in the wizard (WIZARD_SUPABASE_PENDING_HOURS)", () => {
+  const SIGNED_UP = Date.parse("2026-12-01T08:00:00Z");
+  const HOUR = 3_600_000;
+  const ada = { ...confirmed, created_at: "2026-12-01T08:00:00Z" };
+  const pending = { status: "pending", wizard_access: false, email: "ada@example.test" };
+  const open = env({ WIZARD_SUPABASE_ACCESS: "access_requests", WIZARD_SUPABASE_PENDING_HOURS: "48" });
+  const at = (row: unknown, now: number, user: unknown = ada, e = open, error: unknown = null) => {
+    forgetAccessReads();
+    return hasWizardAccess(client(row, error) as never, user as never, e, now);
+  };
+
+  it("is off unless it is a whole number above 0", () => {
+    expect(pendingHours(env({}))).toBe(0);
+    for (const value of ["", "0", "-5", "1.5", "48h", "soon", "Infinity"])
+      expect(pendingHours(env({ WIZARD_SUPABASE_PENDING_HOURS: value }))).toBe(0);
+    expect(pendingHours(env({ WIZARD_SUPABASE_PENDING_HOURS: " 48 " }))).toBe(48);
+    // A slip of the keyboard does not open it for years.
+    for (const value of ["721", "4800000", "9".repeat(400)])
+      expect(pendingHours(env({ WIZARD_SUPABASE_PENDING_HOURS: value }))).toBe(720);
+  });
+
+  it("lets a pending account in until the hours have passed, and not after", async () => {
+    expect(await at(pending, SIGNED_UP)).toBe(true);
+    expect(await at(pending, SIGNED_UP + 48 * HOUR - 1)).toBe(true);
+    expect(await at(pending, SIGNED_UP + 48 * HOUR)).toBe(false);
+  });
+
+  it("refuses a pending account while it is off", async () => {
+    expect(await at(pending, SIGNED_UP, ada, byRows)).toBe(false);
+    expect(
+      await at(pending, SIGNED_UP, ada, env({ WIZARD_SUPABASE_PENDING_HOURS: "48" })),
+    ).toBe(false);
+  });
+
+  it("opens nothing for a rejected, missing or unreadable row", async () => {
+    expect(await at({ ...pending, status: "rejected" }, SIGNED_UP)).toBe(false);
+    expect(await at({ ...pending, status: null }, SIGNED_UP)).toBe(false);
+    expect(await at(null, SIGNED_UP)).toBe(false);
+    expect(await at(pending, SIGNED_UP, ada, open, { message: "denied" })).toBe(false);
+  });
+
+  it("needs a confirmed address, the row's own address and a known sign-up time", async () => {
+    expect(await at(pending, SIGNED_UP, { ...ada, email_confirmed_at: null })).toBe(false);
+    expect(await at(pending, SIGNED_UP, { ...ada, email: "ada.new@example.test" })).toBe(false);
+    expect(await at(pending, SIGNED_UP, { ...ada, created_at: undefined })).toBe(false);
+    expect(await at(pending, SIGNED_UP, { ...ada, created_at: "yesterday" })).toBe(false);
+  });
+
+  it("an approved account stays in after the hours", async () => {
+    expect(await at({ ...pending, status: "approved" }, SIGNED_UP + 1000 * HOUR)).toBe(true);
+  });
+
+  it("is kept like an approval, but never past its own end", async () => {
+    forgetAccessReads();
+    const c = client(pending);
+    const nearEnd = SIGNED_UP + 48 * HOUR - 10_000;
+    expect(await hasWizardAccess(c as never, ada, open, nearEnd)).toBe(true);
+    expect(await hasWizardAccess(c as never, ada, open, nearEnd + 9_000)).toBe(true);
+    expect(c.from).toHaveBeenCalledTimes(1);
+    expect(await hasWizardAccess(c as never, ada, open, nearEnd + 10_000)).toBe(false);
+  });
+});
 
 describe("an approval is taken as read for a while", () => {
   const T0 = 1_700_000_000_000;
 
   it("asks the demo once, then again after the time", async () => {
-    const c = client({ status: "approved" });
+    const c = client({ email: "ada@example.test", status: "approved" });
     expect(await hasWizardAccess(c as never, confirmed, byRows, T0)).toBe(true);
     expect(await hasWizardAccess(c as never, confirmed, byRows, T0 + 59_000)).toBe(true);
     expect(c.from).toHaveBeenCalledTimes(1);
@@ -152,13 +228,13 @@ describe("an approval is taken as read for a while", () => {
   it("keeps no refusal, so an approval is seen at once", async () => {
     const waiting = client({ status: "pending" });
     expect(await hasWizardAccess(waiting as never, confirmed, byRows, T0)).toBe(false);
-    const approved = client({ status: "approved" });
+    const approved = client({ email: "ada@example.test", status: "approved" });
     expect(await hasWizardAccess(approved as never, confirmed, byRows, T0 + 1_000)).toBe(true);
     expect(approved.from).toHaveBeenCalledTimes(1);
   });
 
   it("still needs a confirmed address, and keeps nothing with the time set to 0", async () => {
-    const c = client({ status: "approved" });
+    const c = client({ email: "ada@example.test", status: "approved" });
     await hasWizardAccess(c as never, confirmed, byRows, T0);
     expect(
       await hasWizardAccess(c as never, { ...confirmed, email_confirmed_at: null }, byRows, T0),

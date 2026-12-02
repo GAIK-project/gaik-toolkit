@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+import functools
 import logging
+import typing
 from typing import Any
+
+from pydantic import BaseModel
 
 from wizard_api.services import ai_marking, artifact_sync
 
@@ -107,7 +111,9 @@ _ARTIFACTS_PREFIX = "artifacts."
 def named_mapping(mapping: dict[str, Any], drawn_from: dict[str, Any]) -> dict[str, Any]:
     """``mapping`` with what the editor needs beside the paths: each lane's
     ``participant_id`` (the id lane operations take, derived lanes included),
-    each step's ``performed_by`` ("" when its type decides its lane), each
+    each step's ``performed_by`` ("" when its type decides its lane) and its
+    ``inputs`` and ``outputs`` (artifact ids, which the editor reads to offer
+    only moves that keep each step after the step that makes its data), each
     business decision's ``decision`` (its id, name, step and branches, which
     the decision dialog edits), and the ``exception`` of each element that
     draws a rework or rejection path (its id, name, step, condition and
@@ -150,8 +156,15 @@ def named_mapping(mapping: dict[str, Any], drawn_from: dict[str, Any]) -> dict[s
             i = _index(path, "workflow.steps")
             if i is not None and i < len(steps) and isinstance(steps[i], dict):
                 entry["performed_by"] = str(steps[i].get("performed_by") or "")
+                entry["inputs"] = _ids(steps[i].get("inputs"))
+                entry["outputs"] = _ids(steps[i].get("outputs"))
         named[element_id] = entry
     return named
+
+
+def _ids(value: Any) -> list[str]:
+    """A step's ``inputs`` or ``outputs`` as artifact ids: text items of a list only."""
+    return [item for item in value if isinstance(item, str)] if isinstance(value, list) else []
 
 
 def _exception_entry(exception: dict[str, Any]) -> dict[str, Any]:
@@ -253,7 +266,15 @@ def _render_draft(
         return None
     try:
         blueprint = Blueprint.model_validate(draft)
-    except Exception:  # noqa: BLE001 - a draft the model refuses falls back
+    except Exception as exc:  # noqa: BLE001 - a draft the model refuses falls back
+        # The reduced drawing has no manual steps, decisions or message flows:
+        # say why the diagram lost them. Where, not what: the draft quotes the
+        # user's documents.
+        logger.warning(
+            "the agent's draft is no valid blueprint (%s); the diagram is drawn from the "
+            "reduced blueprint without its manual steps, decisions and message flows",
+            _where(exc),
+        )
         return None
     # The mapping is the one of this drawing: a stored one may be from before an edit.
     visualizations = dict(blueprint.visualizations or {})
@@ -266,6 +287,50 @@ def _render_draft(
     )
     mapping = dict(blueprint.visualizations.get("bpmn_mapping") or {})
     return xml, mapping, draft
+
+
+def _where(exc: Exception) -> str:
+    """The kind of ``exc`` and, for a validation error, how many errors and where
+    the first is. Nothing of the draft's text: a location keeps only list indexes
+    and the blueprint's own field names, and anything else (the key of a mapping,
+    which the agent may take from a file's name) is told as ``<key>``."""
+    errors = getattr(exc, "errors", None)
+    if not callable(errors):
+        return type(exc).__name__
+    try:
+        found = errors()
+    except Exception:  # noqa: BLE001 - only the kind is told then
+        return type(exc).__name__
+    if not found:
+        return type(exc).__name__
+    fields = _blueprint_field_names()
+    loc = ".".join(
+        str(part) if isinstance(part, int) or part in fields else "<key>"
+        for part in found[0].get("loc") or ()
+    )
+    return f"{len(found)} error(s), the first at {loc or 'the top'}"
+
+
+@functools.cache
+def _blueprint_field_names() -> frozenset[str]:
+    """The field names (and aliases) of ``Blueprint`` and every model inside it."""
+    names: set[str] = set()
+    seen: set[type] = set()
+    pending: list[Any] = [Blueprint] if _SOLUTION_WIZARD_AVAILABLE else []
+    while pending:
+        annotation = pending.pop()
+        if isinstance(annotation, type) and issubclass(annotation, BaseModel):
+            if annotation in seen:
+                continue
+            seen.add(annotation)
+            for name, field in annotation.model_fields.items():
+                names.add(name)
+                if field.alias:
+                    names.add(field.alias)
+                pending.append(field.annotation)
+        else:
+            pending.extend(typing.get_args(annotation))
+    return frozenset(names)
 
 
 def with_session_layout(
@@ -355,6 +420,16 @@ def with_agent_process(
                 refs = [a for a in draft.get(key) or [] if a in draft_artifacts]
                 step[key] = refs
                 used.update(refs)
+        # The integration target the agent's own step sends to: the diagram then
+        # draws no "Submit to …" task beside it (the adapter rebuilds parameters).
+        params = draft.get("parameters")
+        target = params.get("integration_target") if isinstance(params, dict) else None
+        if isinstance(target, str) and target:
+            own = step.get("parameters")
+            step["parameters"] = {
+                **(own if isinstance(own, dict) else {}),
+                "integration_target": target,
+            }
     out["workflow"] = {**(v1.get("workflow") or {}), "steps": steps}
     if used:
         # Every artifact becomes a data object, so the ones the adapter made up

@@ -10,6 +10,7 @@ from datetime import UTC, datetime
 from types import SimpleNamespace
 
 import pytest
+from wizard_api.services import sandbox_runner
 from wizard_api.services.sandbox_runner import (
     CHECK_DEADLINE_SECONDS,
     CHECK_KIND,
@@ -549,6 +550,27 @@ def test_the_preflight_keeps_the_sandbox_limits_and_a_shorter_deadline():
     assert pod["initContainers"][0]["name"] == "fetch-poc"
 
 
+def _run_env(manifest):
+    container = manifest["spec"]["template"]["spec"]["containers"][0]
+    return {e["name"]: e for e in container.get("env") or []}
+
+
+def test_the_preflight_gets_no_model_key_but_keeps_the_endpoint():
+    """The package's code runs in it before any gate, and it calls no model."""
+    run = _run_env(render_job_manifest(SESSION, "run-1", IMAGE))
+    check = _run_env(render_job_manifest(SESSION, "run-1-chk", IMAGE, kind=CHECK_KIND))
+
+    assert "secretKeyRef" in run["AZURE_API_KEY"]["valueFrom"]
+    assert "valueFrom" not in check["AZURE_API_KEY"]
+    assert check["AZURE_API_KEY"]["value"] == sandbox_runner.PREFLIGHT_KEY_PLACEHOLDER
+    assert check["AZURE_ENDPOINT"] == run["AZURE_ENDPOINT"]
+    assert not any(
+        "secretKeyRef" in (e.get("valueFrom") or {})
+        for name, e in check.items()
+        if sandbox_runner._CREDENTIAL_ENV.search(name)
+    )
+
+
 def test_creating_a_preflight_names_it_apart_and_labels_it():
     batch = FakeBatch()
     rid = _runner(batch=batch).create_run(SESSION, kind=CHECK_KIND)
@@ -1005,3 +1027,25 @@ def test_a_runner_secret_that_is_not_a_secret_name_is_refused(monkeypatch, name)
     monkeypatch.setenv("WIZARD_POC_RUNNER_SECRET", name)
     with pytest.raises(SandboxNotConfiguredError, match="WIZARD_POC_RUNNER_SECRET"):
         render_job_manifest(SESSION, "r1", IMAGE)
+
+
+def test_a_runner_image_named_by_tag_is_reported_once(monkeypatch, caplog):
+    from wizard_api.services import sandbox_runner
+
+    monkeypatch.setattr(sandbox_runner, "_warned_unpinned_runner", set())
+    tagged = "registry.example/proj/runner:latest"
+    monkeypatch.setenv("WIZARD_POC_RUNNER_IMAGE", tagged)
+    with caplog.at_level("WARNING", logger=sandbox_runner.__name__):
+        assert sandbox_runner.runner_image() == tagged
+        assert sandbox_runner.runner_image() == tagged
+    assert [r.message for r in caplog.records].count(
+        "WIZARD_POC_RUNNER_IMAGE names a tag, not a digest: runs use whatever "
+        "that tag names when they start (deploy.sh pin fixes it)"
+    ) == 1
+
+    caplog.clear()
+    pinned = "registry.example/proj/runner@sha256:" + "0" * 64
+    monkeypatch.setenv("WIZARD_POC_RUNNER_IMAGE", pinned)
+    with caplog.at_level("WARNING", logger=sandbox_runner.__name__):
+        assert sandbox_runner.runner_image() == pinned
+    assert not caplog.records

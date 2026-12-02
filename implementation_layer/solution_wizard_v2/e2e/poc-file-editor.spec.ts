@@ -203,6 +203,10 @@ test.describe("PoC file editor", () => {
     const editor = await openFile(page, "README.md");
     // Documentation is not what a test run is tied to: no line about one.
     await expect(editor.getByTestId("poc-file-note")).toHaveCount(0);
+    // Markdown opens as clean rendered prose by default, with an Edit toggle.
+    await expect(editor.getByTestId("poc-file-preview")).toBeVisible();
+    await expect(editor.getByTestId("poc-file-preview").locator("h3")).toBeVisible();
+    await editor.getByTestId("poc-file-mode-source").click();
 
     await typeAtEnd(page, "Lisätty rivi.");
     await editor.getByTestId("poc-file-discard").click();
@@ -210,6 +214,11 @@ test.describe("PoC file editor", () => {
     await expect(editor).not.toHaveAttribute("data-dirty", "true");
 
     await typeAtEnd(page, "Toinen rivi.");
+    await editor.getByTestId("poc-file-mode-preview").click();
+    await expect(editor.getByTestId("poc-file-preview")).toContainText("Toinen rivi.");
+    await editor.getByTestId("poc-file-mode-source").click();
+    await expect(editor.locator(".cm-content")).toContainText("Toinen rivi.");
+    await editor.getByTestId("poc-file-mode-preview").click();
     await page.keyboard.press("ControlOrMeta+s");
     await expect(editor.getByTestId("poc-file-status")).toHaveText("Tallennettu");
     const saved = await (await page.request.get(`${FILE_URL}?path=README.md`)).json();
@@ -345,19 +354,91 @@ test.describe("PoC file editor", () => {
     await expect(editor.locator(".cm-content")).toHaveAttribute("contenteditable", "false");
   });
 
-  test("the AI marker is shown read-only, and what lies beside poc/ is not opened", async ({ page }) => {
+  test("the package's AI marker is shown read-only", async ({ page }) => {
     await fakePackage(page);
     await openPoc(page);
-    const tree = await openTree(page);
-    // The blueprint and the root marker are listed, not buttons.
-    await expect(tree.locator('li[data-path="use_case.blueprint.json"] button')).toHaveCount(0);
-    await expect(tree.locator('li[data-path="AI-GENERATED.json"] button')).toHaveCount(0);
 
     const editor = await openFile(page, "AI-GENERATED.json");
     await expect(editor.getByTestId("poc-file-note")).toHaveText("Vain luku: tätä tiedostoa ei muokata käsin.");
     await expect(editor.locator(".cm-content")).toContainText('"ai_generated": true');
     await expect(editor.locator(".cm-content")).toHaveAttribute("contenteditable", "false");
     await expect(editor.getByTestId("poc-file-save")).toHaveCount(0);
+  });
+
+  test("the files beside poc/, the blueprint and the diagrams included, open read-only", async ({ page }) => {
+    await fakePackage(page);
+    // The listing with a document beside poc/, as wizard_api gives it after the documentation phase.
+    await page.route(`${API}/poc/files`, (route) =>
+      route.fulfill({
+        json: {
+          generated: true,
+          ready: true,
+          problems: [],
+          files: FILES,
+          package_files: [...PACKAGE_FILES, "workflow.bpmn", "workflow.mmd", "docs/user_guide.md"],
+          version: "v1",
+        },
+      }),
+    );
+    const asked: string[] = [];
+    await page.route(
+      (url) => url.pathname === `/api/sessions/${SESSION}/solution/file`,
+      (route) => {
+        const path = new URL(route.request().url()).searchParams.get("path") ?? "";
+        asked.push(path);
+        const content: Record<string, string> = {
+          "docs/user_guide.md": "# User guide\n\nUpload one invoice per file.\n",
+          "use_case.blueprint.json": '{\n  "use_case": {"id": "invoices"}\n}\n',
+          "workflow.bpmn": '<?xml version="1.0"?>\n<bpmn:definitions id="d1"/>\n',
+          "workflow.mmd": "flowchart LR\n  upload --> extract\n",
+        };
+        return route.fulfill({
+          json: {
+            path,
+            content: content[path] ?? "",
+            digest: "d1",
+            bytes: 44,
+            editable: false,
+            read_only_reason: "file_read_only",
+            affects_package: false,
+          },
+        });
+      },
+    );
+    await openPoc(page);
+    const tree = await openTree(page);
+
+    await tree.locator('li[data-path="docs/user_guide.md"] button').click();
+    const viewer = page.getByTestId("poc-file-editor");
+    await expect(viewer).toBeVisible();
+    // Named by its place in the package, not under poc/.
+    await expect(viewer.locator("#poc-file-title")).toHaveText("docs/user_guide.md");
+    await expect(viewer.getByTestId("poc-file-note")).toHaveText("Vain luku: tätä tiedostoa ei muokata käsin.");
+    await expect(viewer.getByRole("heading", { name: "User guide" })).toBeVisible();
+    await expect(viewer.getByTestId("poc-file-save")).toHaveCount(0);
+    // Only the document was asked for (twice in development, where React runs the load twice).
+    expect(new Set(asked)).toEqual(new Set(["docs/user_guide.md"]));
+    await page.keyboard.press("Escape");
+    await expect(viewer).toHaveCount(0);
+
+    // The blueprint and the diagrams open the same way, as the package carries them.
+    for (const [path, text] of [
+      ["use_case.blueprint.json", '"use_case"'],
+      ["workflow.bpmn", "bpmn:definitions"],
+      ["workflow.mmd", "flowchart LR"],
+    ] as const) {
+      await tree.locator(`li[data-path="${path}"] button`).click();
+      const opened = page.getByTestId("poc-file-editor");
+      await expect(opened.locator("#poc-file-title")).toHaveText(path);
+      await expect(opened.getByTestId("poc-file-note")).toHaveText("Vain luku: tätä tiedostoa ei muokata käsin.");
+      await expect(opened.locator(".cm-content")).toContainText(text);
+      await expect(opened.getByTestId("poc-file-save")).toHaveCount(0);
+      await page.keyboard.press("Escape");
+      await expect(opened).toHaveCount(0);
+    }
+    expect(new Set(asked)).toEqual(
+      new Set(["docs/user_guide.md", "use_case.blueprint.json", "workflow.bpmn", "workflow.mmd"]),
+    );
   });
 
   test("an environment file with keys is neither read nor saved, and a path out of the package is refused", async ({

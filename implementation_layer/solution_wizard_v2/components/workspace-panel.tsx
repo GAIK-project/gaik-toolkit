@@ -2,7 +2,18 @@
 
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
-import { useEffect, useId, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import {
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type MouseEvent,
+  type ReactNode,
+} from "react";
+import { unsentBlueprintWaiting } from "@/lib/unsent-blueprint";
+import { useUnsentDraftsOwner } from "@/components/unsent-drafts";
 import type { Blueprint, BlueprintStepType } from "@/lib/mock-sessions";
 import {
   nextTabForStepChange,
@@ -43,6 +54,17 @@ import {
 } from "@/lib/poc-preflight";
 import { isSandboxBusy, preflightRetryDelayMs, retryAfterMs } from "@/lib/sandbox-busy";
 import { autoRunDecision, userInputs, type PocInputFile } from "@/lib/poc-auto-run";
+import type { AcceptedInput } from "@/lib/case-error";
+import {
+  evaluateInputReadiness,
+  explainRunInputError,
+  formatPocUploadError,
+  isAlwaysReadOnlyPackagePath,
+  keyPackageFiles,
+  normalizeAcceptedInputs,
+  normalizeExpectedInputs,
+  type ExpectedPocInput,
+} from "@/lib/poc-input-readiness";
 import { sourceTraceIn, sourcesForField } from "@/lib/poc-source-trace";
 import {
   CHAT_REFERENCE_EVENT,
@@ -78,6 +100,11 @@ import {
   recordRows,
   restoredRun,
   runEndMessage,
+  BROKEN_STREAM_POLLS,
+  BROKEN_STREAM_POLL_MS,
+  brokenStreamOutcome,
+  isFollowInterrupted,
+  type BrokenStreamOutcome,
   type PocRunOutput,
   type RunRecord,
   type ValueWords,
@@ -705,9 +732,8 @@ function WorkflowFlowTab({
 }
 
 type Tab = WorkspaceTab;
-/** One row of what to do after a test run that succeeded. */
-const NEXT_ROW =
-  "focus-inset flex w-full items-center gap-2.5 px-4 py-2.5 text-left text-sm font-medium text-text transition-colors hover:bg-surface-muted/70 active:bg-surface-muted";
+/** Starting the package's test page, as poc/README.md says it. */
+const TEST_PAGE_COMMANDS = "pip install -r requirements.txt\npython app.py";
 const NO_FIELDS: FieldSpec[] = [];
 /** The step of Gate 3 (PoC validation): a session past it has that gate approved. */
 const GATE_3_STEP = 11;
@@ -868,6 +894,16 @@ export function WorkspacePanel({
   // after "Done", so a draft not yet saved is still there on the next "Edit".
   const [blueprintEditing, setBlueprintEditing] = useState(false);
   const [editorMounted, setEditorMounted] = useState(false);
+  // A form draft kept as the page last went that the server does not hold
+  // (lib/unsent-blueprint): the form opens to take it back.
+  const draftsOwner = useUnsentDraftsOwner();
+  useEffect(() => {
+    if (!draftsOwner || !unsentBlueprintWaiting(sessionId, draftsOwner, blueprint)) return;
+    setEditorMounted(true);
+    setBlueprintEditing(true);
+    // On the session's load, with the blueprint it loaded with.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sessionId]);
   // The tab's two views: "Workflow steps" (the plan and its form) and "Full
   // blueprint" (the whole draft, components/full-blueprint-view).
   const [blueprintView, setBlueprintView] = useState<"steps" | "full">("steps");
@@ -1037,6 +1073,8 @@ export function WorkspacePanel({
   // The deployment package as its zip names its files (poc/...).
   const [pocFiles, setPocFiles] = useState<string[]>([]);
   const [pocWorkOnly, setPocWorkOnly] = useState<string[]>([]);
+  const [pocSupportsFrontend, setPocSupportsFrontend] = useState(false);
+  const [includeFrontend, setIncludeFrontend] = useState(false);
   // `ready`/`problems` come from the api's package check; see lib/poc-package-state.
   const [pocReady, setPocReady] = useState(false);
   const [pocProblems, setPocProblems] = useState<string[]>([]);
@@ -1045,10 +1083,22 @@ export function WorkspacePanel({
   // that, so the download is offered only then. Starts from the server's
   // knowledge and flips when a run in this view ends in "succeeded".
   const [pocInputs, setPocInputs] = useState<PocInputFile[]>([]);
+  const [expectedInputs, setExpectedInputs] = useState<ExpectedPocInput[]>([]);
+  const [acceptedInputs, setAcceptedInputs] = useState<AcceptedInput[]>([]);
+  const [inputsLoadError, setInputsLoadError] = useState(false);
+  const [inputsReload, setInputsReload] = useState(0);
+  const [sampleBusySlot, setSampleBusySlot] = useState<number | null>(null);
   // Whether the list above has been read: before that, an empty list says nothing.
   const [pocInputsRead, setPocInputsRead] = useState(false);
+  // The package the list, its slots and the accepted types were read for: its
+  // version, and how many times the wizard has begun or ended a reply. A reply
+  // can change what the version leaves out (ui/solution.json names the slots).
+  const [inputsReadFor, setInputsReadFor] = useState<string | null>(null);
+  const [replyTurns, setReplyTurns] = useState(0);
   const [inputBusy, setInputBusy] = useState(false);
   const [inputError, setInputError] = useState<string | null>(null);
+  // What the API removed from an image's file as it stored it (EXIF, XMP, ...).
+  const [inputNotice, setInputNotice] = useState<string | null>(null);
   const [runRecorded, setRunRecorded] = useState(hasSuccessfulRun);
   // Whether the wizard is replying (the chat says so): it may still be
   // writing the package, and a run started on a half-written one says nothing.
@@ -1099,6 +1149,7 @@ export function WorkspacePanel({
   const [pocRefresh, setPocRefresh] = useState(0);
   useEffect(() => {
     const onReplying = (e: Event) => {
+      setReplyTurns((n) => n + 1);
       const replying = Boolean((e as CustomEvent<boolean>).detail);
       chatActivity.current = chatReplyingChanged(chatActivity.current, replying);
       setWizardReplying(replying);
@@ -1141,6 +1192,8 @@ export function WorkspacePanel({
 
   // The package file open in the editor, by its path inside poc/; null for none.
   const [editorPath, setEditorPath] = useState<string | null>(null);
+  // A file beside poc/ open in the viewer (read only), by its name in the package.
+  const [solutionPath, setSolutionPath] = useState<string | null>(null);
   // The .env for the deployable package. The variables are read from the
   // package's .env.example; the values are typed here and stay in this
   // state: never stored, never sent, added to the downloaded zip in the
@@ -1208,17 +1261,23 @@ export function WorkspacePanel({
   }
   const envTyped = hasEnvValues(envValues, envExtra);
 
+  const deployableHref = `/api/sessions/${sessionId}/poc/deployable${
+    pocSupportsFrontend && includeFrontend ? "?include_frontend=true" : ""
+  }`;
+
   /** The deployable zip with poc/.env added in the browser, saved as a download. */
   async function downloadWithEnv() {
     if (envBusy) return;
     setEnvBusy(true);
     setEnvProblem(false);
     try {
-      const res = await fetch(`/api/sessions/${sessionId}/poc/deployable`, { cache: "no-store" });
+      const res = await fetch(deployableHref, { cache: "no-store" });
       if (!res.ok) throw new Error(`deployable ${res.status}`);
       const zip = new Uint8Array(await res.arrayBuffer());
       const { attachmentName, saveBytes, zipWithEnv } = await import("@/lib/zip-env");
-      const withEnv = await zipWithEnv(zip, composeEnv(envText, envValues, envExtra, envVariables));
+      const withEnv = envTyped
+        ? await zipWithEnv(zip, composeEnv(envText, envValues, envExtra, envVariables))
+        : zip;
       saveBytes(
         withEnv,
         attachmentName(res.headers.get("content-disposition"), `poc-${sessionId}-deployable.zip`),
@@ -1238,12 +1297,12 @@ export function WorkspacePanel({
   }
 
   // The finished solution's banner has the download and cannot see what is
-  // typed here: it asks first, and with a value typed this tab does the
-  // download, so there is one download and it always carries the values.
+  // typed here: it asks first, and with a value typed (or Next.js opt-in)
+  // this tab does the download so there is one download carrying the options.
   const bannerDownload = useRef<() => boolean>(() => false);
   useEffect(() => {
     bannerDownload.current = () => {
-      if (!envTyped) return false;
+      if (!envTyped && !(pocSupportsFrontend && includeFrontend)) return false;
       void downloadWithEnv();
       return true;
     };
@@ -1363,6 +1422,7 @@ export function WorkspacePanel({
         setPocProblems(state.problems);
         setPocFiles(state.packageFiles);
         setPocWorkOnly(state.workOnly);
+        setPocSupportsFrontend(state.supportsFrontend);
         setPocVersion(state.version);
         // The api's word on whether a run is recorded (#253). The server page
         // seeded this from the same field; a mock/older answer leaves it alone.
@@ -1380,6 +1440,7 @@ export function WorkspacePanel({
           setPocProblems([]);
           setPocFiles([]);
           setPocWorkOnly([]);
+          setPocSupportsFrontend(false);
         }
       });
     return () => {
@@ -1516,6 +1577,16 @@ export function WorkspacePanel({
   // The package's sample input, listed with the files: a document PoC run from
   // here stopped at "No PDF files found in sample_input" until someone put a
   // file there out of band (#239).
+  const inputsFor = `${pocVersion ?? ""}#${replyTurns}`;
+  // The list in hand is this package's own: one of an earlier package, or none
+  // at all, cannot say that every required input is there.
+  const inputsCurrent = pocInputsRead && inputsReadFor === inputsFor;
+  // A list that could not be read is asked for again with the package's own poll.
+  const inputsFailed = useRef(inputsLoadError);
+  inputsFailed.current = inputsLoadError;
+  useEffect(() => {
+    if (inputsFailed.current) setInputsReload((n) => n + 1);
+  }, [pocRefresh]);
   useEffect(() => {
     if (!pocActive || !pocGenerated) return;
     let cancelled = false;
@@ -1524,21 +1595,26 @@ export function WorkspacePanel({
         if (!r.ok) throw new Error(`poc/input ${r.status}`);
         return r.json();
       })
-      .then((d: { files?: PocInputFile[] }) => {
+      .then((d: { files?: PocInputFile[]; expected_inputs?: unknown; accepted_inputs?: unknown }) => {
         if (cancelled) return;
         setPocInputs(Array.isArray(d.files) ? d.files : []);
+        setExpectedInputs(normalizeExpectedInputs(d.expected_inputs));
+        setAcceptedInputs(normalizeAcceptedInputs(d.accepted_inputs));
+        setInputsLoadError(false);
         setPocInputsRead(true);
+        setInputsReadFor(inputsFor);
       })
       .catch(() => {
-        // Not read: an empty list here does not say the material changed.
+        // Keep the last known list so a transient failure does not look like
+        // uploaded files disappeared, and let the user retry.
         if (cancelled) return;
-        setPocInputs([]);
+        setInputsLoadError(true);
         setPocInputsRead(false);
       });
     return () => {
       cancelled = true;
     };
-  }, [pocActive, sessionId, pocStatus, pocGenerated]);
+  }, [pocActive, sessionId, pocStatus, pocGenerated, inputsFor, inputsReload]);
 
   const tabLabels: Record<Tab, string> = {
     json: t.wsTabJson,
@@ -1659,13 +1735,35 @@ export function WorkspacePanel({
 
   /** Follow a run's log stream to its end: from the start, or after a reload. */
   async function followRun(runId: string, started: boolean) {
+    if ((await readRunStream(runId, started)) === "ended") return;
+    if (started && (await settleBrokenStream(runId))) return;
+    setRunPhase("error");
+    setRunMessage(started ? t.pocRunInterrupted : t.pocRunError);
+  }
+
+  /** Read a run's log stream into the tab. "ended" once the tab shows how the
+   * run ended: its done frame, or an error frame that is the run's own end;
+   * also once another run has the tab, which this one's frames must not touch.
+   * The stream is still read to its end then, as that is where wizard_api
+   * records a run. "broken" when the stream could not be read, closed before its done frame,
+   * or said only that following the run broke (`run_stream_interrupted`); none
+   * of these says how the run went (#36). With `replay` the stream's lines take
+   * the place of those shown: a stream opened again gives the run's whole log. */
+  async function readRunStream(
+    runId: string,
+    started: boolean,
+    replay = false,
+  ): Promise<"ended" | "broken"> {
+    let ended = false;
+    let superseded = false;
     try {
       const res = await fetch(`/api/sessions/${sessionId}/runs/${runId}/stream`);
-      if (!res.ok || !res.body) throw new Error("stream failed");
+      if (!res.ok || !res.body) return "broken";
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
       // The base64 files block is for downloads, read by the api; not shown.
       const showLine = runLogLineFilter();
+      let replacing = replay;
       let buffer = "";
       for (;;) {
         const { done, value } = await reader.read();
@@ -1676,46 +1774,105 @@ export function WorkspacePanel({
         for (const frame of frames) {
           const line = frame.startsWith("data: ") ? frame.slice(6) : frame;
           if (!line.trim()) continue;
+          // A run started, or a package generated, while this stream was
+          // read (a finished run's, opened again after a reload): the tab is
+          // theirs now.
+          if (activeRunRef.current !== runId) {
+            superseded = true;
+            continue;
+          }
           const evt = JSON.parse(line);
           if (typeof evt.log === "string" && showLine(evt.log)) {
+            const fresh = replacing;
+            replacing = false;
             setRunLogs((prev) => {
-              const next = [...prev, evt.log];
+              const next = [...(fresh ? [] : prev), evt.log];
               return next.length > MAX_LOG_LINES ? next.slice(-MAX_LOG_LINES) : next;
             });
           }
           if (evt.error) {
+            if (isFollowInterrupted(evt)) return "broken";
             setRunPhase("error");
             setRunMessage(evt.message ?? (started ? t.pocRunInterrupted : t.pocRunError));
-            return;
+            return "ended";
           }
           if (evt.done) {
-            setRunPhase((evt.phase as RunPhase) ?? "failed");
-            setRunMessage(runEndMessage(evt));
-            // Not trusted for the deployable download: the api records the run
-            // on this frame, but a concurrent metadata write may lose the record
-            // (#253). Re-read the package state and let the api say.
-            setPocRefresh((n) => n + 1);
-            if (evt.phase === "succeeded") {
-              // The result is of the package the run started on. Which
-              // package the api has recorded it for is read again (the
-              // refresh above); until then the earlier record says nothing.
-              setResultVersion(ranVersionRef.current);
-              setTestedDigest(null);
-              void loadRunOutput(runId);
-            }
+            ended = true;
+            showFinishedRun(runId, (evt.phase as RunPhase) ?? "failed", runEndMessage(evt));
           }
         }
       }
     } catch {
-      setRunPhase("error");
-      setRunMessage(started ? t.pocRunInterrupted : t.pocRunError);
+      // Broken, as a stream that closed early is; a done frame read before stands.
     }
+    return ended || superseded ? "ended" : "broken";
+  }
+
+  /** A run's end: what the done frame of the stream and a run read from the api
+   * after the stream broke both show. */
+  function showFinishedRun(runId: string, phase: RunPhase, message: string | null) {
+    setRunPhase(phase);
+    setRunMessage(message);
+    // Not trusted for the deployable download: the api records the run
+    // on this frame, but a concurrent metadata write may lose the record
+    // (#253). Re-read the package state and let the api say.
+    setPocRefresh((n) => n + 1);
+    if (phase === "succeeded") {
+      // The result is of the package the run started on. Which
+      // package the api has recorded it for is read again (the
+      // refresh above); until then the earlier record says nothing.
+      setResultVersion(ranVersionRef.current);
+      setTestedDigest(null);
+      void loadRunOutput(runId);
+    }
+  }
+
+  /** The log stream of a started run broke or closed early, which says nothing
+   * of the run: ask the api how it stands, and while it is still going follow
+   * its stream again. True once the tab shows the run's real state; false when
+   * that cannot be read, or the stream keeps breaking through every attempt,
+   * and the tab says following was interrupted (#36). */
+  async function settleBrokenStream(runId: string): Promise<boolean> {
+    for (let attempt = 0; attempt < BROKEN_STREAM_POLLS; attempt += 1) {
+      let outcome: BrokenStreamOutcome = { kind: "unreadable" };
+      try {
+        const res = await fetch(
+          `/api/sessions/${sessionId}/runs/${encodeURIComponent(runId)}`,
+          { cache: "no-store" },
+        );
+        if (res.ok) outcome = brokenStreamOutcome(await res.json());
+      } catch {
+        // Unreadable, as for any other failure to ask.
+      }
+      // Another run has the tab now.
+      if (activeRunRef.current !== runId) return true;
+      if (outcome.kind === "finished") {
+        // Reading the run records nothing: only its stream records a run that
+        // succeeded, which is what Gate 3 and the deployable download ask for,
+        // and its done frame gives the reason from the log. A settled run's
+        // stream gives its whole log and that frame at once.
+        if ((await readRunStream(runId, true, true)) === "ended") return true;
+        if (activeRunRef.current !== runId) return true;
+        showFinishedRun(runId, outcome.phase, outcome.message);
+        return true;
+      }
+      if (outcome.kind === "unreadable") return false;
+      // Still going, maybe for minutes: follow it again rather than wait for
+      // it here. Its stream starts from the log's first line and records the
+      // run at its end; only a stream that breaks again is followed by another
+      // question, a few seconds on.
+      if ((await readRunStream(runId, true, true)) === "ended") return true;
+      if (activeRunRef.current !== runId) return true;
+      await new Promise((resolve) => window.setTimeout(resolve, BROKEN_STREAM_POLL_MS));
+    }
+    return false;
   }
 
   // After a reload the tab knew nothing of the last run and said the PoC had
   // never been run, while its result and downloads were still on the server.
   // Ask the api where the session's latest run got to and show it again; one
-  // still going is followed to its end. Once per run id.
+  // still going is followed to its end, and one that has ended is followed on
+  // its stream once more, which records it. Once per run id.
   const restoredRunRef = useRef<string | null>(null);
   useEffect(() => {
     if (!latestRun || restoredRunRef.current === latestRun) return;
@@ -1739,9 +1896,18 @@ export function WorkspacePanel({
         setRunMessage(run.message);
         if (!run.finished) {
           await followRun(runId, true);
-        } else if (run.phase === "succeeded") {
-          await loadRunOutput(runId);
+          return;
         }
+        // The run may have ended with no tab reading its stream: the tab was
+        // closed, or lost its connection, and wizard_api stopped following it
+        // there. Reading the run records nothing; only the stream records a
+        // run that succeeded, which Gate 3 and the deployable download ask
+        // for. A settled run's stream records it and gives its whole log and
+        // done frame at once. Once the session holds the run its Job is gone
+        // and the stream answers 404: the answer above stands.
+        if ((await readRunStream(runId, true, true)) === "ended") return;
+        if (activeRunRef.current !== runId) return;
+        if (run.phase === "succeeded") await loadRunOutput(runId);
       } catch {
         // Nothing to show; the tab stays as a fresh one.
       }
@@ -1750,31 +1916,86 @@ export function WorkspacePanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [latestRun, sessionId]);
 
-  async function uploadInput(file: File) {
+  async function uploadInputs(files: FileList | File[]) {
+    const list = Array.from(files);
+    if (list.length === 0) return;
     setInputBusy(true);
     setInputError(null);
+    setInputNotice(null);
+    const errors: string[] = [];
+    // What the API removed from each image's file as it stored it (EXIF, XMP, ...).
+    const notices: string[] = [];
     try {
-      const form = new FormData();
-      form.append("file", file, file.name);
-      const res = await fetch(`/api/sessions/${sessionId}/poc/input`, {
+      for (const file of list) {
+        try {
+          const form = new FormData();
+          form.append("file", file, file.name);
+          const res = await fetch(`/api/sessions/${sessionId}/poc/input`, {
+            method: "POST",
+            body: form,
+          });
+          const body = await res.json().catch(() => ({}));
+          if (!res.ok) {
+            const msg = formatPocUploadError(
+              res.status,
+              body,
+              t,
+              acceptedInputs,
+              t.pocInputFailed,
+            );
+            errors.push(list.length > 1 ? `${file.name}: ${msg}` : msg);
+            continue;
+          }
+          setPocInputs((prev) => [
+            ...prev.filter((f) => f.name !== body.name),
+            { name: body.name as string, bytes: body.bytes as number, uploaded: true },
+          ]);
+          const removed = Array.isArray(body.metadata_removed)
+            ? body.metadata_removed.filter((part: unknown): part is string => typeof part === "string")
+            : [];
+          if (removed.length) {
+            const notice = t.pocInputMetadataRemoved.replace("{parts}", removed.join(", "));
+            notices.push(list.length > 1 ? `${file.name}: ${notice}` : notice);
+          }
+        } catch {
+          errors.push(list.length > 1 ? `${file.name}: ${t.pocInputFailed}` : t.pocInputFailed);
+        }
+      }
+      if (errors.length > 0) setInputError(errors.join(" "));
+      if (notices.length > 0) setInputNotice(notices.join(" "));
+      // The list could not be read before: without it the required inputs are unknown.
+      if (!pocInputsRead) setInputsReload((n) => n + 1);
+    } finally {
+      setInputBusy(false);
+      if (fileInputRef.current) fileInputRef.current.value = "";
+    }
+  }
+
+  async function createSampleInput(kind: string, slotIndex: number) {
+    setSampleBusySlot(slotIndex);
+    setInputError(null);
+    setInputNotice(null);
+    try {
+      const res = await fetch(`/api/sessions/${sessionId}/poc/input/sample`, {
         method: "POST",
-        body: form,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ kind, slot_index: slotIndex }),
       });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) {
-        const detail = body?.detail;
-        setInputError(typeof detail === "string" ? detail : detail?.message ?? t.pocInputFailed);
+        setInputError(
+          formatPocUploadError(res.status, body, t, acceptedInputs, t.pocInputFailed),
+        );
         return;
       }
       setPocInputs((prev) => [
         ...prev.filter((f) => f.name !== body.name),
-        { name: body.name as string, bytes: body.bytes as number, uploaded: true },
+        { name: body.name as string, bytes: body.bytes as number, uploaded: false },
       ]);
     } catch {
       setInputError(t.pocInputFailed);
     } finally {
-      setInputBusy(false);
-      if (fileInputRef.current) fileInputRef.current.value = "";
+      setSampleBusySlot(null);
     }
   }
 
@@ -1826,17 +2047,32 @@ export function WorkspacePanel({
     }
   }, [held, sessionId]);
   const autoRunHeld = heldVersion !== null && heldVersion === pocVersion;
-  // The run starts by itself only on the user's own files, not on examples
-  // the wizard wrote into sample_input/ (lib/poc-auto-run userInputs).
+  // The run starts by itself only on the user's own files, and only once every
+  // input the package marks required is there. A slot without the mark is one
+  // the package can read, not one it must have (lib/poc-input-readiness).
   const ownInputs = userInputs(pocInputs);
+  const inputReadiness = useMemo(
+    () => evaluateInputReadiness(expectedInputs, pocInputs, acceptedInputs),
+    [expectedInputs, pocInputs, acceptedInputs],
+  );
+  const missingInputSlots =
+    pocGenerated && expectedInputs.length > 0 && !inputReadiness.allRequiredPresent;
+  // The wizard's own word for an input kind: the package's labels are its test
+  // page's ("or text typed below", a field this tab does not have).
+  // Own keys only: a kind from the package such as "constructor" is no word.
+  const inputSlotLabel = (slot: ExpectedPocInput) =>
+    Object.hasOwn(t.pocInputKinds, slot.kind)
+      ? (t.pocInputKinds as Record<string, string>)[slot.kind]
+      : slot.label;
+  const someInputRequired = inputReadiness.slots.some((s) => s.slot.required);
   const autoRun = autoRunDecision({
     onPocTab: pocActive,
     gateApproved: gate2Approved,
     wizardReplying: wizardReplying || packageStale,
     packageStatus: packageState,
     version: pocVersion,
-    hasInput: ownInputs.length > 0,
-    busy: runActive || pocStatus === "running",
+    hasInput: inputsCurrent && ownInputs.length > 0 && inputReadiness.allRequiredPresent,
+    busy: runActive || pocStatus === "running" || inputBusy,
     ranVersion: ranVersionRef.current,
     hasEarlierRun,
     heldVersion,
@@ -1869,17 +2105,33 @@ export function WorkspacePanel({
   }, [autoRunRetry]);
   // Said in the run step while that is what the tab is waiting for: the run
   // that is about to start, or the one thing it still needs.
-  const firstRunAhead =
-    !hasEarlierRun &&
-    gate2Approved &&
-    pocVersion !== null &&
-    (packageState === "checking" || packageState === "ready");
-  const autoRunComing = firstRunAhead && ownInputs.length > 0;
-  const autoRunNeedsInput = firstRunAhead && ownInputs.length === 0;
-  // The test material is there for the first run once it is the user's own,
-  // as the automatic run counts it: with only the wizard's example the step
-  // was ticked while the run step asked for material. After a run, any file.
-  const inputsDone = pocInputs.length > 0 && (ownInputs.length > 0 || hasEarlierRun);
+  const autoRunAhead =
+    gate2Approved && pocVersion !== null && (packageState === "checking" || packageState === "ready");
+  const firstRunAhead = !hasEarlierRun && autoRunAhead;
+  const autoRunComing =
+    firstRunAhead && !inputsLoadError && ownInputs.length > 0 && inputReadiness.allRequiredPresent;
+  const autoRunNeedsInput = firstRunAhead && (ownInputs.length === 0 || !inputReadiness.allRequiredPresent);
+  // The test material is there for the first run once it is the user's own
+  // and covers the required inputs, as the automatic run counts it: with only
+  // the wizard's example the step was ticked while the run step asked for
+  // material. After a run of this package, any file: that run has shown what it
+  // reads. A package the wizard changed since needs what it requires now.
+  const ranThisPackage =
+    hasEarlierRun && (ranVersionRef.current === null || ranVersionRef.current === pocVersion);
+  const inputsDone =
+    pocInputsRead &&
+    pocInputs.length > 0 &&
+    (ranThisPackage || (ownInputs.length > 0 && inputReadiness.allRequiredPresent));
+  // The run in view is of an earlier package, and this one's waits for an input.
+  const nextRunNeedsInput =
+    autoRunAhead &&
+    !autoRunHeld &&
+    hasEarlierRun &&
+    !ranThisPackage &&
+    !runActive &&
+    inputsCurrent &&
+    missingInputSlots &&
+    ownInputs.length > 0;
 
   // A file was added or removed after the run in view: its result is of other
   // material than the list shows. The package is the one that ran, so Gate 3
@@ -2130,18 +2382,69 @@ export function WorkspacePanel({
     </button>
   );
 
+  const keyFiles = useMemo(() => keyPackageFiles(pocFiles, t), [pocFiles, t]);
+  const hasReadme = pocFiles.includes("poc/README.md");
+
+  function openPackageBrowser() {
+    setSetupOpen(true);
+    setDetailsOpen(true);
+    requestAnimationFrame(() => {
+      const el = pocPaneRef.current?.querySelector<HTMLElement>('[data-testid="poc-package-details"]');
+      el?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      // The folded card's button is gone once the steps are back.
+      el?.querySelector<HTMLElement>("summary")?.focus({ preventScroll: true });
+    });
+  }
+
+  // The files a user opens first (guide, entrypoint, settings, prompt,
+  // schema), one press away on step 1, named by what they are for; the whole
+  // tree stays folded under "Paketin tiedot".
+  const keyFilesStrip = keyFiles.length > 0 && (
+    <div
+      className="flex flex-wrap items-center gap-1.5 border-t border-border px-4 py-2.5"
+      data-testid="poc-key-files"
+    >
+      {keyFiles.map((kf) => (
+        <button
+          key={kf.pocPath}
+          type="button"
+          onClick={() => setEditorPath(kf.pocPath)}
+          title={t.pocFileOpen.replace("{name}", `poc/${kf.pocPath}`)}
+          className="inline-flex max-w-full items-center gap-1.5 rounded-md border border-border bg-surface px-2 py-1 text-xs text-text transition-[color,background-color,border-color,scale] duration-150 hover:border-brand hover:bg-brand-soft hover:text-brand-text active:scale-[0.97]"
+          data-testid={`poc-key-file-${kf.name}`}
+        >
+          <FileIcon name={kf.name} size={13} />
+          <span className="font-medium">{kf.role}</span>
+          {/* A narrow pane keeps the role: the name is in the title. */}
+          <span className="hidden min-w-0 truncate font-mono text-[11px] text-text-muted @md:inline">
+            {kf.name}
+          </span>
+        </button>
+      ))}
+    </div>
+  );
+
   // The package as the deployment download opens: its folders, then its files.
-  // "Lataa työversio" beside it carries the test input too, which is said.
+  // In the pane's own scroll: a box that scrolls inside it hid the files
+  // below its fold (solution_wizard_v2/AGENTS.md).
   const fileList = (
     <>
       <FileTree
         paths={pocFiles}
         testId="poc-file-tree"
         open={{
-          // The package's own files; what lies beside poc/ is not opened here.
-          canOpen: (path) => pocPathOf(path) !== null,
-          onOpen: (path) => setEditorPath(pocPathOf(path)),
+          // Every file: the package's own in the editor, everything beside poc/
+          // (the blueprint, the diagrams, the documents, the markers) in the
+          // viewer, read only, as the deployment package carries it.
+          canOpen: () => true,
+          onOpen: (path) => {
+            const inPackage = pocPathOf(path);
+            if (inPackage !== null) setEditorPath(inPackage);
+            else setSolutionPath(path);
+          },
           label: t.pocFileOpen,
+          isReadOnly: (path) => pocPathOf(path) === null || isAlwaysReadOnlyPackagePath(path),
+          readOnlyLabel: t.pocFileReadOnlyMark,
         }}
       />
       {pocWorkOnly.length > 0 && (
@@ -2193,6 +2496,7 @@ export function WorkspacePanel({
           </ul>
         </div>
       )}
+      {pocGenerated && keyFilesStrip}
       {packageCollapsed ? (
         <details
           className="group border-t border-border"
@@ -2314,21 +2618,123 @@ export function WorkspacePanel({
             <input
               ref={fileInputRef}
               type="file"
+              multiple
+              accept={inputReadiness.acceptAttr || undefined}
               className="sr-only"
               disabled={inputBusy}
               data-testid="poc-input-file"
               onChange={(e) => {
-                const f = e.target.files?.[0];
-                if (f) void uploadInput(f);
+                if (e.target.files && e.target.files.length > 0) void uploadInputs(e.target.files);
               }}
             />
           </label>
         )
       }
     >
+      {pocGenerated && inputReadiness.slots.length > 0 && (
+        <div className="border-t border-border px-4 py-2.5" data-testid="poc-expected-inputs">
+          {/* "Needs" only where the package marks an input required; otherwise
+              these are what it can read, any of them. */}
+          <p className="mb-1.5 text-xs font-medium text-text-secondary">
+            {someInputRequired ? t.pocInputsNeededTitle : t.pocInputsReadTitle}
+          </p>
+          <ul className="flex flex-col gap-1.5">
+            {inputReadiness.slots.map(({ slot, satisfied, exampleOnly }, index) => {
+              const slotKey = `${slot.kind}-${index}`;
+              const busySample = sampleBusySlot === index;
+              return (
+                <li
+                  key={slotKey}
+                  className="flex flex-wrap items-center justify-between gap-2 text-xs"
+                  data-testid={`poc-expected-slot-${slotKey}`}
+                  data-satisfied={satisfied ? "true" : "false"}
+                >
+                  <span className="flex min-w-0 items-center gap-1.5 text-text">
+                    <Icon
+                      name={satisfied ? "circleCheck" : "circle"}
+                      size={13}
+                      className={
+                        satisfied && !exampleOnly
+                          ? "text-success-text"
+                          : !satisfied && slot.required
+                            ? "text-warning-text"
+                            : "text-text-muted"
+                      }
+                    />
+                    <span className="font-medium">
+                      {inputSlotLabel(slot)}
+                      {someInputRequired && !slot.required && ` (${t.pocInputSlotOptional})`}
+                    </span>
+                    {slot.extensions.length > 0 && (
+                      <span className="font-mono text-[11px] text-text-muted">
+                        {slot.extensions.join(", ")}
+                      </span>
+                    )}
+                  </span>
+                  {satisfied && exampleOnly ? (
+                    // The wizard's example fills it, but the automatic run waits
+                    // for the user's own file: not "ready".
+                    <span className="text-[11px] text-text-muted" data-testid={`poc-expected-slot-example-${slotKey}`}>
+                      {t.pocInputSlotExampleOnly}
+                    </span>
+                  ) : satisfied ? (
+                    // The check mark says it; a screen reader gets the word.
+                    <span className="sr-only">{t.pocInputSlotReady}</span>
+                  ) : slot.canSynthesize ? (
+                    <button
+                      type="button"
+                      disabled={inputBusy || sampleBusySlot !== null}
+                      onClick={() => void createSampleInput(slot.kind, index)}
+                      className="btn-inline py-0.5 text-[11px]"
+                      data-testid={`poc-create-sample-${slotKey}`}
+                    >
+                      <Icon
+                        name={busySample ? "loaderCircle" : "fileText"}
+                        size={12}
+                        className={busySample ? "animate-spin" : ""}
+                      />
+                      {busySample ? t.pocInputCreatingSample : t.pocInputCreateSample}
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={inputBusy}
+                      onClick={() => fileInputRef.current?.click()}
+                      className="btn-inline py-0.5 text-[11px]"
+                      data-testid={`poc-add-input-${slotKey}`}
+                    >
+                      <Icon name="upload" size={12} />
+                      {slot.kind === "audio" ? t.pocInputAudioManualHint : t.pocInputUpload}
+                    </button>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
+      {pocGenerated && inputsLoadError && (
+        <div
+          className="flex items-center justify-between gap-2 border-t border-border bg-warning-bg/70 px-4 py-2 text-xs text-warning-text"
+          role="alert"
+          data-testid="poc-inputs-load-error"
+        >
+          <span>{t.pocInputsLoadError}</span>
+          <button
+            type="button"
+            className="font-medium underline underline-offset-2"
+            onClick={() => setInputsReload((n) => n + 1)}
+          >
+            {t.pocInputsRetry}
+          </button>
+        </div>
+      )}
       {pocGenerated &&
         (pocInputs.length === 0 ? (
-          <p className="border-t border-border px-4 py-2.5 text-xs text-text-muted">{t.pocInputsEmpty}</p>
+          // The checklist above already says what to add.
+          inputReadiness.slots.length === 0 && (
+            <p className="border-t border-border px-4 py-2.5 text-xs text-text-muted">{t.pocInputsEmpty}</p>
+          )
         ) : (
           <ul className="scroll-thin max-h-64 divide-y divide-border overflow-y-auto border-t border-border">
             {pocInputs.map((f) => (
@@ -2366,6 +2772,12 @@ export function WorkspacePanel({
           {inputError}
         </p>
       )}
+      {/* Beside an error too: in a batch one file can be refused while another was cleaned. */}
+      {inputNotice && (
+        <p className="border-t border-border px-4 py-2 text-xs text-text-muted" role="status" data-testid="poc-input-notice">
+          {inputNotice}
+        </p>
+      )}
     </StepCard>
   );
 
@@ -2376,7 +2788,7 @@ export function WorkspacePanel({
     <StepCard
       n={3}
       title={t.pocStepRun}
-      done={runPhase === "succeeded" && !hasRunWarnings}
+      done={runPhase === "succeeded" && !hasRunWarnings && !nextRunNeedsInput}
       attention={runPhase === "succeeded" && hasRunWarnings}
       muted={!pocGenerated}
       status={
@@ -2396,6 +2808,15 @@ export function WorkspacePanel({
                   ? t.pocAutoRunCheckingWithFiles.replace("{files}", emphasis.ownNames.join(", "))
                   : t.pocAutoRun}
               </span>
+            ) : firstRunAhead && missingInputSlots && ownInputs.length > 0 ? (
+              // Only while the first automatic run is ahead, as autoRunNeedsInput:
+              // the line promises that it starts once the rest is added.
+              <span data-testid="poc-auto-run">
+                {t.pocAutoRunMissingSlots.replace(
+                  "{missing}",
+                  inputReadiness.missingRequired.map(inputSlotLabel).join(", "),
+                )}
+              </span>
             ) : autoRunNeedsInput ? (
               <span data-testid="poc-auto-run">
                 {emphasis.sampleNames.length > 0
@@ -2409,6 +2830,7 @@ export function WorkspacePanel({
             t.pocNeedsPackage
           )
         ) : (
+          <>
           <span
             data-testid="poc-run-phase"
             className={`inline-flex items-center gap-1.5 ${
@@ -2438,6 +2860,15 @@ export function WorkspacePanel({
                 : RUN_PHASE_LABEL[runPhase]
               : RUN_PHASE_LABEL[runPhase]}
           </span>
+          {nextRunNeedsInput && (
+            <span data-testid="poc-auto-run" className="mt-0.5 block">
+              {t.pocAutoRunMissingSlots.replace(
+                "{missing}",
+                inputReadiness.missingRequired.map(inputSlotLabel).join(", "),
+              )}
+            </span>
+          )}
+          </>
         )
       }
       actions={
@@ -2614,13 +3045,25 @@ export function WorkspacePanel({
       {/* Why the run ended the way it did: the reason the api read from the
           log's last lines (the exception under the traceback), or the Job's
           words when the log says nothing. */}
-      {(runPhase === "error" || runPhase === "failed" || runPhase === "timeout") && (
-        <div className="border-t border-border px-4 py-2.5" role="alert" data-testid="poc-run-message">
-          <p className="break-words rounded-md border border-danger-border bg-danger-bg px-3 py-2 font-mono text-xs text-danger-text">
-            {runMessage || RUN_PHASE_LABEL[runPhase]}
-          </p>
-        </div>
-      )}
+      {(runPhase === "error" || runPhase === "failed" || runPhase === "timeout") && (() => {
+        const inputHint = explainRunInputError(runMessage, t);
+        return (
+          <div className="flex flex-col gap-2 border-t border-border px-4 py-2.5" role="alert" data-testid="poc-run-message">
+            {inputHint && (
+              <p
+                className="flex items-start gap-2 rounded-md border border-warning-border bg-warning-bg px-3 py-2 text-xs text-warning-text"
+                data-testid="poc-run-input-hint"
+              >
+                <Icon name="circleAlert" size={14} className="mt-0.5 shrink-0" />
+                <span>{inputHint}</span>
+              </p>
+            )}
+            <p className="break-words rounded-md border border-danger-border bg-danger-bg px-3 py-2 font-mono text-xs text-danger-text">
+              {runMessage || RUN_PHASE_LABEL[runPhase]}
+            </p>
+          </div>
+        );
+      })()}
 
       {runOutput && (
         <div className="flex flex-col gap-4 border-t border-border px-4 py-3" data-testid="poc-run-output">
@@ -2739,6 +3182,7 @@ export function WorkspacePanel({
                       })}
                       labels={resultLabels}
                       testId="poc-run"
+                      layout="tiles"
                     />
                   )}
                 </div>
@@ -2886,12 +3330,12 @@ export function WorkspacePanel({
   // .env.example lists variables, until the user folds it.
   const envSection = pocReady && deployableOpen && (
     <details
-      className="group @container border-t border-border"
+      className="group @container"
       data-testid="poc-env"
       open={envOpen ?? envVariables.length > 0}
       onToggle={(e) => setEnvOpen(e.currentTarget.open)}
     >
-      <summary className="flex cursor-pointer list-none items-center gap-1.5 px-4 py-2.5 text-xs font-medium text-text-secondary transition-colors hover:text-text [&::-webkit-details-marker]:hidden">
+      <summary className="flex w-fit cursor-pointer list-none items-center gap-1.5 py-0.5 text-xs font-medium text-text-secondary transition-colors hover:text-text [&::-webkit-details-marker]:hidden">
         <Icon
           name="chevronRight"
           size={13}
@@ -2899,7 +3343,7 @@ export function WorkspacePanel({
         />
         {t.pocEnvTitle}
       </summary>
-      <div className="px-4 pb-3">
+      <div className="pt-2">
         <PocEnvForm
           layout={envShape}
           values={envValues}
@@ -2912,13 +3356,127 @@ export function WorkspacePanel({
       </div>
     </details>
   );
+  const frontendStarterOption = pocReady && pocSupportsFrontend && deployableOpen && (
+    <label className="flex items-start gap-2.5 text-xs text-text-secondary" data-testid="poc-frontend-option">
+      <input
+        type="checkbox"
+        checked={includeFrontend}
+        onChange={(e) => setIncludeFrontend(e.target.checked)}
+        className="mt-0.5 h-3.5 w-3.5 rounded border-border-strong accent-brand"
+        data-testid="poc-include-frontend"
+      />
+      <span className="min-w-0 flex-1">
+        <span className="block font-medium text-text">{t.pocFrontendInclude}</span>
+        <span className="mt-0.5 block text-text-muted">{t.pocFrontendIncludeHint}</span>
+      </span>
+    </label>
+  );
+
+  // Only in the folded card: with step 1 in view, its key files and "Paketin
+  // tiedot" are the same two things.
+  const packageShortcuts = pocReady && setupFolded && (hasReadme || pocFiles.length > 0) && (
+    <div
+      className="flex flex-wrap items-center gap-2 border-t border-border px-4 py-2.5"
+      data-testid="poc-package-shortcuts"
+    >
+      {hasReadme && (
+        <button
+          type="button"
+          className="btn-inline"
+          onClick={() => setEditorPath("README.md")}
+          data-testid="poc-open-readme"
+        >
+          <Icon name="fileText" size={13} />
+          {t.pocOpenReadme}
+        </button>
+      )}
+      {pocFiles.length > 0 && (
+        <button
+          type="button"
+          className="btn-inline"
+          onClick={openPackageBrowser}
+          data-testid="poc-browse-files"
+        >
+          <Icon name="folderOpen" size={13} />
+          {t.pocBrowseFiles}
+        </button>
+      )}
+    </div>
+  );
+
   // How to try the package on one's own computer: under "try it" before the
   // run, and in the finished run's card after it, where the package is taken.
-  const testPageHint = pocReady && (
-    <p className="border-t border-border px-4 py-3 text-xs text-text-muted" data-testid="poc-test-page-hint">
-      {t.pocTestPageHint} <code className="font-mono text-text">python app.py</code>
-    </p>
+  // The commands are the package README's own (poc/README.md, "Test page").
+  // A package the agent built without the test page has no app.py to start.
+  const hasTestPage = pocFiles.includes("poc/app.py");
+  const testPageHint =
+    pocReady &&
+    (hasTestPage ? (
+      <div className="text-xs text-text-muted" data-testid="poc-test-page-hint">
+        <p>{t.pocTestPageHint}</p>
+        <pre className="mt-1.5 overflow-x-auto rounded-md border border-border bg-surface-muted px-2.5 py-1.5 font-mono text-[11px] leading-relaxed text-text">
+          <code>{TEST_PAGE_COMMANDS}</code>
+        </pre>
+      </div>
+    ) : (
+      <p className="text-xs text-text-muted" data-testid="poc-run-local-readme">
+        {t.pocRunLocalReadme}
+      </p>
+    ));
+  // Two ways to try the package, said apart (#338): here, a case at a time in
+  // the sandbox, and on one's own computer from the download, with what goes
+  // into it (the Next.js starter, the keys under it).
+  const tryHere = (primary: boolean) => (
+    <div className="border-t border-border px-4 py-3" data-testid="poc-try-here">
+      <h4 className="text-xs font-semibold text-text-strong">{t.pocTryHereTitle}</h4>
+      <p className="mt-0.5 text-xs text-text-muted">{t.pocOpenCasesHint}</p>
+      <div className="mt-2.5">
+        <a
+          href={`/sessions/${sessionId}/cases`}
+          // In place, as the finished solution's banner opens it: the
+          // cases page's heading leads back to this tab.
+          className={primary ? "btn-brand" : "btn-secondary"}
+          data-testid="poc-open-cases"
+        >
+          <Icon name="users" size={16} />
+          {t.pocOpenCases}
+        </a>
+      </div>
+    </div>
   );
+  // The package's button, in the last step's card and in the finished run's.
+  const deployableButton = deployableOpen ? (
+    <a
+      href={deployableHref}
+      download
+      onClick={onDeployableClick}
+      aria-busy={envBusy || undefined}
+      className="btn-secondary"
+      data-testid="poc-deployable"
+    >
+      <Icon name={envBusy ? "loaderCircle" : "download"} size={16} className={envBusy ? "animate-spin" : ""} />
+      {t.pocDeployable}
+    </a>
+  ) : (
+    <button type="button" disabled title={deployableLockedHint} className="btn-secondary" data-testid="poc-deployable">
+      <Icon name="lock" size={16} />
+      {t.pocDeployable}
+    </button>
+  );
+
+  // In the finished run's card the download is one of its rows, so the part
+  // under them has no heading of its own (a heading with no download under it
+  // read as the download's missing).
+  const runLocal = (download: ReactNode, heading: boolean) =>
+    pocReady && (
+      <div className="flex flex-col gap-2.5 border-t border-border px-4 py-3" data-testid="poc-run-local">
+        {heading && <h4 className="text-xs font-semibold text-text-strong">{t.pocRunLocalTitle}</h4>}
+        {frontendStarterOption}
+        {envSection}
+        {download}
+        {testPageHint}
+      </div>
+    );
   const useCard = (
     <StepCard
       n={4}
@@ -2940,82 +3498,17 @@ export function WorkspacePanel({
         </span>
       }
     >
-      {pocReady && !handoverInBanner && (
-        <div className="flex flex-wrap gap-2 border-t border-border px-4 py-3">
-          <a
-            href={`/sessions/${sessionId}/cases`}
-            // In place, as the finished solution's banner opens it: the
-            // cases page's heading leads back to this tab.
-            className={handover === "check" ? "btn-brand" : "btn-secondary"}
-            title={t.pocOpenCasesHint}
-            data-testid="poc-open-cases"
-          >
-            <Icon name="users" size={16} />
-            {t.pocOpenCases}
-          </a>
-          {deployableOpen ? (
-            <a
-              href={`/api/sessions/${sessionId}/poc/deployable`}
-              download
-              onClick={onDeployableClick}
-              aria-busy={envBusy || undefined}
-              className="btn-secondary"
-              data-testid="poc-deployable"
-            >
-              <Icon name={envBusy ? "loaderCircle" : "download"} size={16} className={envBusy ? "animate-spin" : ""} />
-              {t.pocDeployable}
-            </a>
-          ) : (
-            <button
-              type="button"
-              disabled
-              title={deployableLockedHint}
-              className="btn-secondary"
-              data-testid="poc-deployable"
-            >
-              <Icon name="lock" size={16} />
-              {t.pocDeployable}
-            </button>
-          )}
-        </div>
+      {pocReady && !handoverInBanner && tryHere(handover === "check")}
+      {runLocal(
+        // Where the finished solution's banner has the download, this step has none.
+        !handoverInBanner && (
+          <div>
+            {deployableButton}
+          </div>
+        ),
+        true,
       )}
-      {envSection}
-      {testPageHint}
     </StepCard>
-  );
-
-  // The package's row in the finished run's card.
-  const deployableRow = (
-    <li>
-      {deployableOpen ? (
-        <a
-          href={`/api/sessions/${sessionId}/poc/deployable`}
-          download
-          onClick={onDeployableClick}
-          aria-busy={envBusy || undefined}
-          className={NEXT_ROW}
-          data-testid="poc-deployable"
-        >
-          <Icon
-            name={envBusy ? "loaderCircle" : "download"}
-            size={16}
-            className={`text-text-muted ${envBusy ? "animate-spin" : ""}`}
-          />
-          <span className="min-w-0 flex-1">{t.pocDeployable}</span>
-        </a>
-      ) : (
-        <button
-          type="button"
-          disabled
-          title={deployableLockedHint}
-          className={`${NEXT_ROW} disabled:cursor-not-allowed disabled:opacity-60`}
-          data-testid="poc-deployable"
-        >
-          <Icon name="lock" size={16} className="text-text-muted" />
-          <span className="min-w-0 flex-1">{t.pocDeployable}</span>
-        </button>
-      )}
-    </li>
   );
 
   // The finished run's card (see setupDone above).
@@ -3049,53 +3542,50 @@ export function WorkspacePanel({
             </p>
           )}
         </div>
+        {/* Running again belongs to the run, so it sits on the run's line. */}
+        {setupFolded && (
+          <button
+            type="button"
+            onClick={() => {
+              void runInSandbox();
+              // The card unmounts as the run starts: keep the focus in the
+              // steps it turns into, not on <body>.
+              requestAnimationFrame(() => pocSetupRef.current?.focus());
+            }}
+            // Icon only, named in full: with its words the button cut the
+            // material's name short in the column.
+            className="icon-btn shrink-0"
+            aria-label={t.pocRunAgain}
+            title={t.pocRunAgain}
+            data-testid="poc-run-sandbox"
+          >
+            <Icon name="rotateCcw" size={16} />
+          </button>
+        )}
       </div>
-      {/* What to do with it, one row each; the approval itself is the bar
-          under the workspace. Once the solution is finished its banner has
-          the first two, and running again is the row that is left. */}
-      {(!handoverInBanner || setupFolded) && (
-      <ul className="divide-y divide-border border-t border-border">
-        {!handoverInBanner && (
-        <li>
+      {/* What to do with it; the approval itself is the bar under the
+          workspace, and the screen's one primary action. Once the solution is
+          finished its banner has both. As in the last step's card and the
+          banner, trying it on one's own cases leads only after a run that
+          left something to check. */}
+      {!handoverInBanner && (
+        <div className="flex flex-wrap gap-2 border-t border-border px-4 py-3">
           <a
             href={`/sessions/${sessionId}/cases`}
             // In place, as the finished solution's banner opens it: the
             // cases page's heading leads back to this tab.
-            className={NEXT_ROW}
+            className={shownRunHasWarnings ? "btn-brand" : "btn-secondary"}
             title={t.pocOpenCasesHint}
             data-testid="poc-open-cases"
           >
-            <Icon name="users" size={16} className="text-text-muted" />
-            <span className="min-w-0 flex-1">{t.pocOpenCases}</span>
+            <Icon name="users" size={16} />
+            {t.pocOpenCases}
           </a>
-        </li>
-        )}
-        {/* After a run with warnings the package comes last: trying the
-            solution and running again are what the result asks for first. */}
-        {!shownRunHasWarnings && !handoverInBanner && deployableRow}
-        {setupFolded && (
-          <li>
-            <button
-              type="button"
-              onClick={() => {
-                void runInSandbox();
-                // The card unmounts as the run starts: keep the focus in the
-                // steps it turns into, not on <body>.
-                requestAnimationFrame(() => pocSetupRef.current?.focus());
-              }}
-              className={NEXT_ROW}
-              data-testid="poc-run-sandbox"
-            >
-              <Icon name="rotateCcw" size={16} className="text-text-muted" />
-              <span className="min-w-0 flex-1">{t.pocRunAgain}</span>
-            </button>
-          </li>
-        )}
-        {shownRunHasWarnings && !handoverInBanner && deployableRow}
-      </ul>
+          {deployableButton}
+        </div>
       )}
-      {envSection}
-      {testPageHint}
+      {runLocal(null, false)}
+      {packageShortcuts}
       <div className="border-t border-border px-2.5 py-1.5">
         <button
           type="button"
@@ -3172,12 +3662,14 @@ export function WorkspacePanel({
         setLeaveAsk(false);
         setBlueprintView(key);
       }}
-      className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors duration-150 ${
-        blueprintView === key ? "bg-surface text-text-strong shadow-xs" : "text-text-muted hover:text-text"
+      className={`inline-flex items-center gap-1.5 rounded px-2.5 py-1 text-xs font-medium transition-colors duration-150 ${
+        blueprintView === key
+          ? "border border-border bg-surface text-text-strong"
+          : "border border-transparent text-text-muted hover:text-text"
       }`}
       data-testid={`blueprint-view-${key}`}
     >
-      <Icon name={icon} size={14} />
+      <Icon name={icon} size={13} />
       {label}
     </button>
   );
@@ -3185,7 +3677,7 @@ export function WorkspacePanel({
     <div
       role="group"
       aria-label={t.bpViewLabel}
-      className="mb-3 inline-flex rounded-lg border border-border bg-surface-muted p-0.5"
+      className="mb-3 inline-flex items-center gap-0.5 rounded-md border border-border/80 bg-surface-muted/50 p-0.5"
     >
       {blueprintViewButton("steps", "listChecks", t.bpViewSteps)}
       {blueprintViewButton("full", "fileBraces", t.bpViewFull)}
@@ -3222,17 +3714,33 @@ export function WorkspacePanel({
     </div>
   );
 
+  function onTabListKeyDown(e: ReactKeyboardEvent<HTMLDivElement>) {
+    const focusedKey = tabs.find((k) => document.activeElement?.id === `${baseId}-tab-${k}`);
+    const idx = tabs.indexOf(focusedKey ?? tab);
+    let next: Tab | null = null;
+    if (e.key === "ArrowRight") next = tabs[(idx + 1) % tabs.length];
+    else if (e.key === "ArrowLeft") next = tabs[(idx - 1 + tabs.length) % tabs.length];
+    else if (e.key === "Home") next = tabs[0];
+    else if (e.key === "End") next = tabs[tabs.length - 1];
+    if (!next) return;
+    e.preventDefault();
+    if (!(next === "poc" && pocLocked)) setTab(next);
+    const targetId = `${baseId}-tab-${next}`;
+    requestAnimationFrame(() => document.getElementById(targetId)?.focus());
+  }
+
   return (
     <div className="flex-1 flex flex-col min-h-0">
-      {/* The tabs and the AI notice. The row asks its own width (the chat
-          dock changes it): where the notice does not fit beside the tabs it
-          goes under them. */}
-      <div className="@container mb-4 flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2">
+      {/* The primary workspace tabs (underline bar) and the AI notice. Keeping
+          primary tabs as an underline strip makes them visually distinct from
+          secondary view switches inside Blueprint and Workflow. */}
+      <div className="@container mb-4 flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-b border-border">
         <div
           ref={tabListRef}
           role="tablist"
           aria-label={t.workspace}
-          className="scroll-thin relative flex w-fit max-w-full items-center gap-1 overflow-x-auto overflow-y-hidden rounded-lg border border-border bg-surface-muted/70 p-1"
+          onKeyDown={onTabListKeyDown}
+          className="scroll-thin relative -mb-px flex w-fit max-w-full items-center gap-1 overflow-x-auto overflow-y-hidden"
         >
           {tabs.map((key) => {
             const tabId = `${baseId}-tab-${key}`;
@@ -3246,6 +3754,7 @@ export function WorkspacePanel({
                 role="tab"
                 id={tabId}
                 aria-selected={active}
+                tabIndex={active ? 0 : -1}
                 // A locked tab has no panel: it stays in the row, in reach of
                 // the keyboard, so that why it is locked can be read, and a
                 // press on it does nothing.
@@ -3258,15 +3767,15 @@ export function WorkspacePanel({
                   if (!locked) setTab(key);
                 }}
                 data-testid={locked ? "poc-locked" : undefined}
-                className={`focus-inset inline-flex shrink-0 items-center gap-2 rounded-md px-3 py-1.5 text-sm font-medium transition-[background-color,color,box-shadow] duration-150 ease-out ${
+                className={`focus-inset inline-flex shrink-0 items-center gap-2 rounded-t-md border-b-[2.5px] px-4 py-2.5 text-[15px] transition-[border-color,color,background-color] duration-150 ease-out ${
                   active
-                    ? "bg-surface text-text-strong shadow-sm"
+                    ? "border-brand font-semibold text-text-strong"
                     : locked
-                      ? "cursor-not-allowed text-text-muted opacity-60"
-                      : "text-text-muted hover:bg-surface/60 hover:text-text"
+                      ? "cursor-not-allowed border-transparent font-medium text-text-muted opacity-60"
+                      : "border-transparent font-medium text-text-muted hover:border-border-strong hover:bg-surface-muted/40 hover:text-text"
                 }`}
               >
-                <Icon name={locked ? "lock" : TAB_ICONS[key]} size={15} />
+                <Icon name={locked ? "lock" : TAB_ICONS[key]} size={16} />
                 {tabLabels[key]}
                 {/* Where the session's current phase is, while another tab is open:
                     the session opens on that tab, so the open tab needs no mark. */}
@@ -3283,7 +3792,7 @@ export function WorkspacePanel({
         {/* Every tab shows AI output, so the notice sits once, beside the tabs
             and under them where there is no room (AI Act art. 50). */}
         <p
-          className="order-last min-w-0 basis-full text-xs text-text-muted @4xl:order-none @4xl:flex-1 @4xl:basis-72"
+          className="order-last min-w-0 basis-full pb-2 text-xs text-text-muted @4xl:order-none @4xl:flex-1 @4xl:basis-72 @4xl:pb-0"
           data-testid="workspace-ai-mark"
         >
           {t.wsAiMark}
@@ -3355,6 +3864,7 @@ export function WorkspacePanel({
                     extractionProposal={extractionProposal}
                     wizardStep={wizardStep}
                     gate1Approved={gate1Approved}
+                    gate2Approved={gate2Approved}
                     t={t}
                     note={readBar}
                   />
@@ -3448,6 +3958,19 @@ export function WorkspacePanel({
                       t={t}
                       onClose={() => setEditorPath(null)}
                       onSaved={onFileSaved}
+                    />
+                  )}
+                  {solutionPath !== null && (
+                    <PocFileEditor
+                      key={`solution:${solutionPath}`}
+                      sessionId={sessionId}
+                      path={solutionPath}
+                      source="solution"
+                      gate3Approved={wizardStep > GATE_3_STEP}
+                      t={t}
+                      onClose={() => setSolutionPath(null)}
+                      // Read only: nothing is saved from the viewer.
+                      onSaved={() => {}}
                     />
                   )}
                 </div>

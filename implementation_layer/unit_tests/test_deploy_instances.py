@@ -241,6 +241,19 @@ def test_model_provider_keys_stay_project_wide(docs: list[dict], name: str) -> N
     assert ("Secret", "gaik-demo-api-keys") not in named(docs)
 
 
+def test_no_container_of_the_api_runs_as_root(docs: list[dict], name: str) -> None:
+    """Both containers refuse a root uid and gain no privileges, as the scanner does."""
+    api = one(docs, "Deployment", f"{name}-api")["spec"]["template"]["spec"]
+    assert api["securityContext"]["runAsNonRoot"] is True
+    assert api["securityContext"]["seccompProfile"] == {"type": "RuntimeDefault"}
+    assert {c["name"] for c in api["containers"]} == {f"{name}-api", "agent"}
+    for container in api["containers"]:
+        ctx = container["securityContext"]
+        assert ctx["runAsNonRoot"] is True, container["name"]
+        assert ctx["allowPrivilegeEscalation"] is False, container["name"]
+        assert ctx["capabilities"]["drop"] == ["ALL"], container["name"]
+
+
 def test_the_api_runs_as_its_own_service_account_with_only_the_sandbox_rights(
     docs: list[dict], name: str
 ) -> None:
@@ -405,3 +418,93 @@ def test_the_runner_and_the_api_both_install_and_smoke_import_pandas() -> None:
         assert re.search(r"pip install[^\n]*\"?pandas", dockerfile), path.name
         smoke = dockerfile.split("importlib.import_module", 1)[0]
         assert '"pandas"' in smoke, path.name
+
+
+def test_a_routine_deploy_does_not_install_the_retention_job() -> None:
+    """The job deletes sessions for good: `all` leaves it out, and `retention` asks after a dry run."""
+    script = DEPLOY.read_text()
+    all_line = next(line for line in script.splitlines() if line.strip().startswith("all)"))
+    body = script.split("deploy_retention() {", 1)[1].split("\n}\n", 1)[0]
+
+    assert "deploy_retention" not in all_line
+    assert "session_admin purge" in body and "--apply" not in body
+    assert body.index("read -r") < body.index("apply_manifest cronjob-session-retention.yaml")
+
+
+# A cluster whose api keeps sessions for 180 days; `apply` keeps what it was given.
+FAKE_OC_180 = """#!/bin/bash
+case "$1" in
+    whoami) echo tester ;;
+    exec)
+        echo "$*" >> "$FAKE_OC_LOG"
+        case "$*" in *retention_days*) echo "$FAKE_OC_DAYS" ;; esac ;;
+    apply) cat > "$FAKE_OC_LOG.applied" ;;
+esac
+"""
+
+
+def retention(tmp_path: Path, days: str, answer: str) -> tuple[subprocess.CompletedProcess, str]:
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    oc = bin_dir / "oc"
+    oc.write_text(FAKE_OC_180)
+    oc.chmod(0o755)
+    log = tmp_path / "oc.log"
+    result = subprocess.run(
+        ["bash", str(DEPLOY), "retention"],
+        capture_output=True,
+        text=True,
+        input=answer + "\n",
+        env={
+            "PROJECT": PROJECT,
+            "INSTANCE": SECOND,
+            "PATH": f"{bin_dir}:/usr/bin:/bin",
+            "FAKE_OC_LOG": str(log),
+            "FAKE_OC_DAYS": days,
+        },
+    )
+    return result, log.read_text() if log.exists() else ""
+
+
+def test_the_retention_job_keeps_the_period_its_dry_run_showed(tmp_path: Path) -> None:
+    """The job's pod lacks the api's environment: without the value it removed at 90 days."""
+    result, calls = retention(tmp_path, days="180", answer="y")
+
+    assert result.returncode == 0, result.stderr
+    assert "session_admin purge --older-than 180" in calls
+    job = yaml.safe_load((tmp_path / "oc.log.applied").read_text())
+    container = job["spec"]["jobTemplate"]["spec"]["template"]["spec"]["containers"][0]
+    env = {e["name"]: e.get("value") for e in container["env"]}
+    assert env["WIZARD_SESSION_RETENTION_DAYS"] == "180"
+    assert "180 days" in result.stdout
+    assert "privacy notice" in result.stdout
+
+
+@pytest.mark.parametrize("days", ["", "Traceback (most recent call last):"])
+def test_no_retention_job_without_a_readable_period(tmp_path: Path, days: str) -> None:
+    result, calls = retention(tmp_path, days=days, answer="y")
+
+    assert result.returncode != 0
+    assert "session_admin purge" not in calls
+    assert not (tmp_path / "oc.log.applied").exists()
+
+
+@pytest.mark.parametrize("instance", [STAGING, SECOND])
+def test_the_retention_job_removes_old_sessions_through_its_own_api(instance) -> None:
+    """The privacy notice's 90-day removal runs nightly, against the instance's own api."""
+    job = yaml.safe_load(render("cronjob-session-retention.yaml", instance))
+    name = "wizard-v2" + (f"-{instance}" if instance else "")
+    pod = job["spec"]["jobTemplate"]["spec"]["template"]["spec"]
+    container = pod["containers"][0]
+    env = {e["name"]: e for e in container["env"]}
+
+    assert job["kind"] == "CronJob" and job["metadata"]["name"] == f"{name}-session-retention"
+    assert job["spec"]["concurrencyPolicy"] == "Forbid"
+    assert container["command"][-3:] == ["wizard_api.session_admin", "purge", "--apply"]
+    assert container["image"].endswith(f"/{PROJECT}/{name}-api:latest")
+    assert env["WIZARD_API_LOCAL_URL"]["value"] == f"http://{name}-api:8100"
+    assert env["WIZARD_SESSION_RETENTION_DAYS"]["value"] == "90"
+    assert env["WIZARD_DATABASE_URL"]["valueFrom"]["secretKeyRef"]["name"] == f"{name}-db"
+    assert env["WIZARD_API_TOKEN"]["valueFrom"]["secretKeyRef"]["name"] == f"{name}-token"
+    assert pod["automountServiceAccountToken"] is False
+    assert container["resources"]["limits"]

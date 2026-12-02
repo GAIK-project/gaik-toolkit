@@ -196,7 +196,7 @@ The rule is a visual anchor: everything above it is context, everything the user
 
 **Round 1 — Business context (§8.1).** Three §8.1 fields are already recorded in Phase 1: `use_case_name` → `use_case.name`, `domain` → `use_case.domain`, and `knowledge_processes` → `use_case.knowledge_processes` (set during Step 1.2 description + pattern classification). Do not re-ask them. Collect the remaining §8.1 fields here: `current_process`, `pain_points`, `proposed_solution`, `intended_users`, `reviewers`, `stakeholders`, `input_artifacts` (business-level), `target_outputs` (business-level), `success_criteria`, `expected_value`, `risks`. Also capture `poc_goal` (what the first proof of concept should demonstrate) — this is a wizard addition not in §8.1 but required for completeness checklist point 13; store it in `business_spec.poc_goal`.
 
-**Round 2 — Technical (§8.2).** `input_types`, `input_formats`, `output_types`, `language`, `domain_vocabulary` (terms / codes / controlled lists — record `"none"` if not needed), `data_sources`, `model_provider` (or `"configurable"`), `model_preferences` (model names, temperature, reasoning_effort, embedding/transcription model), `security_constraints`, `integration_targets` (record `[]` if none), `human_review` (yes / no / conditional), `evaluation_requirements` (metrics, test data, thresholds), `runtime_interface`.
+**Round 2 — Technical (§8.2).** `input_types`, `input_formats`, `output_types`, `language`, `domain_vocabulary` (terms / codes / controlled lists — record `"none"` if not needed), `data_sources`, `model_provider` (or `"configurable"`), `model_preferences` (model names, temperature, reasoning_effort, embedding/transcription model), `security_constraints`, `integration_targets` (record `[]` if none), `human_review` (yes / no / conditional), `evaluation_requirements` (metrics, test data, thresholds), `runtime_interface`, `ui.include` (ask: "Do you also want a simple browser page for trying the PoC (add inputs, run, see the results)?"; see **The PoC's browser page** in Phase 10).
 
 When `human_review` is yes or conditional, record it here and do not ask which review aids (`SourceTracing`, `LLMJudge`) to add: that choice is made in Phase 5 Step 3, once the pipeline is known to have an extraction step.
 
@@ -209,7 +209,7 @@ When discussing `output_types`, also ask whether the user wants a **formatted PD
 - **Extraction / structured-output cases** (`audio_to_structured`, `document_to_structured`, `vision_extraction`): collect `schema_name`, `fields`, `field_types`, `required_fields`, `optional_fields`, `field_descriptions`, `allowed_values`, `confidence_required`, `missing_value_policy`, `validation_rules`.
 
 - **Multi-source report cases** (`multi_source_report`): the "fields" are the report sections, not a JSON schema.
-  **Section definitions the user supplies.** When the input includes a file that already defines the sections (a report spec such as `report_spec.json` with `sections` of `id`, `title`, `instructions`), those are the requirement and take the place of sections written into `target_output_spec.fields`: the PoC reads them from that file at run time and passes each section's own text on unchanged, keeping only the keys the module takes (`SectionSpec`: `id`, `title`, `instructions`, `required_items`, `depends_on`, and it refuses any other key; `MultiSourceReportGenerator`: dicts or `ReportSectionSpec` with `title`, `instructions`, `id`, `depends_on`, `required`). Do not rewrite, shorten or merge them into instructions of your own in `run_poc.py`; a column, row or figure the user's instructions name (e.g. an Overall row, a spend column) must reach the section unchanged. Ask the questions in this list only for what the file leaves open. Collect:
+  **Section definitions the user supplies.** When the input includes a file that already defines the sections (a report spec such as `report_spec.json` with `sections` of `id`, `title`, `instructions`), those are the requirement and take the place of sections written into `target_output_spec.fields`: the PoC reads them from that file at run time and passes each section's own text on unchanged, keeping only the keys the module takes (`SectionSpec`: `id`, `title`, `instructions`, `required_items`, `depends_on`, and it refuses any other key; `MultiSourceReportGenerator`: dicts or `ReportSectionSpec` with `title`, `instructions`, `id`, `depends_on`, `required`). Do not rewrite, shorten or merge them into instructions of your own in `run_poc.py`; a column, row or figure the user's instructions name (e.g. an Overall row, a spend column) must reach the section unchanged. One key is the exception, with `ReportWriter` only: a section the file gives `depends_on` is *derived* there (item 3 below), written from its dependencies' texts and never from the sources, so a section whose instructions need evidence of their own (facts, figures, owners, dates or actions "stated in the evidence", a named source file) would come out empty. For each such section, ask in the same round as the other open questions whether it should read the sources; unless the user says otherwise, the PoC drops `depends_on` from that section when it builds the `SectionSpec` (in code, at run time; the file and the section's text stay as they are), and the blueprint records it as a labelled assumption. A summary, conclusion or recommendation section that only draws on other sections keeps its `depends_on`. `MultiSourceReportGenerator` keeps every `depends_on`, as it only adds context there. Ask the questions in this list only for what the file leaves open. Collect:
   1. **Section list** — ask the user to list every section heading the report must contain, in order.
   2. **Per-section instructions** — for each section, ask: "What should the writer focus on for the *[Section Title]* section? Any specific points to cover, tone, depth, or constraints?" Record the answer as the section's `instructions` string. Do not skip this — instructions are the primary control over what each section says; a section without instructions will receive only a generic placeholder.
   3. **Depends-on relationships** — after collecting all section instructions, ask: "Are there any sections that should only be written *after* another section is complete? For example, a Conclusions section that draws on Findings." If yes, record the `depends_on` list for each such section. The two report modules treat it differently: in `ReportWriter` a section with `depends_on` is *derived* — it is written **only** from the reviewed texts of its dependencies, never from the sources, so use it for summaries, conclusions and recommendations, not for sections that need their own evidence. In `MultiSourceReportGenerator` agentic mode it receives the finalized content of its dependencies as additional context before drafting.
@@ -230,7 +230,7 @@ Generate the three specification objects, populating **every field collected in 
 
 **`business_spec`** — `current_process`, `pain_points`, `proposed_solution`, `intended_users`, `reviewers`, `stakeholders`, `input_artifacts`, `target_outputs`, `success_criteria`, `expected_value`, `risks`, `poc_goal`.
 
-**`technical_spec`** — `input_types`, `input_formats`, `output_types`, `language`, `domain_vocabulary`, `data_sources`, `model_provider`, `model_preferences`, `security_constraints`, `integration_targets`, `human_review` (also keep `human_review_required` as the boolean the BPMN/validator logic reads), `evaluation_requirements`, `runtime_interface`, and `external_services` once Phase 5 Step 2b has named any.
+**`technical_spec`** — `input_types`, `input_formats`, `output_types`, `language`, `domain_vocabulary`, `data_sources`, `model_provider`, `model_preferences`, `security_constraints`, `integration_targets`, `human_review` (also keep `human_review_required` as the boolean the BPMN/validator logic reads), `evaluation_requirements`, `runtime_interface`, `ui` (`include`, and when needed `view`, `settings`, `out_of_scope`), and `external_services` once Phase 5 Step 2b has named any.
 
 **`target_output_spec`** — `schema_name`, `fields`, `field_types`, `required_fields`, `optional_fields`, `field_descriptions`, `allowed_values`, `confidence_required`, `missing_value_policy`, `validation_rules`.
 
@@ -804,6 +804,36 @@ Does the workflow look correct?
 
 The BPMN is the **visual blueprint**, derived from the JSON and linked by `visualizations.bpmn_mapping`. If the user requests changes — including business-level changes to lanes, participants, hand-offs, or exception paths — apply them to the blueprint JSON first (the `workflow`/`artifacts`/`business_process` sections), re-validate, and regenerate **both** diagrams. **Never edit the Mermaid or BPMN files directly.**
 
+### Self-review before presenting Gate 2
+
+Before you present the workflow, review the generated BPMN once against the requirements the user confirmed at Gate 1. The review finds process errors; it never approves Gate 2: the user does.
+
+**The snapshot.** In the web app, call the `review_bpmn` tool with purpose `"review"`. It returns the diagram the user sees, drawn now from the current blueprint, its element mapping and that blueprint, under one digest. Elsewhere, review `workflow.bpmn` with `visualizations.bpmn_mapping` in `use_case.blueprint.json`, just after `run_wizard.py` wrote them. You have the XML, not a picture: claim nothing about layout or looks.
+
+**What counts.** Only consequential process errors, each checked against what the user agreed:
+
+- a required step is missing, or runs before the step whose output it needs;
+- an approval or rejection route leads to the wrong place (a rejection that still produces and delivers the result, an approval that ends the case without it);
+- a correction path does not return to the step that redoes the work, or loses the case;
+- a required output is not produced, or not delivered to its target;
+- a fork or join can deadlock (a parallel join waiting for a branch that may not run) or process the same case twice;
+- a step sits in the wrong role (a human decision in the system lane, an automated step given to a reviewer the user did not name).
+
+Respect the semantics already agreed: a branch to `"end"` stops the whole case and is no error when the user wants the case stopped; a loop the user described (resubmission, rework) is legitimate; where the user allowed automation, do not add a human review. An inclusive gateway, a loop or a repeatable step is no finding by itself.
+
+**What to do with a finding.**
+
+| Finding | Action |
+| --- | --- |
+| A clear error: you can name the violated requirement, the BPMN elements, a concrete path through them, and a correction in the blueprint | Correct it in the blueprint |
+| Uncertain: the requirements allow more than one reading | Explain it to the user; change nothing |
+| Cosmetic: names, layout, order of lanes | Leave it |
+| A defect of the generator: the blueprint is right but the diagram is not | Report it; do not restructure the blueprint around it |
+
+**The cycle.** Review once, make all clear corrections in one batch in `use_case.blueprint.json` (never in the BPMN), regenerate, then check once (`review_bpmn` with purpose `"verify"` in the web app). The check covers only the review's findings and any problem the corrections introduced, nothing new. Then stop. If something is still wrong, say so plainly, do not present the workflow as ready, and leave the decision to the user at Gate 2. Reaching the end of the cycle with an open finding is not a success. If the review finds nothing to correct, there is no verification. In the web app the server allows one review and one verification per cycle and refuses further rounds; a retry or a change to the files does not open a new one. A later request from the user to change the workflow does.
+
+**Telling the user.** In the Gate 2 message, give a few lines in plain words, with the steps' ordinary names, not element ids: what you checked, what you corrected and why, and what is open for the user to decide. Report only on the snapshot you checked last: if the workflow changed after it, do not say it passed.
+
 Once the user confirms:
 
 ```
@@ -940,19 +970,73 @@ A run that fails or gives a wrong result is fixed and run again in Phase 11.
      only the top level of `sample_input/` did not start on the customer's layout (UC05,
      6 Oct 2026).
 
-3. For every pattern the scaffolder also writes the package's test page: `poc/app.py` (a
-   standard-library server), `poc/ui/index.html` and `poc/ui/solution.json` (the name, inputs,
-   output fields and workflow steps from the blueprint, as data), with the page's font files
-   and the GAIK mark beside them. Leave `app.py`, `index.html`, `ui/fonts/` and `ui/gaik.svg`
-   as written; never generate front-end code of your own. The page starts `run_poc.py` as it
-   is, with the user's files in `sample_input/` (and a typed question as a text file there), so
-   the entrypoint must keep reading its inputs from `sample_input/` and writing its results to
-   `output/`. If you change what the solution takes in or the steps it runs, edit
-   `ui/solution.json` to match. The page's "Download source code" hands out a zip of the
+3. When the user said yes to the page (`technical_spec.ui.include: true`), the scaffolder
+   also writes the package's test page: `poc/app.py` (a standard-library server),
+   `poc/ui/index.html` and `poc/ui/solution.json` (the name, inputs, output fields, workflow
+   steps and the page's view and settings from the blueprint, as data), with the page's font
+   files and the GAIK mark beside them, and the README's browser section. Without a yes there
+   is no page, and the CLI is the interface. **The PoC's browser page** below says how the
+   page is chosen, adapted and refused. The page's "Download source code" hands out a zip of the
    package's Python files, `README.md`, `config.yaml`, `requirements.txt`, `.env.example`
    (left out if it gives a key a value), `.gitignore`, the text files in `schemas/` and `prompts/` and the page's own files, and
    nothing else: never another hidden file, a credential-named file, `sample_input/`,
    `output/` or `evals/ground_truth/`. Keep code and settings in those places and names.
+
+**The PoC's browser page (`technical_spec.ui`).** Ask the page question in Round 2 and
+record the answer as `technical_spec.ui.include: true|false`; write no page without a yes.
+The page is the same fixed code in every package that has one:
+1. Leave `app.py`, `ui/index.html`, `ui/fonts/` and `ui/gaik.svg` as written and write no
+   front-end code: no other page, server or screen. The page starts `run_poc.py` as it is,
+   with the user's files in `sample_input/` (and a typed question as a text file there), so
+   the entrypoint keeps reading its inputs from `sample_input/` and writing its results to
+   `output/`. If you later change what the solution takes in or the steps it runs, change
+   the code as the change table in Gate 3 says, and edit `ui/solution.json` (its `inputs`
+   and `steps`) to match, leaving the rest of the page as it is. Do not generate the whole
+   package again only to bring the page up to date: that writes `run_poc.py`, `README.md`
+   and `config.yaml` anew over what you wired (Gate 3: regenerate only the affected
+   files). A value the run needs besides the files (a client account, a period, a
+   reference) comes from the page's text field, which the page writes as
+   `sample_input/input.txt`, in a package you wire yourself (`template_wired=False`) whose
+   view is not access: put `text` in `technical_spec.input_types` so the field is there,
+   read the value from that file (one `name: value` a line), and keep a command-line
+   argument for the same value. The audio, document and RAG packages and the access view
+   have no text field (the access view's question box takes only the question): take such
+   a value from `config.yaml` or a command-line argument there, and say in `settings.intro`
+   which value the page runs with. The page has no other fields; say in `settings.intro`
+   what to type there.
+2. The page shows the result in one of three views, chosen from what the solution delivers
+   first and its components second: extraction (the record beside the original, with each
+   value's source when the solution traces sources), synthesis (a report with its sources and
+   downloads; the report's `Unresolved:` conflicts and `(missing: ...)` gaps stand out) or
+   access (questions and answers with their citations). Set `technical_spec.ui.view` only
+   when that choice is wrong.
+3. Adapt the page with `technical_spec.ui.settings` only: `title` (at most 200 characters),
+   `intro` (1000), `labels` (field key to label, each 200), `field_order` and `hidden_fields`
+   (at most 200 field keys each), `question_label` (200) and `downloads` (a subset of `.pdf`,
+   `.docx`, `.md`, `.csv`, `.json`, `.txt`, `.xlsx`). Any other key stops generation.
+4. When the user wants a user interface beyond what the views give
+   (sign-in, roles or several users, a dashboard, full case management, bulk editing of many
+   records), say so plainly, set `technical_spec.ui.out_of_scope` to that interface and why,
+   and add an `Assumption` that names what is delivered instead: the page (if they want it),
+   the CLI, and the run contract (`POST /api/run`, `GET /api/solution`) a real front end can
+   call. `out_of_scope` is about the interface only; other things the PoC leaves out (a real
+   CRM, an ERP submission) go in the assumptions, not there.
+5. The page shows results; it takes no decisions and keeps no state between runs (each run
+   works in a new folder). When the workflow has `human_review` steps, the person decides on
+   the command line as before: the run writes what is pending to `output/` (the page lists
+   the file for download) and stops, the answer comes in a file or an argument the next
+   command-line run reads, and a run that stops at a pending decision exits 0, a successful
+   run for Gate 3's test run. Say so in the README and in `settings.intro`.
+6. The views read these outputs: synthesis `output/report.md` and `output/sources.json` (a
+   list of `{"title", "document", "page"}`) beside any `.pdf` or `.docx`; access
+   `query_result.json` or `session_results.json` items with `query`, `answer` and
+   `citations` (`{"document", "page", "quote"}`), its question arriving as
+   `sample_input/question.txt` beside the documents; extraction `<input>_result.json` with
+   `<input>_source_trace.json` (`{"sources": [{"record", "field", "quote", "document",
+   "page", "verdict"}]}`), as the templates write them. When the page shows sources
+   (`evidence`, on when a step uses SourceTracing), a `run_poc.py` that writes no
+   `_source_trace.json` is reported by the package check, and the package cannot be
+   downloaded until it does.
 
 **PDF report (when `technical_spec.output_types` includes `"pdf"`):** the scaffolder
 automatically copies `poc/pdf_report.py` (a ReportLab renderer), adds `reportlab` to

@@ -13,7 +13,7 @@ import os
 import re
 import uuid
 import zipfile
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -123,7 +123,7 @@ def test_a_case_holds_so_many_files_and_so_many_bytes(out, monkeypatch):
 
 
 def test_the_pocs_test_data_holds_as_many_files_and_bytes_as_a_case(out, monkeypatch):
-    """PoC uploads had only the per-file limit (review of GAIK-project/gaik-toolkit#324)."""
+    """The PoC's test data is bounded like a case's input, not by the per-file limit alone."""
     monkeypatch.setattr(case_service, "MAX_INPUTS_PER_CASE", 2)
     monkeypatch.setattr(case_service, "MAX_CASE_INPUT_BYTES", 20)
     poc = os.path.join(out, "poc")
@@ -139,6 +139,42 @@ def test_the_pocs_test_data_holds_as_many_files_and_bytes_as_a_case(out, monkeyp
     assert sorted(e["name"] for e in poc_service.list_sample_inputs(poc)) == ["a.txt", "b.txt"]
 
 
+def test_a_space_before_the_name_does_not_take_a_file_out_of_the_count(out, monkeypatch):
+    monkeypatch.setattr(case_service, "MAX_INPUTS_PER_CASE", 1)
+    poc = os.path.join(out, "poc")
+    case_service.save_sample_input(out, poc, "folder/ a.txt", b"x")
+
+    with pytest.raises(poc_service.InputRejectedError, match="already has 1 files"):
+        case_service.save_sample_input(out, poc, "folder/ b.txt", b"x")
+
+
+def test_the_wizards_example_inputs_take_none_of_the_users_room(out, monkeypatch):
+    """The wizard writes examples into sample_input/; only uploads fill the case's room."""
+    monkeypatch.setattr(case_service, "MAX_INPUTS_PER_CASE", 1)
+    monkeypatch.setattr(case_service, "MAX_CASE_INPUT_BYTES", 10)
+    poc = os.path.join(out, "poc")
+    os.makedirs(poc_service.sample_input_dir(poc))
+    for example in ("example_1.txt", "example_2.txt"):
+        with open(os.path.join(poc_service.sample_input_dir(poc), example), "wb") as fh:
+            fh.write(b"x" * 8)
+
+    assert case_service.save_sample_input(out, poc, "mine.txt", b"x" * 10) == "mine.txt"
+    with pytest.raises(poc_service.InputRejectedError, match="already has 1 files"):
+        case_service.save_sample_input(out, poc, "more.txt", b"x")
+
+
+def test_the_wizards_example_inputs_count_toward_the_sessions_input(out, monkeypatch):
+    monkeypatch.delenv("WIZARD_MAX_SESSION_INPUT_MB", raising=False)
+    monkeypatch.setattr(case_service, "MAX_SESSION_INPUT_BYTES", 20)
+    poc = os.path.join(out, "poc")
+    os.makedirs(poc_service.sample_input_dir(poc))
+    with open(os.path.join(poc_service.sample_input_dir(poc), "example.txt"), "wb") as fh:
+        fh.write(b"x" * 12)
+
+    with pytest.raises(poc_service.InputTooLargeError, match="session's input would exceed"):
+        case_service.save_sample_input(out, poc, "mine.txt", b"x" * 9)
+
+
 def test_the_pocs_test_data_and_the_cases_share_the_sessions_input(out, monkeypatch):
     monkeypatch.delenv("WIZARD_MAX_SESSION_INPUT_MB", raising=False)
     monkeypatch.setattr(case_service, "MAX_SESSION_INPUT_BYTES", 20)
@@ -151,6 +187,75 @@ def test_the_pocs_test_data_and_the_cases_share_the_sessions_input(out, monkeypa
     case_service.save_input(out, case["id"], "a.wav", b"x" * 8)
     with pytest.raises(poc_service.InputTooLargeError, match="session's input would exceed"):
         case_service.save_sample_input(out, poc, "more.wav", b"x")
+
+
+def test_replacing_a_test_file_counts_only_the_difference_in_the_sessions_input(out, monkeypatch):
+    monkeypatch.delenv("WIZARD_MAX_SESSION_INPUT_MB", raising=False)
+    monkeypatch.setattr(case_service, "MAX_SESSION_INPUT_BYTES", 20)
+    poc = os.path.join(out, "poc")
+    case_service.save_sample_input(out, poc, "a.txt", b"x" * 15)
+
+    # 15 + 18 is over 20, but the 18 bytes take the place of the 15.
+    assert case_service.save_sample_input(out, poc, "a.txt", b"x" * 18) == "a.txt"
+    with pytest.raises(poc_service.InputTooLargeError, match="session's input would exceed"):
+        case_service.save_sample_input(out, poc, "a.txt", b"x" * 21)
+
+
+def test_an_upload_over_a_wizard_example_takes_one_of_the_users_files(out, monkeypatch):
+    monkeypatch.setattr(case_service, "MAX_INPUTS_PER_CASE", 1)
+    poc = os.path.join(out, "poc")
+    os.makedirs(poc_service.sample_input_dir(poc))
+    with open(os.path.join(poc_service.sample_input_dir(poc), "example.txt"), "wb") as fh:
+        fh.write(b"x" * 8)
+
+    assert case_service.save_sample_input(out, poc, "example.txt", b"y" * 4) == "example.txt"
+    assert poc_service.uploaded_sample_inputs(poc) == ["example.txt"]
+    with pytest.raises(poc_service.InputRejectedError, match="already has 1 files"):
+        case_service.save_sample_input(out, poc, "other.txt", b"x")
+
+
+def test_a_removed_test_file_frees_the_users_room(out, monkeypatch):
+    monkeypatch.setattr(case_service, "MAX_INPUTS_PER_CASE", 1)
+    poc = os.path.join(out, "poc")
+    case_service.save_sample_input(out, poc, "a.txt", b"x")
+
+    assert case_service.delete_sample_input(out, poc, "a.txt") is True
+    assert case_service.delete_sample_input(out, poc, "a.txt") is False
+    assert case_service.save_sample_input(out, poc, "b.txt", b"x") == "b.txt"
+    assert poc_service.uploaded_sample_inputs(poc) == ["b.txt"]
+
+
+def test_a_test_file_is_removed_under_the_sessions_input_lock(out):
+    """A removal waits while an upload holds the lock: both rewrite the list of uploads."""
+    poc = os.path.join(out, "poc")
+    case_service.save_sample_input(out, poc, "a.txt", b"x")
+    stored = os.path.join(poc_service.sample_input_dir(poc), "a.txt")
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with case_service._session_locked(out):
+            removal = pool.submit(case_service.delete_sample_input, out, poc, "a.txt")
+            finished, _ = wait([removal], timeout=0.5)
+            assert not finished
+            assert os.path.isfile(stored)
+        assert removal.result(timeout=10) is True
+    assert not os.path.exists(stored)
+
+
+def test_a_test_file_removed_while_the_input_is_counted_counts_as_gone(out, monkeypatch):
+    """The agent can remove one of its examples between the listing and the size."""
+    poc = os.path.join(out, "poc")
+    case_service.save_sample_input(out, poc, "kept.txt", b"x" * 3)
+    case_service.save_sample_input(out, poc, "gone.txt", b"x" * 5)
+    getsize = os.path.getsize
+
+    def removed_meanwhile(path):
+        if os.path.basename(path) == "gone.txt":
+            raise FileNotFoundError(path)
+        return getsize(path)
+
+    monkeypatch.setattr(poc_service.os.path, "getsize", removed_meanwhile)
+    assert case_service._session_input_bytes(out) == 3
+    assert [e["name"] for e in poc_service.list_sample_inputs(poc)] == ["kept.txt"]
 
 
 def test_a_session_holds_so_many_cases(out, monkeypatch):

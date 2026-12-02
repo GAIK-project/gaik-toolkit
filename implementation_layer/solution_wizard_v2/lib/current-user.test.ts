@@ -128,9 +128,26 @@ describe("getCurrentUser — Supabase sign-in on a dev-login image", () => {
     vi.stubEnv("WIZARD_SUPABASE_ACCESS", "access_requests");
     cookiesMock.get.mockReturnValue(await signedCookie("dev@gaik.local"));
     supabaseAuthMock.getUser.mockResolvedValue({ data: { user } });
-    accessRow.value = { status: "approved" };
+    accessRow.value = { status: "approved", email: "ada@gaik.local" };
     const { getCurrentUser } = await importFresh();
     expect(await getCurrentUser()).toEqual({ email: "ada@gaik.local" });
+  });
+
+  it("lets a waiting account in within WIZARD_SUPABASE_PENDING_HOURS of its sign-up", async () => {
+    vi.stubEnv("NEXT_PUBLIC_DEV_AUTH", "true");
+    vi.stubEnv("WIZARD_AUTH_MODE", "supabase");
+    vi.stubEnv("WIZARD_SUPABASE_ACCESS", "access_requests");
+    vi.stubEnv("WIZARD_SUPABASE_PENDING_HOURS", "48");
+    accessRow.value = { status: "pending", email: "ada@gaik.local" };
+    const signedUp = (hoursAgo: number) => ({
+      data: {
+        user: { ...user, created_at: new Date(Date.now() - hoursAgo * 3_600_000).toISOString() },
+      },
+    });
+    supabaseAuthMock.getUser.mockResolvedValue(signedUp(1));
+    expect(await (await importFresh()).getCurrentUser()).toEqual({ email: "ada@gaik.local" });
+    supabaseAuthMock.getUser.mockResolvedValue(signedUp(49));
+    expect(await (await importFresh()).getCurrentUser()).toBeNull();
   });
 
   it("returns null while the demo has not approved the account", async () => {

@@ -23,6 +23,7 @@ load_env_file()
 #: solution-wizard-v2.yml's deploy-manifests job (--noconftest, past this hook).
 POSIX_SHELL_TESTS = frozenset(
     {
+        "test_deploy_image_pins.py",
         "test_deploy_instances.py",
         "test_deploy_signin.py",
         "test_sandbox_job_manifest.py",

@@ -2,7 +2,8 @@
 //
 // The wizard has no sign-up of its own: a participant makes an account in the
 // demo, the demo's administrators approve it, and the same address and password
-// open the wizard. Everything here is read when a request comes in, not when the
+// open the wizard. WIZARD_SUPABASE_PENDING_HOURS lets an account in for a while
+// before that. Everything here is read when a request comes in, not when the
 // image is built, so one image serves Rahti, Azure and a local stack.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -76,27 +77,66 @@ export function accessRequestsEnabled(env: NodeJS.ProcessEnv = process.env): boo
 }
 
 /** The part of a demo access_requests row the wizard reads. */
-export type AccessRow = { status?: string | null; wizard_access?: boolean | null };
+export type AccessRow = {
+  status?: string | null;
+  wizard_access?: boolean | null;
+  email?: string | null;
+};
+
+function sameAddress(a: string | null | undefined, b: string | null | undefined): boolean {
+  return !!a && !!b && a.trim().toLowerCase() === b.trim().toLowerCase();
+}
 
 /**
- * A row lets its user in only when the demo has approved it. ``wizard_access``
- * is the demo's grant for its first wizard, given on top of approval; on its own
- * (a pending or rejected row) it opens nothing, as in the demo.
+ * A row lets its user in only when the demo has approved it, and only under the
+ * address it was approved for. The wizard keys a user's sessions and cost limits
+ * by address, so an account that changed its address would otherwise start
+ * again with fresh limits, or open sessions kept under the new address.
+ * ``wizard_access`` is the demo's grant for its first wizard, given on top of
+ * approval; on its own (a pending or rejected row) it opens nothing, as in the demo.
  */
-export function rowGrantsAccess(row: AccessRow | null | undefined): boolean {
-  return row?.status === "approved";
+export function rowGrantsAccess(row: AccessRow | null | undefined, email: string): boolean {
+  return row?.status === "approved" && sameAddress(row.email, email);
 }
 
 /** A signed-in Supabase user, with the id their access_requests row is keyed by. */
-export type SupabaseUser = AuthUser & { id?: string };
+export type SupabaseUser = AuthUser & { id?: string; created_at?: string | null };
+
+/** The most WIZARD_SUPABASE_PENDING_HOURS may open: 30 days. */
+const MAX_PENDING_HOURS = 720;
+
+/**
+ * Hours after sign-up an account still waiting for approval may use the wizard:
+ * WIZARD_SUPABASE_PENDING_HOURS, at most 720. Off unless it is a whole number
+ * above 0, so an unreadable value opens nothing.
+ */
+export function pendingHours(env: NodeJS.ProcessEnv = process.env): number {
+  const raw = env.WIZARD_SUPABASE_PENDING_HOURS?.trim();
+  return raw && /^\d+$/.test(raw) ? Math.min(Number(raw), MAX_PENDING_HOURS) : 0;
+}
+
+/**
+ * When a waiting account's time in the wizard ends, in ms since the epoch; 0 when
+ * it has none. Counted from the account's own sign-up (Supabase's ``created_at``),
+ * which the user cannot change; an unknown time counts as none.
+ */
+export function pendingAccessUntil(
+  user: SupabaseUser,
+  env: NodeJS.ProcessEnv = process.env,
+): number {
+  const hours = pendingHours(env);
+  const start = Date.parse(user.created_at ?? "");
+  return hours > 0 && Number.isFinite(start) ? start + hours * 3_600_000 : 0;
+}
 
 /**
  * Whether a signed-in Supabase user may use the wizard. The address must be
  * confirmed: until Supabase has confirmed it, it is only a claim. Then either
  * it is in WIZARD_ALLOWED_EMAILS, or, with WIZARD_SUPABASE_ACCESS=access_requests,
- * the user's own row in the demo's table is approved. The row is read with the
- * user's own session, so the table's rules decide what can be read; a missing
- * row, or one that cannot be read, lets nobody in.
+ * the user's own row in the demo's table is approved, or still pending within
+ * WIZARD_SUPABASE_PENDING_HOURS of sign-up. The row is read with the user's own
+ * session, so the table's rules decide what can be read; a missing row, or one
+ * that cannot be read, lets nobody in.
  */
 export async function hasWizardAccess(
   supabase: Pick<SupabaseClient, "from">,
@@ -107,16 +147,28 @@ export async function hasWizardAccess(
   if (!user?.email_confirmed_at || !user.email) return false;
   if (isAllowedEmail(user.email, env)) return true;
   if (!accessRequestsEnabled(env) || !user.id) return false;
-  if ((granted.get(user.id) ?? 0) > now) return true;
+  // Keyed by the address too: an approval read for an earlier address is not this one's.
+  const key = `${user.id}\n${user.email.trim().toLowerCase()}`;
+  if ((granted.get(key) ?? 0) > now) return true;
   try {
     const { data, error } = await supabase
       .from("access_requests")
-      .select("status, wizard_access")
+      .select("status, wizard_access, email")
       .eq("user_id", user.id)
       .maybeSingle();
-    const allowed = !error && rowGrantsAccess(data as AccessRow | null);
-    if (allowed) remember(user.id, now, accessCacheMs(env));
-    return allowed;
+    if (error) return false;
+    const row = data as AccessRow | null;
+    if (rowGrantsAccess(row, user.email)) {
+      remember(key, now, accessCacheMs(env));
+      return true;
+    }
+    // A waiting account, under the address it asked for access with. Kept no longer
+    // than its time lasts. A rejected row never gets here.
+    const until = pendingAccessUntil(user, env);
+    if (row?.status !== "pending" || !sameAddress(row.email, user.email) || now >= until)
+      return false;
+    remember(key, now, Math.min(accessCacheMs(env), until - now));
+    return true;
   } catch {
     return false;
   }
@@ -126,7 +178,7 @@ export async function hasWizardAccess(
  * How long an approval is taken as read, in ms: WIZARD_SUPABASE_ACCESS_CACHE_S
  * (default 60, 0 is off). A page and its polling ask for the row on every
  * request, the proxy and the page once each; without this, a full room asks
- * the demo's project many times a second. Only an approval is kept: a waiting
+ * the demo's project many times a second. Only a grant is kept: a waiting
  * account sees its approval at once, and a withdrawn one ends within the time.
  */
 export function accessCacheMs(env: NodeJS.ProcessEnv = process.env): number {
@@ -136,17 +188,17 @@ export function accessCacheMs(env: NodeJS.ProcessEnv = process.env): number {
   return Number.isFinite(seconds) && seconds >= 0 ? Math.min(seconds, 3600) * 1000 : 60_000;
 }
 
-/** User id -> when the approval read for them stops counting (ms since the epoch). */
+/** User id and address -> when the approval read stops counting (ms since the epoch). */
 const granted = new Map<string, number>();
 const MAX_REMEMBERED = 5000;
 
-function remember(userId: string, now: number, ttl: number): void {
+function remember(key: string, now: number, ttl: number): void {
   if (ttl <= 0) return;
   if (granted.size >= MAX_REMEMBERED) {
     for (const [id, until] of granted) if (until <= now) granted.delete(id);
     if (granted.size >= MAX_REMEMBERED) granted.clear();
   }
-  granted.set(userId, now + ttl);
+  granted.set(key, now + ttl);
 }
 
 /** For tests: forget every approval read so far. */

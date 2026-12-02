@@ -1,0 +1,29 @@
+{
+  "id": "poc-page-test",
+  "name": "Sales questions",
+  "purpose": "Synthetic test of the PoC page: questions with no documents to add.",
+  "language": "en",
+  "content_language": "en",
+  "pattern": "_generic",
+  "inputs": [
+    {
+      "kind": "text",
+      "label": "Text",
+      "extensions": [
+        ".txt",
+        ".md"
+      ],
+      "multiple": true
+    }
+  ],
+  "asks_question": true,
+  "question_label": "Your question",
+  "output_fields": [],
+  "steps": [],
+  "page": {
+    "view": "access",
+    "evidence": false,
+    "out_of_scope": ""
+  },
+  "settings": {}
+}

@@ -4,6 +4,7 @@
     python run_usecases.py --only policy-rag    # one case (comma-separated ids)
     python run_usecases.py --stop-at-gate 1     # quick pass: stop once Gate 1 is approved
     python run_usecases.py --run                # also start the PoC test run (needs the sandbox)
+    python run_usecases.py --snapshot <folder>  # save each case's session as a zip at every gate
     python run_usecases.py --pace quick         # start as the web app's Quick choice does
     python run_usecases.py --list
     python run_usecases.py --from-evaluation <folder>   # write a cases file from evaluation cases
@@ -72,6 +73,8 @@ RUN_FAILED = {
 }
 MAX_RUNS = 3  # test runs a case: the first, and two more after the wizard has mended the package
 MAX_MESSAGE = 15_000  # characters in one chat message; the API takes 20 000 by default
+NOTE_TRIES = 3  # refused tries of the note before Gate 1, then the walk goes on without it
+FINISHED_PHASES = {"succeeded", "failed", "timeout"}  # a sandbox run's phases once it has ended
 WORD = re.compile(r"[^\W_]+")
 # Words that say nothing about a question's topic.
 STOP = frozenset(
@@ -330,8 +333,8 @@ def run_due(
 
     The first run is always due. A later one is due while fewer than 'limit' have been
     started and the package is not the one the last run ran: by what the API reports
-    for the package (``package_id``), or, where it reports nothing, when the last run
-    failed and the wizard has replied since.
+    for the package (``package_id``), or, where it reports nothing or the last run did
+    not start, when the last run failed and the wizard has replied since.
     """
     if runs == 0:
         return True
@@ -438,8 +441,11 @@ def repository_of(path: Path) -> Path | None:
 
 
 def content_digest(detail: dict) -> str:
-    """What the gates approve, hashed over the parts the API itself compares."""
-    parts = ("id", "type", "component", "parameters", "depends_on")
+    """What the gates approve, as the session detail shows it, hashed.
+
+    A step's options are its ``settings`` in the detail (``parameters`` in an older API's).
+    """
+    parts = ("id", "type", "component", "settings", "parameters", "depends_on")
     steps = [{k: st.get(k) for k in parts} for st in detail.get("blueprint", {}).get("steps") or []]
     approved = {"steps": steps, "output": detail.get("target_output_spec")}
     return hashlib.sha256(
@@ -457,6 +463,29 @@ def package_id(files: dict) -> str | None:
     if not isinstance(files, dict) or not files.get("generated"):
         return None
     return files.get("package_digest") or files.get("version")
+
+
+def run_stream_done(response) -> bool:
+    """Read a run's stream to its end: whether it ended with the run.
+
+    That is a ``done`` frame with a finished phase. The API ends the stream with an
+    error frame while the run goes on when it loses the run's log
+    (``run_stream_interrupted``), and with ``done`` in phase ``running`` when the Job
+    has not settled 30 s after its log ended; it records the run only at the end of a
+    stream that sees it finished.
+    """
+    done = False
+    for raw in response:
+        line = raw.decode(errors="replace").strip()
+        if not line.startswith("data: "):
+            continue
+        try:
+            event = json.loads(line[6:])
+        except json.JSONDecodeError:
+            continue
+        if isinstance(event, dict) and event.get("done") is True:
+            done = event.get("phase", "succeeded") in FINISHED_PHASES
+    return done
 
 
 def is_turn_limit(event: dict) -> bool:
@@ -488,6 +517,7 @@ class Walk:
         self.todo = set(case.get("scenarios", []))
         self.answers: list[dict] = case.get("answers") or []
         self.sent: set[int] = set()  # indexes of the scripted answers already given
+        self.note_refusals = 0  # times the API refused the note before Gate 1
         self.answer_log: list[tuple[str, str]] = []  # (answer, where it was sent)
         # The scripted answers in the message about to be said: (index, label, where).
         # They count as given only once the API has taken the message.
@@ -498,12 +528,14 @@ class Walk:
         self.stream_errors: list[dict] = []
         self.turn_limits = 0  # replies stopped at the most steps one message may take
         self.last_kinds: set[str] = set()
+        self.last_reply = ""  # the text of the last reply, "" when the message was refused
         self.sid = ""
         self.replies = 0
         self.refused = ""
         self.package_version = None
         self.version_before_reopen = None
         self.out = out
+        self.snapshotted: set[int] = set()  # the gates approved with their snapshot saved
         self.log_file = (out / f"{self.id}.log").open("w", encoding="utf-8")
         self.started = time.time()
 
@@ -546,6 +578,7 @@ class Walk:
                 # Not given: a later question or the note before Gate 1 can carry them.
                 self.note(f"! answers not sent: {', '.join(label for _, label, _ in pending)}")
             self.last_kinds = set()
+            self.last_reply = ""
             return ""
         for index, label, where in pending:
             self.sent.add(index)
@@ -557,7 +590,7 @@ class Walk:
             self.note(f"! the reply's stream was lost ({err}); joining it again")
             reply, tools, problems, kinds = self.rejoin()
         self.replies += 1
-        self.unread_reply = reply
+        self.unread_reply = self.last_reply = reply
         self.last_kinds = kinds
         self.log(f"USER: {message}")
         self.log(
@@ -641,9 +674,14 @@ class Walk:
         return "\n".join(lines) + (f"\n\n{go_on}" if unmatched else ""), True
 
     def send_unsent_answers(self) -> bool:
-        """Before Gate 1: give the scripted answers no question drew out, once."""
+        """Before Gate 1: give the scripted answers no question drew out, once.
+
+        True when there is a message to wait for: the API took some of them, or refused
+        the note fewer than ``NOTE_TRIES`` times, after which the walk goes on to the
+        gate without them rather than sending the same note on every pass.
+        """
         left = [i for i in range(len(self.answers)) if i not in self.sent]
-        if not left:
+        if not left or self.note_refusals >= NOTE_TRIES:
             return False
         head = ALSO_NOTE[self.locale]
         labels = [answer_label(self.answers[i], i) for i in left]
@@ -657,7 +695,10 @@ class Walk:
             self.pending.append((index, label, "before Gate 1"))
             message += line
         self.say(message)
-        return True
+        if self.sent.intersection(left):
+            return True
+        self.note_refusals += 1
+        return self.note_refusals < NOTE_TRIES
 
     def state_line(self, d: dict) -> str:
         steps = d.get("blueprint", {}).get("steps") or []
@@ -701,12 +742,18 @@ class Walk:
             {"message": "hei", "locale": self.locale},
             stream=True,
         )
-        refused = isinstance(second, dict) and second.get("_error") == 409
+        # 409 while a reply runs. A user near a usage cap or the message rate is refused
+        # with 429 before that check is reached, which leaves the 409 untried.
+        refused_with = second.get("_error") if isinstance(second, dict) else None
+        refused = refused_with in (409, 429)
         if not isinstance(second, dict):
             # Accepted after all (the first reply had just ended): it is a turn of its
             # own now, which runs on even if its stream is closed. Read it to its end so
             # the walk does not run into it, and keep it in the log.
-            probe_reply, _, probe_problems, _ = read_reply(second)
+            try:
+                probe_reply, _, probe_problems, _ = read_reply(second)
+            except LOST_STREAM as err:
+                probe_reply, probe_problems = f"(its stream was lost: {err})", []
             self.log("USER: hei")
             self.log("WIZARD (probe accepted):")
             self.log(probe_reply)
@@ -724,14 +771,23 @@ class Walk:
                     "reload_mid_reply", "fail", f"could not join the running reply: {joined}"
                 )
         else:
-            reply, _, _, _ = read_reply(joined)
+            try:
+                reply, _, _, _ = read_reply(joined)
+            except LOST_STREAM as err:
+                sender.join()
+                self.check("reload_mid_reply", "skip", f"the second connection was lost: {err}")
+                return
             sender.join()
             same = reply.strip() == (result.get("reply") or "").strip()
+            verdict = "pass" if reply.strip() and refused else "fail"
+            if verdict == "pass" and refused_with == 429:
+                verdict = "info"  # joined, but the running-reply refusal was not reached
             self.check(
                 "reload_mid_reply",
-                "pass" if reply.strip() and refused else "fail",
+                verdict,
                 f"joined reply {len(reply)} chars, same text as the first reader: {same}; "
-                f"a second message while replying was {'refused (409)' if refused else 'NOT refused'}",
+                "a second message while replying was "
+                + (f"refused ({refused_with})" if refused else "NOT refused"),
             )
         sender.join()
 
@@ -806,6 +862,34 @@ class Walk:
         elif gate == 3 and "change_after_gate3" in self.todo:
             self.todo.discard("change_after_gate3")
             self.change("change_after_gate3")
+
+    def snapshot(self, gate: int) -> None:
+        """Save the session as it is at a gate waiting for approval.
+
+        Taken before each approval attempt, so a refused attempt is overwritten by
+        the next and the zip that stays is the state the gate was approved in. Once
+        the gate is approved (``snapshotted``), a later return to it, a reopened gate,
+        leaves the zip as it is. The zip is the session's export; ``session_admin
+        import`` makes a new session from it at this gate.
+        """
+        if not self.opts.snapshot or gate in self.snapshotted:
+            return
+        response = self.api.call("GET", f"/sessions/{self.sid}/export", stream=True)
+        if isinstance(response, dict):
+            self.note(f"SNAPSHOT at Gate {gate} not saved: {response.get('_body', '')[:200]}")
+            return
+        target = Path(self.opts.snapshot) / f"{self.id}-gate{gate}.zip"
+        partial = target.with_name(target.name + ".part")
+        # A dropped forward ends the download, not the walk; the earlier zip stays whole.
+        try:
+            with response:
+                partial.write_bytes(response.read())
+            partial.replace(target)
+        except LOST_STREAM as err:
+            partial.unlink(missing_ok=True)
+            self.note(f"SNAPSHOT at Gate {gate} not saved: {str(err)[:200]}")
+            return
+        self.note(f"SNAPSHOT {target}")
 
     # -- the package and its run ------------------------------------------
     def record(self, name: str, result: str, detail: str = "") -> None:
@@ -906,15 +990,30 @@ class Walk:
         run = {"number": number, "version": version, "ok": False, "replies": self.replies}
         self.runs.append(run)
         if "_error" in started:
+            # Not a run of this package: one more is due once the wizard has replied,
+            # as after a failed run, not only once the package has changed.
+            run["version"], run["started"] = None, False
             self.record("poc_run", "fail", f"run {number} did not start: {str(started)[:300]}")
             return
         run_id = started["run_id"]
         # Follow the run the way the PoC tab does: the API records a successful run
-        # (which Gate 3 asks for) and saves its log for the agent as this stream ends.
-        stream = self.api.call("GET", f"/sessions/{self.sid}/runs/{run_id}/stream", stream=True)
-        if not isinstance(stream, dict):
-            for _ in stream:
-                pass
+        # (which Gate 3 asks for) and saves its log for the agent as this stream ends
+        # with the run, so a stream that is lost or ends before the run is followed again.
+        for _ in range(5):
+            stream = self.api.call("GET", f"/sessions/{self.sid}/runs/{run_id}/stream", stream=True)
+            if isinstance(stream, dict):
+                if stream.get("_error") == 0:  # no connection (a forward that is down)
+                    self.note(f"! the run's stream did not open ({stream['_body']}); trying again")
+                    time.sleep(3)
+                    continue
+                break
+            try:
+                if run_stream_done(stream):
+                    break
+                self.note("! the run's stream ended before the run did; following it again")
+            except LOST_STREAM as err:
+                self.note(f"! the run's stream was lost ({err}); following it again")
+            time.sleep(3)
         status = self.api.call("GET", f"/sessions/{self.sid}/runs/{run_id}")
         deadline = time.time() + 20 * 60
         while not status.get("finished") and "_error" not in status and time.time() < deadline:
@@ -956,10 +1055,22 @@ class Walk:
 
     def _walk(self) -> None:
         c = self.case
+        # Stored: the cases are invented data, and the session's traces are what
+        # the AIOps stack scores it by. A session created with no answer is not stored.
         created = self.api.call(
-            "POST", "/sessions", {"user_id": self.api.user, "title": c["title"]}
+            "POST",
+            "/sessions",
+            {"user_id": self.api.user, "title": c["title"], "aiops_recording": "stored"},
         )
         if "_error" in created:
+            if created["_error"] == 429 and "session_limit" in created["_body"]:
+                # Each session a walk leaves before Gate 4 keeps one of the user's places.
+                raise RuntimeError(
+                    f"{self.api.user} has as many sessions in progress as the API allows "
+                    "(WIZARD_MAX_SESSIONS_PER_USER, 3 unless set): delete the earlier runs' "
+                    "sessions, run as another --user, or start the local stack with the "
+                    "variable at 0"
+                )
             raise RuntimeError(f"could not create a session: {created}")
         self.sid = created["id"]
         self.note(f"SESSION {self.sid} · {c['title']}")
@@ -995,6 +1106,10 @@ class Walk:
             if gate and d["gate_statuses"].get(f"gate_{gate}") != "approved":
                 if gate == 1 and self.answers and self.send_unsent_answers():
                     continue  # the wizard has heard every scripted answer before Gate 1
+                if gate == 3 and self.version_before_reopen is not None:
+                    # A change that reopened Gate 3 alone comes back here, not by the PoC step.
+                    self.package_ready()
+                self.snapshot(gate)
                 approval = {"gate_statuses": {f"gate_{gate}": "approved"}}
                 res = self.api.call("PATCH", f"/sessions/{self.sid}", approval)
                 if "_error" in res:
@@ -1009,6 +1124,7 @@ class Walk:
                     self.say(GO_ON[self.locale])
                     continue
                 self.note(f"GATE {gate} approved")
+                self.snapshotted.add(gate)
                 self.gate1_approved = True
                 idle = refusals = 0
                 if gate < 4:
@@ -1029,8 +1145,9 @@ class Walk:
                 # here, and the page's "Next step" takes the session on to Gate 3.
                 self.api.call("PATCH", f"/sessions/{self.sid}", {"step": 11})
                 continue
-            if step == 12:
-                # The page's "Next step" from the documentation phase onto Gate 4.
+            if step == 12 and self.last_reply.strip():
+                # From the documentation phase onto Gate 4, once the wizard has answered
+                # Gate 3's approval, as the web app waits for that reply.
                 self.api.call("PATCH", f"/sessions/{self.sid}", {"step": 13})
                 continue
             idle += 1
@@ -1091,15 +1208,21 @@ class Walk:
                 "info",
                 f"{len(self.answers)} answers: "
                 + "; ".join(f"{len(v)} {k} ({', '.join(v) or '-'})" for k, v in where.items())
-                + (f"; {unsent} not sent, the walk ended before Gate 1" if unsent else ""),
+                + (
+                    f"; {unsent} not sent (the walk ended before Gate 1, or the API refused them)"
+                    if unsent
+                    else ""
+                ),
             )
         if self.runs:
             self.check(
                 "poc_runs",
                 "info",
-                f"{len(self.runs)} started (at most {MAX_RUNS}): "
+                f"{len(self.runs)} tried (at most {MAX_RUNS}): "
                 + ", ".join(
-                    f"run {r['number']} {'passed' if r['ok'] else 'failed'} on package {r['version']}"
+                    f"run {r['number']} did not start"
+                    if r.get("started") is False
+                    else f"run {r['number']} {'passed' if r['ok'] else 'failed'} on package {r['version']}"
                     for r in self.runs
                 ),
             )
@@ -1125,12 +1248,13 @@ class Walk:
             elif ended.get("_error") in (404, 405):
                 self.check("end_session", "skip", "this API has no /agent/end")
             else:
-                live = (self.detail() or {}).get("agent_live")
-                self.check(
-                    "end_session",
-                    "pass" if "_error" not in ended and not live else "fail",
-                    f"agent_live {live}",
-                )
+                after = self.detail() or {}
+                live = after.get("agent_live")
+                detail = f"agent_live {live}"
+                if "_error" in after:
+                    detail += f"; the session could not be read: {after['_error']}"
+                ok = "_error" not in ended and "_error" not in after and not live
+                self.check("end_session", "pass" if ok else "fail", detail)
         (self.out / f"{self.id}.json").write_text(
             json.dumps(
                 {
@@ -1240,6 +1364,13 @@ def main() -> int:
         default="",
         help="folder for logs and the summary (default: a new folder in the temp directory)",
     )
+    parser.add_argument(
+        "--snapshot",
+        metavar="FOLDER",
+        default="",
+        help="save each case's session as <case>-gate<n>.zip when a gate waits for approval, "
+        "for session_admin import; outside any repository",
+    )
     parser.add_argument("--list", action="store_true")
     parser.add_argument(
         "--from-evaluation",
@@ -1301,6 +1432,12 @@ def main() -> int:
         else Path(tempfile.gettempdir()) / "wizard-usecase-runs" / f"{datetime.now():%Y%m%d-%H%M%S}"
     )
     out.mkdir(parents=True, exist_ok=True)
+    if args.snapshot:
+        folder = Path(args.snapshot).resolve()
+        if repository_of(folder):
+            parser.error(f"{folder} is inside a repository: keep snapshots outside it")
+        folder.mkdir(parents=True, exist_ok=True)
+        args.snapshot = str(folder)
     token = os.environ.get(args.token_env, "").strip() or None
     parsed = urllib.parse.urlsplit(args.base)
     if (

@@ -186,6 +186,19 @@ class ScriptedAnswers(unittest.TestCase):
             self.assertEqual(walk.sent, {0, 1, 2, 3})
             walk.log_file.close()
 
+    def test_a_note_refused_on_every_try_is_left_out(self):
+        with tempfile.TemporaryDirectory() as folder:
+            api = FakeApi(refuse=True)
+            walk = self.walk(folder, ANSWERS, api)
+            # Tried again after a refusal; after the last try the walk goes on without it,
+            # also when it comes back to Gate 1 later.
+            tries = [walk.send_unsent_answers() for _ in range(run_usecases.NOTE_TRIES + 1)]
+            self.assertEqual(tries, [True] * (run_usecases.NOTE_TRIES - 1) + [False, False])
+            api.refuse = False
+            self.assertFalse(walk.send_unsent_answers())
+            self.assertEqual((api.said, walk.sent), ([], set()))
+            walk.log_file.close()
+
     def test_a_case_without_answers_says_the_generic_line(self):
         with tempfile.TemporaryDirectory() as folder:
             walk = self.walk(folder, [])
@@ -366,6 +379,165 @@ class QuickPace(unittest.TestCase):
         self.assertEqual(run_usecases.quick_pace_result(0, 2), "info")
         # Two counted rounds fail whatever was lost.
         self.assertEqual(run_usecases.quick_pace_result(2, 1), "fail")
+
+
+class SessionLimit(unittest.TestCase):
+    def test_a_full_set_of_places_names_the_limit_and_the_way_out(self):
+        class FullApi:
+            user = "dev@gaik.local"
+
+            def call(self, method, path, body=None, stream=False, raw=None):
+                body = '{"detail":{"error":"session_limit","message":"3 sessions in progress"}}'
+                return {"_error": 429, "_body": body}
+
+        case = {"id": "inv", "title": "t", "locale": "en", "description": "d"}
+        opts = argparse.Namespace(pace=None, snapshot="", stop_at_gate=1, run=False)
+        with tempfile.TemporaryDirectory() as folder:
+            result = run_usecases.Walk(FullApi(), case, Path(folder), opts).walk()
+        walk = next(c for c in result["checks"] if c["name"] == "walk")
+        self.assertEqual(walk["result"], "fail")
+        self.assertIn("WIZARD_MAX_SESSIONS_PER_USER", walk["detail"])
+        self.assertIn("dev@gaik.local", walk["detail"])
+
+
+class WalkEdges(unittest.TestCase):
+    OPTS = argparse.Namespace(pace=None, snapshot="", stop_at_gate=0, run=True, cases="")
+
+    def walk(self, folder, api, **case):
+        case = {"id": "inv", "title": "t", "locale": "en", "description": "d", **case}
+        walk = run_usecases.Walk(api, case, Path(folder), self.OPTS)
+        walk.sid = "s1"
+        return walk
+
+    def test_a_change_of_a_step_setting_is_a_change(self):
+        detail = {"blueprint": {"steps": [{"id": "x", "type": "ai", "settings": {"a": 1}}]}}
+        changed = {"blueprint": {"steps": [{"id": "x", "type": "ai", "settings": {"a": 2}}]}}
+        self.assertNotEqual(
+            run_usecases.content_digest(detail), run_usecases.content_digest(changed)
+        )
+
+    def test_a_run_that_did_not_start_is_tried_again_after_a_reply(self):
+        class NoStartApi:
+            user = "u"
+
+            def call(self, method, path, body=None, stream=False, raw=None):
+                if path.endswith("/poc/files"):
+                    return {"generated": True, "files": ["run_poc.py"], "package_digest": "p1"}
+                return {"_error": 500, "_body": "the sandbox did not answer"}
+
+        with tempfile.TemporaryDirectory() as folder:
+            walk = self.walk(folder, NoStartApi())
+            walk.run_poc()
+            self.assertIsNone(walk.runs[0]["version"])
+            self.assertFalse(walk.another_run_due())  # the same package, no reply yet
+            walk.replies += 1
+            self.assertTrue(walk.another_run_due())
+            walk.log_file.close()
+
+    def test_a_run_stream_that_ends_before_the_run_is_not_done(self):
+        interrupted = [
+            b'data: {"log": "done"}\n',
+            b'data: {"error": true, "code": "run_stream_interrupted"}\n',
+        ]
+        self.assertFalse(run_usecases.run_stream_done(interrupted))
+        unsettled = [b'data: {"done": true, "phase": "running"}\n']
+        self.assertFalse(run_usecases.run_stream_done(unsettled))
+        finished = [b'data: {"log": "x"}\n', b'data: {"done": true, "phase": "succeeded"}\n']
+        self.assertTrue(run_usecases.run_stream_done(finished))
+
+    def test_an_unreadable_session_does_not_pass_end_session(self):
+        class GoneApi:
+            user = "u"
+
+            def call(self, method, path, body=None, stream=False, raw=None):
+                if path.endswith("/agent/end"):
+                    return {}
+                return {"_error": 500, "_body": "down"}
+
+        with tempfile.TemporaryDirectory() as folder:
+            walk = self.walk(folder, GoneApi(), scenarios=["end_session"])
+            walk.replies = 1
+            result = walk.finish()
+        check = next(c for c in result["checks"] if c["name"] == "end_session")
+        self.assertEqual(check["result"], "fail")
+        self.assertIn("could not be read", check["detail"])
+
+
+class ExportApi:
+    """An API whose export answers with a zip, or refuses it."""
+
+    user = "u"
+
+    def __init__(self, refuse=False):
+        self.refuse = refuse
+        self.calls = []
+
+    def call(self, method, path, body=None, stream=False, raw=None):
+        self.calls.append((method, path))
+        if self.refuse:
+            return {"_error": 404, "_body": "no such session"}
+        return io.BytesIO(f"PK zip {len(self.calls)} of {path}".encode())
+
+
+class Snapshots(unittest.TestCase):
+    def walk(self, folder, api, snapshot):
+        case = {"id": "inv", "title": "t", "locale": "en", "description": "d"}
+        opts = argparse.Namespace(pace=None, snapshot=snapshot)
+        walk = run_usecases.Walk(api, case, Path(folder), opts)
+        walk.sid = "s1"
+        return walk
+
+    def test_the_zip_that_stays_is_the_one_the_gate_was_approved_in(self):
+        with tempfile.TemporaryDirectory() as folder:
+            api = ExportApi()
+            walk = self.walk(folder, api, folder)
+            walk.snapshot(3)  # an attempt the API refuses
+            walk.snapshot(3)  # the attempt that is approved
+            walk.snapshotted.add(3)  # as the walk does once the gate is approved
+            walk.snapshot(3)  # back at the gate after it was reopened
+            walk.log_file.close()
+            self.assertEqual(api.calls, [("GET", "/sessions/s1/export")] * 2)
+            saved = Path(folder, "inv-gate3.zip").read_bytes()
+            self.assertEqual(saved, b"PK zip 2 of /sessions/s1/export")  # the approved one
+
+    def test_nothing_is_saved_without_the_option(self):
+        with tempfile.TemporaryDirectory() as folder:
+            api = ExportApi()
+            walk = self.walk(folder, api, "")
+            walk.snapshot(1)
+            walk.log_file.close()
+            self.assertEqual(api.calls, [])
+
+    def test_a_download_that_breaks_keeps_the_earlier_zip_and_the_walk_goes_on(self):
+        class Broken(io.BytesIO):
+            def read(self, *args):
+                raise ConnectionResetError("the forward dropped")
+
+        with tempfile.TemporaryDirectory() as folder:
+            api = ExportApi()
+            walk = self.walk(folder, api, folder)
+            walk.snapshot(2)
+            api.call = lambda *args, **kwargs: Broken()
+            walk.snapshot(2)
+            walk.log_file.close()
+            self.assertEqual(
+                Path(folder, "inv-gate2.zip").read_bytes(), b"PK zip 1 of /sessions/s1/export"
+            )
+            self.assertFalse(Path(folder, "inv-gate2.zip.part").exists())
+            self.assertIn(
+                "not saved: the forward dropped",
+                Path(folder, "inv.log").read_text(encoding="utf-8"),
+            )
+
+    def test_a_refused_export_is_noted_and_the_walk_goes_on(self):
+        with tempfile.TemporaryDirectory() as folder:
+            walk = self.walk(folder, ExportApi(refuse=True), folder)
+            walk.snapshot(3)
+            walk.log_file.close()
+            self.assertFalse(Path(folder, "inv-gate3.zip").exists())
+            self.assertIn(
+                "not saved: no such session", Path(folder, "inv.log").read_text(encoding="utf-8")
+            )
 
 
 if __name__ == "__main__":
