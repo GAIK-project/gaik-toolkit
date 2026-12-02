@@ -121,13 +121,20 @@ jobs:
       run: uv pip install --system ".[all,dev,llm-all,wizard]"
 
     # The Word export tests (test_report_writer.py, test_report_synthesizer.py) skip without Pandoc.
-    # The runner image's packages.microsoft.com source answers 403 on Ubuntu 26.04 and fails
-    # apt-get update; Pandoc comes from Ubuntu's own archive, so that source is dropped first.
+    # Pandoc comes from its own release on GitHub, pinned by checksum, not from apt: the runner's
+    # apt sources have failed this step (a 403 from packages.microsoft.com on Ubuntu 26.04, and a
+    # runner whose apt-get update found no Ubuntu package lists).
     - name: Install Pandoc
+      env:
+        PANDOC_VERSION: "3.14"
+        PANDOC_SHA256: dedb81f20345b76d7168ba551d90abceb707977fece789a79874094fe3833915
       run: |
-        grep -l 'packages.microsoft.com' /etc/apt/sources.list.d/* 2>/dev/null | xargs -r sudo rm -f
-        sudo apt-get update -qq
-        sudo apt-get install -y -qq --no-install-recommends pandoc
+        deb="$RUNNER_TEMP/pandoc.deb"
+        curl -fsSL --retry 4 --retry-all-errors -o "$deb" \
+          "https://github.com/jgm/pandoc/releases/download/${PANDOC_VERSION}/pandoc-${PANDOC_VERSION}-1-amd64.deb"
+        echo "${PANDOC_SHA256}  $deb" | sha256sum -c -
+        sudo dpkg -i "$deb"
+        pandoc --version | head -n 1
 
     - name: Smoke test basic import
       run: python -c "from gaik import __version__; print(f'gaik {__version__} OK')"
@@ -325,12 +332,22 @@ jobs:
       uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
 
     # The chunked transcription check exports its chunks with pydub, which needs ffmpeg.
-    # The packages.microsoft.com source is dropped first, as for Pandoc above.
+    # The runner image's packages.microsoft.com source answers 403 on Ubuntu 26.04 and fails
+    # apt-get update, so it is dropped first; ffmpeg comes from Ubuntu's own archive. A runner has
+    # also come up whose apt-get update found no Ubuntu package lists, so a failed install is
+    # retried and each failure prints the apt sources it used.
     - name: Install ffmpeg
       run: |
         grep -l 'packages.microsoft.com' /etc/apt/sources.list.d/* 2>/dev/null | xargs -r sudo rm -f
-        sudo apt-get update -qq
-        sudo apt-get install -y -qq --no-install-recommends ffmpeg
+        for attempt in 1 2 3; do
+          if sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg; then
+            exit 0
+          fi
+          echo "::warning::apt could not install ffmpeg (attempt $attempt of 3)"
+          grep -H '' /etc/apt/sources.list /etc/apt/sources.list.d/* /etc/apt/apt-mirrors.txt 2>/dev/null || true
+          [ "$attempt" -lt 3 ] && sleep $((attempt * 20))
+        done
+        exit 1
 
     - name: Require tag and run complete release certification
       env:
