@@ -306,16 +306,39 @@ def test_an_env_value_never_names_a_credential(provider_config, monkeypatch, nam
 # ---------------------------------------------------------------------------
 
 
-def test_a_missing_key_names_config_yaml_and_the_provider_whose_key_is_set(
-    provider_config, monkeypatch
+_PROVIDER_VARIABLES = (
+    "OPENAI_API_KEY",
+    "OPENAI_BASE_URL",
+    "AZURE_API_KEY",
+    "AZURE_ENDPOINT",
+    "AITTA_API_KEY",
+    "AITTA_API_TOKEN",
+    "AITTA_TOKEN",
+    "GOOGLE_API_KEY",
+    "GEMINI_API_KEY",
+    "ANTHROPIC_API_KEY",
+)
+
+
+def _gaik_missing(variable: str, field: str = "api_key") -> ValueError:
+    """gaik's own wording (gaik/software_components/llm/config.py)."""
+    return ValueError(f"{variable} not found in environment; provide {field!r} explicitly")
+
+
+@pytest.fixture
+def no_provider_keys(monkeypatch):
+    for name in _PROVIDER_VARIABLES:
+        monkeypatch.delenv(name, raising=False)
+    return monkeypatch
+
+
+def test_an_azure_poc_with_only_an_openai_key_says_where_to_switch(
+    provider_config, no_provider_keys
 ):
-    """An Azure PoC run with only an OpenAI key: the error says where to switch."""
-    monkeypatch.delenv("AZURE_API_KEY", raising=False)
-    monkeypatch.delenv("AZURE_ENDPOINT", raising=False)
-    monkeypatch.setenv("OPENAI_API_KEY", "k")
+    no_provider_keys.setenv("OPENAI_API_KEY", "k")
 
     def get_llm_config(provider, **settings):
-        raise ValueError("AZURE_API_KEY not found in environment; provide 'api_key' explicitly")
+        raise _gaik_missing("AZURE_API_KEY")
 
     provider_config.get_stage_config.__globals__["get_llm_config"] = get_llm_config
     config = {"stages": {"parser": {"provider": "azure", "model": "gpt-6-luna"}}}
@@ -324,18 +347,100 @@ def test_a_missing_key_names_config_yaml_and_the_provider_whose_key_is_set(
         provider_config.get_stage_config(config, "parser")
 
     message = str(caught.value)
-    assert "stages.parser.provider in config.yaml is 'azure'" in message
-    assert "AZURE_API_KEY is not set" in message
-    assert "change provider to openai" in message
-    assert len(message.splitlines()[0]) <= 200  # poc_output.short_error prints 200
+    assert message.startswith(
+        "AZURE_API_KEY is not set for the parser stage (provider 'azure' in config.yaml)"
+    )
+    assert message.endswith(
+        "OPENAI_API_KEY is set: for openai, edit provider and model of each stage on 'azure'."
+    )
 
 
-def test_another_error_from_the_provider_is_raised_as_it_is(provider_config):
+@pytest.mark.parametrize(
+    ("stage", "provider", "settings", "governance"),
+    [
+        # The OpenAI key belongs to a compatible server.
+        ("extraction", "azure", {"OPENAI_API_KEY": "k", "OPENAI_BASE_URL": "http://x"}, {}),
+        # Aitta has no speech-to-text in a PoC.
+        ("transcription", "azure", {"AITTA_API_KEY": "k"}, {}),
+        # Native Anthropic has no embeddings.
+        ("embedding", "openai", {"ANTHROPIC_API_KEY": "k"}, {}),
+        # An Azure key alone does not reach a resource.
+        ("extraction", "openai", {"AZURE_API_KEY": "k"}, {}),
+        # The blueprint allows no external model API.
+        ("extraction", "azure", {"OPENAI_API_KEY": "k"}, {"external_model_api_allowed": False}),
+        # A self-hosted endpoint is not switched to a hosted one.
+        ("extraction", "openai_compatible", {"AZURE_API_KEY": "k", "AZURE_ENDPOINT": "e"}, {}),
+    ],
+)
+def test_no_switch_is_suggested_where_it_would_not_work_or_is_not_allowed(
+    provider_config, no_provider_keys, stage, provider, settings, governance
+):
+    for name, value in settings.items():
+        no_provider_keys.setenv(name, value)
+    config = {"governance": governance}
+
+    message = provider_config._missing_key_message(
+        config, stage, provider, _gaik_missing("SOME_KEY")
+    )
+
+    assert message == (
+        f"SOME_KEY is not set for the {stage} stage "
+        f"(provider {provider!r} in config.yaml); set it in .env."
+    )
+
+
+def test_every_reachable_hint_fits_the_200_characters_a_run_prints(
+    provider_config, no_provider_keys
+):
+    """poc_output.short_error prints the first 200 characters of an error.
+
+    Reachable: get_stage_config refuses a transcription stage on another provider than
+    OpenAI or Azure, and an embedding stage on native Anthropic, before any key is read.
+    """
+    for name in _PROVIDER_VARIABLES:
+        no_provider_keys.setenv(name, "k")
+    no_provider_keys.delenv("OPENAI_BASE_URL")
+    missing = {
+        "openai": ("OPENAI_API_KEY",),
+        "azure": ("AZURE_API_KEY", "AZURE_ENDPOINT"),
+        "aitta": ("AITTA_API_KEY",),
+        "google": ("GOOGLE_API_KEY",),
+        "anthropic": ("ANTHROPIC_API_KEY",),
+    }
+    for stage in ("transcription", "parser", "extraction", "embedding", "answer", "judge"):
+        for provider, variables in missing.items():
+            if stage == "transcription" and provider not in {"openai", "azure"}:
+                continue
+            if stage == "embedding" and provider == "anthropic":
+                continue
+            for variable in variables:
+                message = provider_config._missing_key_message(
+                    {}, stage, provider, _gaik_missing(variable)
+                )
+                assert "is set: for" in message
+                assert len(message) <= 200, message
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "model_family is not valid",
+        # Near matches of gaik's wording are not gaik's missing-setting error.
+        "AZURE_API_KEY not found in environment",
+        "max_tokens: not found in environment; provide 'api_key' explicitly",
+    ],
+)
+def test_any_other_error_is_raised_unchanged(provider_config, no_provider_keys, text):
+    no_provider_keys.setenv("OPENAI_API_KEY", "k")
+    error = ValueError(text)
+
     def get_llm_config(provider, **settings):
-        raise ValueError("model_family is not valid")
+        raise error
 
     provider_config.get_stage_config.__globals__["get_llm_config"] = get_llm_config
     config = {"stages": {"parser": {"provider": "azure"}}}
 
-    with pytest.raises(ValueError, match="^model_family is not valid$"):
+    with pytest.raises(ValueError) as caught:
         provider_config.get_stage_config(config, "parser")
+
+    assert caught.value is error

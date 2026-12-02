@@ -178,7 +178,14 @@ def _on_azure(stage: str, provider: str, settings: dict) -> dict:
     return get_llm_config("azure", **kept)
 
 
-#: The key variables gaik reads for the providers a user most often brings.
+#: gaik's error for a credential or setting it found neither passed nor in the
+#: environment (gaik/software_components/llm/config.py).
+_MISSING_SETTING = re.compile(
+    r"(?P<variable>[A-Z][A-Z0-9_]*)(?: \([^)]*\))? not found in environment; "
+    r"provide '\w+' explicitly"
+)
+#: Hosted providers a user often brings a key for, the variables that hold it, and the
+#: other variables it needs.
 _KEY_VARIABLES = {
     "openai": ("OPENAI_API_KEY",),
     "azure": ("AZURE_API_KEY",),
@@ -186,31 +193,56 @@ _KEY_VARIABLES = {
     "google": ("GOOGLE_API_KEY", "GEMINI_API_KEY"),
     "anthropic": ("ANTHROPIC_API_KEY",),
 }
+_ALSO_NEEDED = {"azure": ("AZURE_ENDPOINT",)}
 
 
-def _missing_key_message(stage: str, provider: str, error: Exception) -> str | None:
-    """One line that says where the stage's provider is chosen, or None for another error.
+def _switch_candidate(config: dict, stage: str, provider: str) -> tuple[str, str] | None:
+    """Another hosted provider whose key is set and that can serve this stage, if any.
 
-    gaik's own message names only the variable, so a user who has another provider's
-    key in .env (an OpenAI key for an Azure PoC) does not learn that config.yaml picks
-    the provider. Kept short: the run prints the first 200 characters.
+    Only from one hosted provider to another, and never when the blueprint allows no
+    external model API. An OPENAI_API_KEY next to OPENAI_BASE_URL belongs to a
+    compatible server, not to OpenAI.
     """
-    text = str(error)
-    if "not found in environment" not in text:
+    if provider not in _KEY_VARIABLES or external_model_forbidden(config):
         return None
-    missing = text.split(" not found", 1)[0]
+    for name, variables in _KEY_VARIABLES.items():
+        if name == provider:
+            continue
+        if stage == "transcription" and name not in {"openai", "azure"}:
+            continue
+        if stage == "embedding" and name == "anthropic":
+            continue
+        if name == "openai" and os.environ.get("OPENAI_BASE_URL", "").strip():
+            continue
+        if not all(os.environ.get(v, "").strip() for v in _ALSO_NEEDED.get(name, ())):
+            continue
+        variable = next((v for v in variables if os.environ.get(v, "").strip()), None)
+        if variable:
+            return name, variable
+    return None
+
+
+def _missing_key_message(config: dict, stage: str, provider: str, error: Exception) -> str | None:
+    """A short line that says config.yaml picks the stage's provider, or None for any
+    error other than gaik's missing-setting one.
+
+    gaik's own message names only the variable, so a user with another provider's key
+    in .env (an OpenAI key for an Azure PoC) does not learn where the provider is chosen.
+    The run prints the first 200 characters of an error.
+    """
+    match = _MISSING_SETTING.fullmatch(str(error))
+    if match is None:
+        return None
     message = (
-        f"stages.{stage}.provider in config.yaml is {provider!r}, but {missing} is not set."
+        f"{match['variable']} is not set for the {stage} stage "
+        f"(provider {provider!r} in config.yaml); set it in .env."
     )
-    others = [
-        name
-        for name, variables in _KEY_VARIABLES.items()
-        if name != provider and any(os.environ.get(v, "").strip() for v in variables)
-    ]
-    if others:
+    candidate = _switch_candidate(config, stage, provider)
+    if candidate:
+        name, variable = candidate
         message += (
-            f" A key for {others[0]} is set: change provider to {others[0]} in every stage"
-            " (and the model to one it serves)."
+            f" {variable} is set: for {name}, edit provider and model"
+            f" of each stage on {provider!r}."
         )
     return message
 
@@ -311,7 +343,7 @@ def get_stage_config(config: dict, stage: str) -> dict:
         elif _azure_instead(config, provider, exc):
             result = _on_azure(stage, provider, settings)
         else:
-            message = _missing_key_message(stage, provider, exc)
+            message = _missing_key_message(config, stage, provider, exc)
             if message:
                 raise ValueError(message) from exc
             raise
