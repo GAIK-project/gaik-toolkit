@@ -351,8 +351,32 @@ def test_an_azure_poc_with_only_an_openai_key_says_where_to_switch(
         "AZURE_API_KEY is not set for the parser stage (provider 'azure' in config.yaml)"
     )
     assert message.endswith(
-        "OPENAI_API_KEY is set: for openai, edit provider and model of each stage on 'azure'."
+        "OPENAI_API_KEY is set: to use openai, edit this stage's provider and model."
     )
+
+
+def test_gaiks_alternative_variable_names_stay_in_the_message(provider_config, no_provider_keys):
+    no_provider_keys.setenv("OPENAI_API_KEY", "k")
+    config = {"stages": {"extraction": {"provider": "aitta"}}}
+    variable = "AITTA_API_KEY (or AITTA_API_TOKEN / AITTA_TOKEN)"
+
+    message = provider_config._missing_key_message(
+        config, "extraction", "aitta", _gaik_missing(variable)
+    )
+
+    assert message.startswith(f"{variable} is not set for the extraction stage")
+    assert len(message) <= 200
+
+
+def test_a_config_without_stages_gets_no_switch_hint(provider_config, no_provider_keys):
+    """An older config.yaml picks the provider at the top level; there is no stage to edit."""
+    no_provider_keys.setenv("OPENAI_API_KEY", "k")
+
+    message = provider_config._missing_key_message(
+        {"use_azure": True}, "extraction", "azure", _gaik_missing("AZURE_API_KEY")
+    )
+
+    assert "is set" not in message
 
 
 @pytest.mark.parametrize(
@@ -377,7 +401,7 @@ def test_no_switch_is_suggested_where_it_would_not_work_or_is_not_allowed(
 ):
     for name, value in settings.items():
         no_provider_keys.setenv(name, value)
-    config = {"governance": governance}
+    config = {"governance": governance, "stages": {stage: {"provider": provider}}}
 
     message = provider_config._missing_key_message(
         config, stage, provider, _gaik_missing("SOME_KEY")
@@ -413,11 +437,12 @@ def test_every_reachable_hint_fits_the_200_characters_a_run_prints(
                 continue
             if stage == "embedding" and provider == "anthropic":
                 continue
+            config = {"stages": {stage: {"provider": provider}}}
             for variable in variables:
                 message = provider_config._missing_key_message(
-                    {}, stage, provider, _gaik_missing(variable)
+                    config, stage, provider, _gaik_missing(variable)
                 )
-                assert "is set: for" in message
+                assert "is set: to use" in message
                 assert len(message) <= 200, message
 
 

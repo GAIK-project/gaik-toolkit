@@ -181,9 +181,11 @@ def _on_azure(stage: str, provider: str, settings: dict) -> dict:
 #: gaik's error for a credential or setting it found neither passed nor in the
 #: environment (gaik/software_components/llm/config.py).
 _MISSING_SETTING = re.compile(
-    r"(?P<variable>[A-Z][A-Z0-9_]*)(?: \([^)]*\))? not found in environment; "
+    r"(?P<variable>[A-Z][A-Z0-9_]*(?: \([^)]*\))?) not found in environment; "
     r"provide '\w+' explicitly"
 )
+#: The run prints the first 200 characters of an error (poc_output.short_error).
+_PRINTED_ERROR_LENGTH = 200
 #: Hosted providers a user often brings a key for, the variables that hold it, and the
 #: other variables it needs.
 _KEY_VARIABLES = {
@@ -228,7 +230,9 @@ def _missing_key_message(config: dict, stage: str, provider: str, error: Excepti
 
     gaik's own message names only the variable, so a user with another provider's key
     in .env (an OpenAI key for an Azure PoC) does not learn where the provider is chosen.
-    The run prints the first 200 characters of an error.
+    The switch hint names only this stage (another stage on the same provider may not
+    be one the new provider serves), needs a config.yaml with stages, and is left out
+    when it would not fit in the part of the error a run prints.
     """
     match = _MISSING_SETTING.fullmatch(str(error))
     if match is None:
@@ -237,13 +241,12 @@ def _missing_key_message(config: dict, stage: str, provider: str, error: Excepti
         f"{match['variable']} is not set for the {stage} stage "
         f"(provider {provider!r} in config.yaml); set it in .env."
     )
-    candidate = _switch_candidate(config, stage, provider)
+    candidate = _switch_candidate(config, stage, provider) if config.get("stages") else None
     if candidate:
         name, variable = candidate
-        message += (
-            f" {variable} is set: for {name}, edit provider and model"
-            f" of each stage on {provider!r}."
-        )
+        hint = f" {variable} is set: to use {name}, edit this stage's provider and model."
+        if len(message + hint) <= _PRINTED_ERROR_LENGTH:
+            message += hint
     return message
 
 
