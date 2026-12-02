@@ -1883,9 +1883,12 @@ async def chat(
             whole = whole or agent_service.frame_is_whole_reply(frame)
             yield frame
         agent["resume_verified"] = True
-        if whole and stopped is None:
+        # The reply as the turn left it (the agent's final text, or nothing).
+        said = "".join(parts).strip()
+        if whole and stopped is None and said:
             # Only now has a review this turn took a snapshot for been done: a
-            # turn stopped or cut at a limit leaves it open for the next one.
+            # turn stopped, cut at a limit or ended with nothing said (after the
+            # quiet nudges) leaves it open for the next one.
             try:
                 await asyncio.to_thread(_bpmn_review_done, turn_db, turn_session, turn.id)
             except Exception:  # noqa: BLE001 - the reply is whole; the cause is in the log
