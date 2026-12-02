@@ -123,11 +123,13 @@ jobs:
     # The Word export tests (test_report_writer.py, test_report_synthesizer.py) skip without Pandoc.
     # Pandoc comes from its own release on GitHub, pinned by checksum, not from apt: the runner's
     # apt sources have failed this step (a 403 from packages.microsoft.com on Ubuntu 26.04, and a
-    # runner whose apt-get update found no Ubuntu package lists).
+    # runner whose apt-get update found no Ubuntu package lists). The release is the one the
+    # generate-structured-reports skill installs (install_pandoc.py); test_pandoc_install_is_pinned.py
+    # fails when the two differ.
     - name: Install Pandoc
       env:
-        PANDOC_VERSION: "3.14"
-        PANDOC_SHA256: dedb81f20345b76d7168ba551d90abceb707977fece789a79874094fe3833915
+        PANDOC_VERSION: "3.10.2"
+        PANDOC_SHA256: 6c06b69b49ae95087573631a6fcafb233ab7ab51e5cfa73f7539d6c964a2640d
       run: |
         deb="$RUNNER_TEMP/pandoc.deb"
         curl -fsSL --retry 4 --retry-all-errors -o "$deb" \

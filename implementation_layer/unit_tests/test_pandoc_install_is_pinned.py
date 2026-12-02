@@ -55,6 +55,15 @@ def test_every_platform_pins_an_installer_of_the_pinned_release(ip):
         assert len(sha256) == 64 and int(sha256, 16) >= 0 and size > 1_000_000
 
 
+def test_ci_installs_the_release_the_skill_pins(ip):
+    workflow = (
+        Path(__file__).resolve().parents[2] / ".github" / "workflows" / "test.yml"
+    ).read_text(encoding="utf-8")
+    _name, sha256, _size = ip.PANDOC_INSTALLERS[("linux", "x86_64")]
+    assert f'PANDOC_VERSION: "{ip.PANDOC_VERSION}"' in workflow
+    assert f"PANDOC_SHA256: {sha256}" in workflow
+
+
 def test_a_matching_download_is_kept(ip, tmp_path, monkeypatch):
     payload = b"pandoc installer bytes"
     seen: list[str] = []
