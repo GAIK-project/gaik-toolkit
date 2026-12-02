@@ -235,19 +235,16 @@ def test_rag_workflow_indexing_and_asking_are_two_traces(spans):
 
 def test_rag_workflow_streamed_answer_belongs_to_the_run_of_its_question(spans):
     result = _rag(answer=lambda *args, **kwargs: _streamed_answer()).ask(SECRET)
-    # The method has returned; the answer's model call is made when the stream is read.
-    recorded = spans()
-    assert [s.attributes.get("gaik.component.name") for s in recorded] == ["Embedder"]
+    # The run has ended and been sent with its search call; the answer has not been asked for.
+    assert sorted(s.name for s in spans()) == ["RAGWorkflow.ask", "chat gpt-4.1"]
     assert "".join(result.answer) == "Asiakas valittaa laskusta"
     _one_run(spans, "RAGWorkflow.ask", ["Embedder", "AnswerGenerator"])
 
 
-def test_rag_workflow_streamed_answer_never_read_still_ends_the_run(spans):
+def test_rag_workflow_run_ends_with_ask_also_when_the_answer_is_never_read(spans):
     result = _rag(answer=lambda *args, **kwargs: _streamed_answer()).ask(SECRET)
+    _one_run(spans, "RAGWorkflow.ask", ["Embedder"])  # sent already: nothing waits for a reader
     del result
-    gc.collect()
-    tracing._settle_dropped()  # as the next span gaik starts does
-    _one_run(spans, "RAGWorkflow.ask", ["Embedder"])
 
 
 def _rag_on_the_real_answer_generator():
@@ -276,7 +273,7 @@ def test_rag_workflow_streams_the_real_answer_generator_as_part_of_its_run(spans
     # The whole chain as it runs for a user: the workflow's relay, the generator's own
     # stream and the span that stream makes when it is first read.
     result = _rag_on_the_real_answer_generator().ask("Mikä on laskun summa?")
-    assert [s.attributes.get("gaik.component.name") for s in spans()] == ["Embedder"]
+    assert sorted(s.name for s in spans()) == ["RAGWorkflow.ask", "chat gpt-4.1"]
     assert "".join(result.answer) == "Laskun summa on 12."
     _one_run(spans, "RAGWorkflow.ask", ["Embedder", "AnswerGenerator"])
 
@@ -285,11 +282,9 @@ def test_rag_workflow_real_answer_dropped_half_read_is_closed_as_part_of_its_run
     result = _rag_on_the_real_answer_generator().ask("Mikä on laskun summa?")
     answer = result.answer
     assert next(answer) == "Laskun "
-    del result, answer  # the reader went away
+    del result, answer  # the reader went away: the stream is closed as Python closes it
     gc.collect()
-    tracing._settle_dropped()  # as the next span gaik starts does
     _one_run(spans, "RAGWorkflow.ask", ["Embedder", "AnswerGenerator"])
-    assert tracing._waiting == set()
 
 
 def test_rag_workflow_is_unchanged_without_tracing(monkeypatch, off):

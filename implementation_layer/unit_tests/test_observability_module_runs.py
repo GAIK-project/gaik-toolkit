@@ -7,14 +7,9 @@ Spans are read back through the in-memory exporter of
 from __future__ import annotations
 
 import contextvars
-import gc
 import inspect
-import json
-import os
-import subprocess
 import sys
 import threading
-import time
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from types import SimpleNamespace
@@ -362,295 +357,53 @@ class _Answer:
             self.closed = True
 
 
-def _waiting_runs() -> list:
-    """The runs a stream still keeps open."""
-    return [hold.run for hold in tracing._waiting]
-
-
 def _ask(answer) -> tuple:
     """What a module's method does: open a run, pass the stream on, return."""
     with module_span("RAGWorkflow", "ask") as run:
         return run, run.stream(answer)
 
 
-def test_a_streamed_answer_keeps_the_run_open_until_it_is_used_up(spans):
+def test_a_run_ends_when_its_method_returns_and_the_streamed_answer_is_still_its_own(spans):
     answer = _Answer()
     run, stream = _ask(answer.chunks())
-    assert not run.ended  # the method has returned, the stream has not been read
-    assert _calls(spans) == []
+    assert run.ended  # nothing is kept open for the stream
+    (span,) = _runs(spans)
+    assert _calls(spans) == []  # the stream has not been read
     assert tracing._current_run.get() is None
 
     assert next(stream) == "Asiakas "
-    assert not run.ended
     assert tracing._current_run.get() is None  # current only while a chunk is produced
     assert list(stream) == ["valittaa ", "laskusta"]
-    assert run.ended and answer.closed
-
-    (span,) = _runs(spans)
-    (call,) = _calls(spans)
-    assert call.attributes["gaik.module.name"] == "RAGWorkflow"
-    assert call.parent.span_id == span.context.span_id
-    assert span.end_time >= call.end_time
-    assert span.status.status_code is trace.StatusCode.UNSET
-
-
-def test_a_stream_closed_early_ends_the_run_and_closes_the_stream(spans):
-    answer = _Answer()
-    run, stream = _ask(answer.chunks())
-    assert next(stream) == "Asiakas "
-    stream.close()
-    assert run.ended and answer.closed
-    (span,) = _runs(spans)
-    assert "error.type" not in span.attributes
-
-
-def test_a_stream_dropped_unread_ends_the_run_when_gaik_next_starts_a_span(spans):
-    answer = _Answer()
-    run, stream = _ask(answer.chunks())
-    dropped_after = time.time_ns()
-    del stream
-    gc.collect()
-    dropped_before = time.time_ns()
-    # Not in the collector, which reports the drop from anywhere: only noted there.
-    assert not run.ended and len(tracing._dropped) == 1
-
-    with llm_span("DataExtractor", provider="openai", model="gpt-4.1"):
-        pass
-    assert run.ended and not tracing._dropped and tracing._waiting == set()
-    (span,) = _runs(spans)
-    assert dropped_after <= span.end_time <= dropped_before  # it ended when it was dropped
-    assert "gaik.module.stream.unfinished" not in span.attributes
-    assert _calls(spans)[0].parent is None  # the span that settled it is not the run's
-
-
-def test_a_half_read_stream_that_is_dropped_is_closed_as_part_of_its_run(spans):
-    class Streamed:
-        """An answer whose model call stays open while it is read, like a real stream."""
-
-        def __init__(self):
-            self.closed = 0
-
-        def chunks(self):
-            call = tracing.start_llm_span("AnswerGenerator", provider="openai", model="gpt-4.1")
-            try:
-                yield "Asiakas "
-                yield "valittaa"
-            finally:
-                self.closed += 1
-                call.end()
-
-    answer = Streamed()
-    run, stream = _ask(answer.chunks())
-    assert next(stream) == "Asiakas "
-    del stream  # dropped, not closed: a client that went away
-    gc.collect()
-    assert not run.ended and answer.closed == 0  # nothing runs inside the collector
-
-    tracing._settle_dropped()
-    assert run.ended and answer.closed == 1
-    (span,) = _runs(spans)
-    (call,) = _calls(spans)
-    assert call.attributes["gaik.module.name"] == "RAGWorkflow"
-    assert call.parent.span_id == span.context.span_id
-    tracing._settle_dropped()
-    assert answer.closed == 1 and len(_runs(spans)) == 1  # settled once
-
-
-def test_a_stream_that_was_used_up_or_failed_is_not_closed_again(spans):
-    class Counted:
-        """An iterator, not a generator: its close() is its own to count."""
-
-        def __init__(self, fail=False):
-            self.left, self.fail, self.closed = ["Asiakas ", "valittaa"], fail, 0
-
-        def __iter__(self):
-            return self
-
-        def __next__(self):
-            if not self.left:
-                raise StopIteration
-            if self.fail:
-                raise ConnectionError(SECRET)
-            return self.left.pop(0)
-
-        def close(self):
-            self.closed += 1
-
-    used_up = Counted()
-    run, stream = _ask(used_up)
-    assert list(stream) == ["Asiakas ", "valittaa"]
-    del stream
-    failed = Counted(fail=True)
-    _, stream = _ask(failed)
-    with pytest.raises(ConnectionError):
-        next(stream)
-    del stream
-    closed_early = Counted()
-    _, stream = _ask(closed_early)
-    next(stream)
-    stream.close()
-    del stream
-    dropped = Counted()
-    _, stream = _ask(dropped)
-    next(stream)
-    del stream
-    gc.collect()
-    assert len(tracing._dropped) == 1  # only the one that was still open is noted
-    tracing._settle_dropped()
-    assert (used_up.closed, failed.closed, closed_early.closed, dropped.closed) == (0, 0, 1, 1)
-
-
-def test_a_stream_kept_and_never_read_does_not_hold_the_run_for_ever(monkeypatch, spans):
-    answer = _Answer()
-    run, stream = _ask(answer.chunks())
-    assert not run.ended and _waiting_runs() == [run]
-
-    # Within the limit nothing happens when gaik starts its next span.
-    with llm_span("DataExtractor", provider="openai", model="gpt-4.1"):
-        pass
-    assert not run.ended
-
-    # Past the limit the next span that starts ends the run, and it is sent.
-    monkeypatch.setattr(tracing, "_STREAM_IDLE_LIMIT", -1.0)
-    with llm_span("DataExtractor", provider="openai", model="gpt-4.1"):
-        pass
-    assert run.ended and tracing._waiting == set()
-    (span,) = _runs(spans)
-    assert span.attributes["gaik.module.stream.unfinished"] is True
-    assert set(span.attributes) <= RUN_ALLOWED | {"gaik.module.stream.unfinished"}
-    assert span.status.status_code is trace.StatusCode.UNSET
-
-    # The stream is still there to read, and its model call is still the run's.
-    assert list(stream) == ["Asiakas ", "valittaa ", "laskusta"]
     assert answer.closed
-    answered = [
-        c for c in _calls(spans) if c.attributes["gaik.component.name"] == "AnswerGenerator"
-    ]
-    (call,) = answered
+
+    (call,) = _calls(spans)
     assert call.attributes["gaik.module.name"] == "RAGWorkflow"
+    assert call.attributes["gaik.component.name"] == "AnswerGenerator"
     assert call.parent.span_id == span.context.span_id
-    assert len(_runs(spans)) == 1  # ended once
+    assert call.context.trace_id == span.context.trace_id
+    assert call.start_time >= span.end_time  # the run's duration does not include the streaming
+    assert len(_runs(spans)) == 1 and span.status.status_code is trace.StatusCode.UNSET
 
 
-def test_a_stream_that_is_being_read_is_not_taken_for_an_abandoned_one(monkeypatch, spans):
-    clock = [1000.0]
-    monkeypatch.setattr(tracing, "_now", lambda: clock[0])  # gaik's clock only
-    run, stream = _ask(_Answer().chunks())
-    for expected in ("Asiakas ", "valittaa "):
-        clock[0] += tracing._STREAM_IDLE_LIMIT - 1  # slow, but each chunk comes within the limit
-        assert next(stream) == expected
-        tracing._end_abandoned_runs()
-        assert not run.ended
-    clock[0] += tracing._STREAM_IDLE_LIMIT + 1  # then the reader goes away
-    tracing._end_abandoned_runs()
-    assert run.ended
-    (span,) = _runs(spans)
-    assert span.attributes["gaik.module.stream.unfinished"] is True
-
-
-def test_a_run_whose_method_is_still_at_work_is_never_taken_for_an_abandoned_one(
-    monkeypatch, spans
-):
-    monkeypatch.setattr(tracing, "_STREAM_IDLE_LIMIT", -1.0)
-    with module_span("RAGWorkflow", "ask") as run:
-        stream = run.stream(_Answer().chunks())
-        with llm_span("Embedder", provider="openai", model="e", operation="embeddings"):
-            pass  # a span starts while the stream waits: the method is still running
-        assert not run.ended
-        assert list(stream) == ["Asiakas ", "valittaa ", "laskusta"]
-    assert run.ended and tracing._waiting == set()
-    (span,) = _runs(spans)
-    assert "gaik.module.stream.unfinished" not in span.attributes
-
-
-def test_a_run_whose_stream_is_producing_a_chunk_is_never_taken_for_an_abandoned_one(
-    monkeypatch, spans
-):
-    monkeypatch.setattr(tracing, "_STREAM_IDLE_LIMIT", -1.0)
-    seen = []
-
-    def slow_answer():
-        # The chunk takes longer than the limit, and another span starts meanwhile.
-        with llm_span("AnswerGenerator", provider="openai", model="gpt-4.1"):
-            seen.append(run.ended)
-        yield "Asiakas valittaa"
-
-    run, stream = _ask(slow_answer())
-    assert list(stream) == ["Asiakas valittaa"]
-    assert seen == [False]
-    assert run.ended
-    (span,) = _runs(spans)
-    assert "gaik.module.stream.unfinished" not in span.attributes
-
-
-def test_the_wait_for_a_reader_starts_when_the_run_s_own_work_stops(monkeypatch, spans):
-    clock = [1000.0]
-    monkeypatch.setattr(tracing, "_now", lambda: clock[0])  # gaik's clock only
-    limit = tracing._STREAM_IDLE_LIMIT
-    with module_span("Pipeline") as run:
-        stream = run.stream(_Answer().chunks())
-        clock[0] += limit + 1  # the block goes on working for longer than the limit
-    tracing._end_abandoned_runs()
-    assert not run.ended  # its work has only just stopped: the reader has the whole limit
-
-    clock[0] += limit - 1
-    tracing._end_abandoned_runs()
-    assert not run.ended
-    assert next(stream) == "Asiakas "  # a chunk that took its time ...
-    clock[0] += limit - 1
-    tracing._end_abandoned_runs()
-    assert not run.ended  # ... and the wait starts again after it
-
-    clock[0] += 2
-    tracing._end_abandoned_runs()
-    assert run.ended
-    (span,) = _runs(spans)
-    assert span.attributes["gaik.module.stream.unfinished"] is True
-
-
-def test_an_abandoned_run_ends_where_the_limit_ran_out_not_when_that_is_noticed(monkeypatch, spans):
-    clock = [1000.0]
-    monkeypatch.setattr(tracing, "_now", lambda: clock[0])  # gaik's clock only
-    monkeypatch.setattr(tracing, "_STREAM_IDLE_LIMIT", 0.05)
-    run, stream = _ask(_Answer().chunks())
-    left_at = time.time_ns()
-    time.sleep(0.3)  # nothing happens in the process for much longer than the limit
-    clock[0] += 60
-    tracing._end_abandoned_runs()
-
-    assert run.ended
-    (span,) = _runs(spans)
-    lasted_after_last_use = (span.end_time - left_at) / 1e9
-    assert lasted_after_last_use < 0.2  # the limit, not the 0.3 s until it was noticed
-    assert span.end_time >= span.start_time
-
-
-def test_a_finished_stream_leaves_no_run_waiting(spans):
-    run, stream = _ask(_Answer().chunks())
-    assert _waiting_runs() == [run]
-    list(stream)
-    assert tracing._waiting == set()
-    closed_run, closed = _ask(_Answer().chunks())
-    next(closed)
-    closed.close()
-    assert tracing._waiting == set()
-    assert "gaik.module.stream.unfinished" not in _runs(spans)[0].attributes
-
-
-def test_a_failing_stream_raises_its_own_exception_and_fails_the_run(spans):
-    answer = _Answer(fail_at=1)
+def test_a_stream_closed_early_closes_the_stream(spans):
+    answer = _Answer()
     run, stream = _ask(answer.chunks())
     assert next(stream) == "Asiakas "
-    with pytest.raises(ConnectionError) as raised:
+    stream.close()
+    assert answer.closed
+    with pytest.raises(StopIteration):
         next(stream)
-    assert str(raised.value) == SECRET
-    assert run.ended
 
-    (span,) = _runs(spans)
-    assert set(span.attributes) <= RUN_ALLOWED
-    assert span.attributes["error.type"] == "builtins.ConnectionError"
-    assert span.status.status_code is trace.StatusCode.ERROR
-    assert "Matti" not in _values(span)
+
+def test_a_stream_closed_before_its_first_read_closes_the_stream(spans):
+    source = _Answer().chunks()
+    run, stream = _ask(source)
+    stream.close()  # a generator put around the stream would not pass this on
+    with pytest.raises(StopIteration):
+        next(source)
+    with pytest.raises(StopIteration):
+        next(stream)
+    assert _calls(spans) == []
 
 
 def test_an_exception_thrown_into_the_stream_reaches_the_stream(spans):
@@ -661,26 +414,63 @@ def test_an_exception_thrown_into_the_stream_reaches_the_stream(spans):
     assert stream.throw(error) == "recovered"
     assert answer.thrown is error
     assert list(stream) == ["valittaa ", "laskusta"]
-    assert run.ended
 
 
-def test_a_stream_read_inside_the_method_ends_the_run_with_the_method(spans):
-    with module_span("RAGWorkflow", "ask") as run:
-        stream = run.stream(_Answer().chunks())
-        assert list(stream) == ["Asiakas ", "valittaa ", "laskusta"]
-        assert not run.ended  # the method is still running
-    assert run.ended
-    assert len(_runs(spans)) == 1
+def test_an_exception_thrown_into_a_stream_before_its_first_read_is_raised_by_it(spans):
+    run, stream = _ask(_Answer().chunks())
+    with pytest.raises(TimeoutError) as raised:
+        stream.throw(TimeoutError(SECRET))
+    assert str(raised.value) == SECRET
+    (span,) = _runs(spans)
+    assert "error.type" not in span.attributes  # the run ended with its method, unfailed
+    assert "Matti" not in _values(span)
 
 
-def test_two_streams_end_the_run_with_the_last_one(spans):
-    with module_span("RAGWorkflow", "ask") as run:
-        first, second = run.stream(_Answer().chunks()), run.stream(_Answer().chunks())
-    list(first)
-    assert not run.ended
-    list(second)
-    assert run.ended
-    assert len(_runs(spans)) == 1
+def test_a_failing_stream_raises_its_own_exception(spans):
+    run, stream = _ask(_Answer(fail_at=1).chunks())
+    assert next(stream) == "Asiakas "
+    with pytest.raises(ConnectionError) as raised:
+        next(stream)
+    assert str(raised.value) == SECRET
+    for span in spans():
+        assert "Matti" not in _values(span)
+
+
+def test_a_stream_that_can_be_read_on_after_an_error_still_can(spans):
+    class Retryable:
+        """An iterator, not a generator: an error does not end it."""
+
+        def __init__(self):
+            self.steps = [1, TimeoutError("slow"), 3]
+            self.usage = {"total_tokens": 7}
+
+        def __iter__(self):
+            return self
+
+        def __next__(self):
+            if not self.steps:
+                raise StopIteration
+            step = self.steps.pop(0)
+            if isinstance(step, Exception):
+                raise step
+            return step
+
+    def read(stream) -> list:
+        seen = []
+        while True:
+            try:
+                seen.append(next(stream))
+            except TimeoutError:
+                seen.append("timeout")
+            except StopIteration:
+                return seen
+
+    _, relayed = _ask(Retryable())
+    assert read(relayed) == read(Retryable()) == [1, "timeout", 3]
+    _, relayed = _ask(Retryable())
+    assert relayed.usage == {"total_tokens": 7}  # the stream's own attributes are still there
+    with pytest.raises(AttributeError):
+        relayed.missing
 
 
 def test_an_answer_that_is_not_a_stream_is_returned_as_it_is(spans):
@@ -690,17 +480,18 @@ def test_an_answer_that_is_not_a_stream_is_returned_as_it_is(spans):
         assert run.stream(result) is result
         assert run.stream(chunks) is chunks  # a list is an answer, not a stream to read later
         assert run.stream(None) is None
-    assert run.ended
 
 
-def test_a_stream_of_a_joined_run_holds_the_outer_run(spans):
+def test_a_stream_of_a_joined_run_is_the_outer_run_s(spans):
     with module_span("ReportWriter") as outer:
         _, stream = _ask(_Answer().chunks())
-    assert not outer.ended
-    list(stream)
     assert outer.ended
+    assert list(stream) == ["Asiakas ", "valittaa ", "laskusta"]
     (span,) = _runs(spans)
+    (call,) = _calls(spans)
     assert span.name == "ReportWriter.run"
+    assert call.attributes["gaik.module.name"] == "ReportWriter"
+    assert call.parent.span_id == span.context.span_id
 
 
 def test_a_stream_is_passed_on_untouched_while_tracing_is_off(monkeypatch, off):
@@ -709,6 +500,45 @@ def test_a_stream_is_passed_on_untouched_while_tracing_is_off(monkeypatch, off):
     with module_span("RAGWorkflow", "ask") as run:
         assert run.stream(chunks) is chunks
     assert list(chunks) == ["Asiakas ", "valittaa ", "laskusta"]
+
+
+# -- a run the application's sampler drops ------------------------------------
+
+
+@needs_otel
+def test_a_run_the_sampler_drops_takes_its_threads_and_its_stream_with_it(monkeypatch, spans):
+    from opentelemetry.sdk.trace import TracerProvider
+    from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+    from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+    from opentelemetry.sdk.trace.sampling import Decision, ParentBased, Sampler, SamplingResult
+
+    class DropTheRun(Sampler):
+        """Keeps every new trace but a ReportWriter run's."""
+
+        def should_sample(self, parent_context, trace_id, name, *args, **kwargs):
+            dropped = name.startswith("ReportWriter")
+            return SamplingResult(Decision.DROP if dropped else Decision.RECORD_AND_SAMPLE)
+
+        def get_description(self):
+            return "DropTheRun"
+
+    kept = InMemorySpanExporter()
+    provider = TracerProvider(sampler=ParentBased(root=DropTheRun()))
+    provider.add_span_processor(SimpleSpanProcessor(kept))
+    monkeypatch.setattr(tracing, "_get_tracer", lambda: provider.get_tracer("gaik"))
+
+    with module_span("ReportWriter") as run, ThreadPoolExecutor(max_workers=1) as pool:
+        assert not run.recorded and run.in_trace
+        assert pool.submit(in_module_run(_call), "KnowledgeCurator").result() == "KnowledgeCurator"
+        stream = run.stream(_Answer().chunks())
+    assert list(stream) == ["Asiakas ", "valittaa ", "laskusta"]
+    # Dropped with their run: not sent as traces of their own, with a fresh sampling decision.
+    assert kept.get_finished_spans() == ()
+
+    _call("DataExtractor")  # a call that belongs to no run is still kept
+    (call,) = kept.get_finished_spans()
+    assert call.attributes["gaik.component.name"] == "DataExtractor"
+    assert "gaik.module.name" not in call.attributes
 
 
 # -- the component of a call made through a client ----------------------------
@@ -807,140 +637,6 @@ def test_a_component_scope_is_a_no_op_while_tracing_is_off(monkeypatch, off):
     assert tracing._current_component.get() is None
 
 
-# -- streams dropped while other threads end their spans ----------------------
-
-# A stream held only by a reference cycle is dropped by the garbage collector, in
-# whichever thread it runs and wherever that thread is: here, with the collector
-# running often, mostly inside the exporter, which holds a lock that is not
-# re-entrant. Ending a span from there would wait for that lock for ever.
-_DROPPED_STREAMS_SCRIPT = """
-import gc, json, os, sys, threading, time
-from opentelemetry import trace
-from opentelemetry.sdk.trace import TracerProvider
-from opentelemetry.sdk.trace.export import SimpleSpanProcessor
-from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
-
-exporter = InMemorySpanExporter()
-provider = TracerProvider()
-provider.add_span_processor(SimpleSpanProcessor(exporter))
-trace.set_tracer_provider(provider)
-
-from gaik.observability import llm_span, module_span, tracing
-
-ROUNDS, THREADS = int(sys.argv[1]), 4
-gc.set_threshold(5)
-
-
-def answer(half_read):
-    call = tracing.start_llm_span("AnswerGenerator", provider="openai", model="m")
-    try:
-        yield "a"
-        yield "b"
-    finally:
-        call.end()
-
-
-class Holder:
-    def __init__(self, stream):
-        self.stream, self.me = stream, self
-
-
-def worker(number):
-    for round in range(ROUNDS):
-        with module_span("RAGWorkflow", "ask") as run:
-            stream = run.stream(answer(round % 2))
-            if round % 2:
-                next(stream)  # half read: its model call is open when it is dropped
-            Holder(stream)
-            del stream
-        with llm_span("DataExtractor", provider="openai", model="m"):
-            pass
-
-
-threads = [threading.Thread(target=worker, args=(n,), daemon=True) for n in range(THREADS)]
-for thread in threads:
-    thread.start()
-deadline = time.monotonic() + 90
-for thread in threads:
-    thread.join(timeout=max(0.0, deadline - time.monotonic()))
-if any(thread.is_alive() for thread in threads):
-    print(json.dumps({"hung": True}))
-    sys.stdout.flush()
-    os._exit(3)
-
-gc.collect()
-with llm_span("DataExtractor", provider="openai", model="m"):  # the next span settles the rest
-    pass
-finished = exporter.get_finished_spans()
-runs = [s for s in finished if s.attributes.get("gaik.event.class") == "module_run"]
-answers = [s for s in finished if s.attributes.get("gaik.component.name") == "AnswerGenerator"]
-print(json.dumps({
-    "hung": False,
-    "runs": len(runs),
-    "run_ids": len({s.context.span_id for s in runs}),
-    "answers": len(answers),
-    "answers_in_their_run": sum(1 for s in answers if s.parent is not None),
-    "waiting": len(tracing._waiting),
-}))
-"""
-
-
-@needs_otel
-def test_streams_dropped_by_the_collector_never_hang_the_threads_that_end_spans(tmp_path):
-    rounds = 4000  # with fewer the collector seldom runs at the wrong moment
-    script = tmp_path / "dropped_streams.py"
-    script.write_text(_DROPPED_STREAMS_SCRIPT)
-    env = {k: v for k, v in os.environ.items() if not k.startswith("OTEL_")}
-
-    done = subprocess.run(
-        [sys.executable, str(script), str(rounds)],
-        env=env,
-        capture_output=True,
-        text=True,
-        timeout=240,
-    )
-
-    assert done.returncode == 0, (done.stdout[-500:], done.stderr[-2000:])
-    result = json.loads(done.stdout.strip().splitlines()[-1])
-    assert result == {
-        "hung": False,
-        "runs": 4 * rounds,  # every run ended ...
-        "run_ids": 4 * rounds,  # ... once
-        "answers": 2 * rounds,  # every half-read stream's call was closed ...
-        "answers_in_their_run": 2 * rounds,  # ... as part of its run
-        "waiting": 0,
-    }
-
-
-# -- streams closed or thrown into before their first read --------------------
-
-
-def test_a_stream_closed_before_its_first_read_ends_the_run_and_closes_the_stream(spans):
-    answer = _Answer()
-    source = answer.chunks()
-    run, stream = _ask(source)
-    stream.close()  # the reader went away before reading; the stream object is kept
-    assert run.ended and tracing._waiting == set()
-    with pytest.raises(StopIteration):
-        next(source)  # the stream itself was closed too
-    with pytest.raises(StopIteration):
-        next(stream)
-    (span,) = _runs(spans)
-    assert "error.type" not in span.attributes
-    assert "gaik.module.stream.unfinished" not in span.attributes
-
-
-def test_an_exception_thrown_into_a_stream_before_its_first_read_fails_the_run(spans):
-    run, stream = _ask(_Answer().chunks())
-    with pytest.raises(TimeoutError) as raised:
-        stream.throw(TimeoutError(SECRET))
-    assert str(raised.value) == SECRET
-    assert run.ended and tracing._waiting == set()
-    (span,) = _runs(spans)
-    assert span.attributes["error.type"] == "builtins.TimeoutError"
-    assert "Matti" not in _values(span)
-
-
 # -- sent by gaik itself, to the address a user sets --------------------------
 
 
@@ -1022,47 +718,3 @@ def test_with_an_endpoint_a_run_and_its_calls_are_sent_as_one_trace(monkeypatch,
             assert span.parent_span_id == root.span_id
             assert attributes["gaik.component.name"] == "KnowledgeCurator"
     assert all(b"Matti" not in body and b"010101" not in body for body in bodies)
-
-
-# A run whose streamed answer is still referenced when the process exits. Python's own
-# exit handling of weakref.finalize was set up first here, the order in which the run
-# used to be lost: the provider shut down before anything ended the run.
-_EXIT_SCRIPT = """
-import weakref
-
-
-class Early:
-    pass
-
-
-early = Early()
-weakref.finalize(early, print, "an earlier finalizer")  # before gaik makes its provider
-
-from gaik.observability import llm_span, module_span
-
-
-def answer():
-    with llm_span("AnswerGenerator", provider="openai", model="gpt-4.1"):
-        pass
-    yield "Asiakas valittaa"
-
-
-with module_span("RAGWorkflow", "ask") as run:
-    kept = run.stream(answer())  # never read, and still referenced at exit
-"""
-
-
-@needs_exporter
-def test_a_run_whose_stream_is_still_open_at_exit_is_sent(tmp_path, receiver):
-    endpoint, bodies = receiver
-    script = tmp_path / "open_at_exit.py"
-    script.write_text(_EXIT_SCRIPT)
-    env = {k: v for k, v in os.environ.items() if not k.startswith("OTEL_")}
-    env |= {"OTEL_EXPORTER_OTLP_ENDPOINT": endpoint, "OTEL_SERVICE_NAME": "gaik-exit-test"}
-
-    done = subprocess.run(
-        [sys.executable, str(script)], env=env, capture_output=True, text=True, timeout=120
-    )
-
-    assert done.returncode == 0, done.stderr[-2000:]
-    assert [span.name for _, span in _received(bodies)] == ["RAGWorkflow.ask"]

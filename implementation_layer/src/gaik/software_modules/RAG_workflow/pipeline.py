@@ -215,6 +215,6 @@ class RAGWorkflow:
                 filters=filters,
                 include_scores=include_scores,
             )
-            # A streamed answer is read after this method returns: the run ends with it.
+            # A streamed answer is read after this method returns: its call is still the run's.
             answer = run.stream(self.answer_generator.generate(query, documents, stream=stream))
         return RAGWorkflowResult(answer=answer, documents=documents)

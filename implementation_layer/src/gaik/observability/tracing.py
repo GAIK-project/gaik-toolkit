@@ -20,11 +20,10 @@ itself with ``component_scope``.
 A software module's run is one ``<module>.<operation>`` span (``module_span``),
 with the module's name, the operation and gaik's version. The model calls made
 during the run nest under it, so a run is one trace, and each carries the
-module's name (``gaik.module.name``). A run that returns a streamed answer
-ends with the stream. A stream that is dropped, or kept and not read for ten
-minutes (then marked ``gaik.module.stream.unfinished``), ends its run the next
-time gaik starts a span or the process exits; the span's end is the moment of
-the drop, or the moment the ten minutes ran out.
+module's name (``gaik.module.name``). A run ends when the module's method
+returns. A streamed answer is read after that: its model call still names the
+module and belongs to the run's trace, but starts after the run's span has
+ended, so the run's duration does not include the streaming.
 
 Enabled by the standard environment variables:
 
@@ -65,16 +64,12 @@ The ``gaik.*`` attribute names are a draft until the event schema v1.
 
 from __future__ import annotations
 
-import atexit
 import hashlib
 import importlib.util
 import json
 import logging
 import os
 import threading
-import time
-import weakref
-from collections import deque
 from collections.abc import Callable, Generator, Iterator, Mapping
 from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
@@ -119,23 +114,6 @@ _current_run: ContextVar[ModuleRun | None] = ContextVar("gaik_module_run", defau
 
 #: The component the calls of this thread or task are made for, where a call does not say.
 _current_component: ContextVar[str | None] = ContextVar("gaik_component", default=None)
-
-#: Seconds a run waits for a streamed answer that nobody reads before its span is ended.
-_STREAM_IDLE_LIMIT = 600.0
-
-#: The streams that keep a run open. Looked over whenever a span starts, so a run whose
-#: answer is kept and never read still ends, and is sent, in a process that goes on.
-_waiting: set[_StreamHold] = set()
-_waiting_lock = threading.RLock()
-
-#: The streams whose reader dropped them, and when, until gaik next starts a span. The
-#: garbage collector reports a dropped stream wherever it happens to run, also in a
-#: thread that is ending another span and holds the exporter's lock: ending the run from
-#: there would wait for that lock for ever. So the report only notes the stream here.
-_dropped: deque[tuple[_StreamHold, int]] = deque()
-
-#: Whether ``_settle_at_exit`` is registered: once, with the first stream that waits.
-_exit_hook = False
 
 #: gaik's provider names mapped to the GenAI convention's well-known values.
 _GEN_AI_PROVIDER = {
@@ -584,13 +562,10 @@ class ModuleRun:
         self._module = module
         self._operation = operation
         self._recorded = _is_recording(span)
+        self._in_trace = _in_a_trace(span)
         self._guard = threading.Lock()
-        self._holds = 1  # the opener's; each stream passed on through ``stream`` adds one
-        self._closed = False
         self._ended = False
         self._entered = 0  # the ``active`` blocks open now, in any thread
-        self._idle_since = 0.0  # when the run was last in use: its block, or a stream's chunk
-        self._idle_since_ns = 0  # the same moment on the wall clock, for the span's end
 
     @property
     def module(self) -> str:
@@ -618,6 +593,16 @@ class ModuleRun:
         return self._recorded
 
     @property
+    def in_trace(self) -> bool:
+        """Whether the run's span belongs to a trace, kept or not.
+
+        Also true for a span the application's sampler dropped: what the run
+        hands to threads and streams must stay in that trace, to be dropped
+        with it and not start traces of its own. False while tracing is off.
+        """
+        return self._in_trace
+
+    @property
     def recording(self) -> bool:
         """Whether the run's span is kept, and has not ended."""
         return _is_recording(self._span)
@@ -627,8 +612,8 @@ class ModuleRun:
         """Make this the current run, and its span the current span, inside the block.
 
         Model calls made in the block carry the module's name and nest under
-        the run's span. The block's exception passes through unchanged and
-        unrecorded; ``fail`` records it.
+        the run's span, also after that span has ended. The block's exception
+        passes through unchanged and unrecorded; ``fail`` records it.
         """
         token = _current_run.set(self)
         with self._guard:
@@ -647,11 +632,8 @@ class ModuleRun:
         else:
             _leave(scope, None)
         finally:
-            now, now_ns = _now(), time.time_ns()
             with self._guard:
                 self._entered -= 1
-                # The wait for a stream nobody reads starts when the run's own work stops.
-                self._idle_since, self._idle_since_ns = now, now_ns
             _current_run.reset(token)
 
     def bind(self, fn: Callable[..., Any]) -> Callable[..., Any]:
@@ -669,179 +651,57 @@ class ModuleRun:
         return bound
 
     def stream(self, answer: Any) -> Any:
-        """A streamed ``answer`` passed on as part of this run, which ends with it.
+        """A streamed ``answer`` passed on as part of this run.
 
-        For a module that returns a stream read after its method has returned:
-        the run stays open until the stream is used up, closed, dropped or
-        fails, and is current only while the stream produces a chunk. Only an
-        iterator is a stream: a string, a list or any other answer, and any
-        answer while the run is not kept, is returned as it is. Nothing is
-        buffered. What comes back reads, closes and takes a thrown exception
-        like a generator, and passes each on to the stream, also before its
-        first read.
+        For a module that returns a stream read after its method has returned.
+        The run still ends when the method returns: nothing is kept open, and
+        the stream's lifetime stays its reader's. Each chunk is produced with
+        the run current, so the model call the stream makes names the module
+        and belongs to the run's trace; it starts after the run's span has
+        ended, and the run's duration does not include it.
 
-        A stream that is dropped, unread or half read, is closed and its run
-        ended the next time gaik starts a span, with the moment it was dropped
-        as the run's end. Not at once: the garbage collector reports the drop
-        wherever it happens to run, where ending a span is not safe.
-
-        A stream that is kept and not read does not hold the run for ever:
-        once the run's own block has ended, ``_STREAM_IDLE_LIMIT`` seconds
-        without a chunk end the run's span, marked
-        ``gaik.module.stream.unfinished``. This too is done the next time gaik
-        starts a span, with the moment the limit ran out as the span's end.
-        Chunks read later still belong to the run.
+        Only an iterator is a stream: a string, a list or any other answer, and
+        any answer while tracing is off, is returned as it is. What comes back
+        reads, closes and takes a thrown exception like a generator, passes
+        each on to the stream at any time, and gives the stream's other
+        attributes as its own. It is not a generator object, though:
+        ``inspect.isgenerator`` says no. Nothing is buffered.
         """
-        if not isinstance(answer, Iterator) or not self.recording:
+        if not isinstance(answer, Iterator) or not self._in_trace:
             return answer
-        now, now_ns = _now(), time.time_ns()
-        with self._guard:
-            if self._ended:
-                return answer
-            self._holds += 1
-            self._idle_since, self._idle_since_ns = now, now_ns
-        hold = _StreamHold(self, answer)
-        with _waiting_lock:
-            _waiting.add(hold)
-            _settle_at_exit_once()
-        relay = _Relay(hold)
-        # Dropped unread or half read: noted now, settled when gaik next starts a span.
-        weakref.finalize(relay, _note_drop, hold)
-        return relay
-
-    def _close(self, stream: Any) -> None:
-        """Let ``stream`` clean up as part of this run, as if it were closed directly."""
-        closer = getattr(stream, "close", None)
-        if callable(closer):
-            with self.active():
-                closer()
+        return _Relay(self, answer)
 
     def fail(self, exc: BaseException) -> None:
         """Mark the run failed with the exception's type, never its message. Never raises."""
         _fail(self._span, exc)
 
     def end(self) -> None:
-        """End the run for its opener; a second call does nothing. Never raises.
-
-        The span ends at once, or with the last stream the run passed on.
-        """
-        now, now_ns = _now(), time.time_ns()
+        """End the run's span; a second call does nothing. Never raises."""
         with self._guard:
-            if self._closed:
-                return
-            self._closed = True
-            self._idle_since, self._idle_since_ns = now, now_ns
-        self._release()
-
-    def _release(self, end_time: int | None = None) -> None:
-        """Give up one hold; the last one ends the span, at ``end_time`` if it names one."""
-        with self._guard:
-            self._holds -= 1
-            if self._holds > 0 or self._ended:
+            if self._ended:
                 return
             self._ended = True
-        _end(self._span, end_time)
-
-    def _end_if_abandoned(self, now: float) -> bool:
-        """End the span when only an unread stream has held it for too long. Never raises.
-
-        The span ends where the limit ran out, not at the later moment this is
-        noticed: a run nobody came back to must not look hours long.
-        """
-        now_ns = time.time_ns()
-        with self._guard:
-            # Not while the block that opened the run is still at work, nor while a
-            # stream is producing a chunk, however long that chunk takes.
-            waited = now - self._idle_since > _STREAM_IDLE_LIMIT
-            idle = self._closed and self._entered == 0 and waited
-            if self._ended or not idle:
-                return self._ended
-            self._ended = True
-            ran_out = self._idle_since_ns + int(max(_STREAM_IDLE_LIMIT, 0.0) * 1e9)
-        try:
-            if self._span is not None:
-                self._span.set_attribute("gaik.module.stream.unfinished", True)
-        except Exception:
-            logger.debug("gaik tracing could not mark an unfinished stream", exc_info=True)
-        _end(self._span, min(ran_out, now_ns))
-        return True
-
-
-class _StreamHold:
-    """One stream a run has passed on, and what is left to do for it: done at most once."""
-
-    __slots__ = ("run", "stream", "_guard", "_settled")
-
-    def __init__(self, run: ModuleRun, stream: Iterator[Any]) -> None:
-        self.run = run
-        self.stream = stream
-        self._guard = threading.Lock()
-        self._settled = False
-
-    @property
-    def settled(self) -> bool:
-        """Whether the stream is over for the run: used up, failed, closed or dropped."""
-        return self._settled
-
-    def _take(self) -> bool:
-        with self._guard:
-            if self._settled:
-                return False
-            self._settled = True
-        return True
-
-    def finish(self, error: BaseException | None = None) -> None:
-        """The stream was used up, or failed with ``error``; it is not closed again."""
-        if self._take():
-            if error is not None:
-                self.run.fail(error)
-            self._done()
-
-    def close(self) -> None:
-        """The reader closed the stream: it cleans up as part of the run.
-
-        An exception the stream's own ``close`` raises is the reader's.
-        """
-        if self._take():
-            try:
-                self.run._close(self.stream)
-            finally:
-                self._done()
-
-    def drop(self, at: int) -> None:
-        """The reader dropped the stream, unread or half read, at ``at``. Never raises.
-
-        The stream is closed as part of the run, which ends with the time of
-        the drop: this runs later, when gaik next starts a span.
-        """
-        if self._take():
-            try:
-                self.run._close(self.stream)
-            except Exception:
-                logger.debug("gaik tracing could not close a dropped stream", exc_info=True)
-            finally:
-                self._done(at)
-
-    def _done(self, end_time: int | None = None) -> None:
-        with _waiting_lock:
-            _waiting.discard(self)
-        self.run._release(end_time)
+        _end(self._span)
 
 
 class _Relay(Generator):  # type: ignore[type-arg]
-    """A stream passed on as part of a run, chunk by chunk.
+    """A stream passed on as part of a run: each step of it is made with the run current.
 
-    It reads, closes and takes a thrown exception like a generator, but is not
-    one: a generator that has not started runs none of its code when it is
-    closed or thrown into, so the stream would not hear of it, and one that is
-    dropped runs its clean-up wherever the garbage collector happens to be.
-    Dropping this runs no code of its own: ``_note_drop`` only notes it.
+    It keeps no state of its own and holds nothing open. Reading it, closing
+    it or throwing into it reaches the stream at any time, also before the
+    first read, which a generator wrapped around the stream would not do.
     """
 
-    __slots__ = ("_hold", "__weakref__")
+    __slots__ = ("_run", "_stream")
 
-    def __init__(self, hold: _StreamHold) -> None:
-        self._hold = hold
+    def __init__(self, run: ModuleRun, stream: Iterator[Any]) -> None:
+        self._run = run
+        self._stream = stream
+
+    def __getattr__(self, name: str) -> Any:
+        if name in ("_run", "_stream"):  # not set yet: never recurse
+            raise AttributeError(name)
+        return getattr(self._stream, name)
 
     def send(self, value: Any) -> Any:
         if value is None:
@@ -853,86 +713,26 @@ class _Relay(Generator):  # type: ignore[type-arg]
         if isinstance(error, GeneratorExit):
             self.close()
             raise error
-        hold = self._hold
-        thrower = getattr(hold.stream, "throw", None)
-        if hold.settled or not callable(thrower):
-            hold.finish(error)
+        thrower = getattr(self._stream, "throw", None)
+        if not callable(thrower):
             raise error
         return self._step(lambda stream: thrower(error))  # as yield from passes it on
 
-    def close(self) -> None:
-        self._hold.close()
-
     def _step(self, advance: Callable[[Any], Any]) -> Any:
-        """The stream's next chunk, produced inside the run; ends the hold with the stream."""
-        hold = self._hold
-        if hold.settled:
-            raise StopIteration
-        used_up: StopIteration | None = None
-        try:
-            with hold.run.active():
-                try:
-                    return advance(hold.stream)
-                except StopIteration as stop:
-                    used_up = stop
-        except BaseException as error:
-            hold.finish(error)
-            raise
-        hold.finish()
+        """The stream's next chunk, produced with the run current."""
+        used_up: StopIteration
+        with self._run.active():
+            try:
+                return advance(self._stream)
+            except StopIteration as stop:  # raised again outside the run's block
+                used_up = stop
         raise used_up
 
-
-def _note_drop(hold: _StreamHold) -> None:
-    """Note that a relay was dropped, for ``_settle_dropped``.
-
-    Called by the garbage collector, in any thread and at any point of it:
-    nothing here may take a lock, end a span or run the stream's code.
-    """
-    if not hold._settled:
-        _dropped.append((hold, time.time_ns()))
-
-
-def _settle_dropped() -> None:
-    """Close the streams that were dropped, and end their runs. Never raises."""
-    while _dropped:
-        try:
-            hold, at = _dropped.popleft()
-        except IndexError:  # another thread took the last one
-            return
-        try:
-            hold.drop(at)
-        except Exception:
-            logger.debug("gaik tracing could not settle a dropped stream", exc_info=True)
-
-
-def _settle_at_exit_once() -> None:
-    """Have ``_settle_at_exit`` run when the process exits. Call with ``_waiting_lock`` held.
-
-    Registered with the first stream that waits, so after the tracer provider
-    that records its run was made: exit hooks run last in, first out, so this
-    one runs before the provider shuts down, while a span can still be sent.
-    """
-    global _exit_hook
-    if not _exit_hook:
-        _exit_hook = True
-        atexit.register(_settle_at_exit)
-
-
-def _settle_at_exit() -> None:
-    """Close the streams still open when the process exits, and end their runs. Never raises.
-
-    Nothing else would: a stream that is still referenced is not dropped, and
-    the run it holds open would end after the provider has shut down, unsent.
-    """
-    try:
-        _settle_dropped()
-        now = time.time_ns()
-        with _waiting_lock:
-            holds = list(_waiting)
-        for hold in holds:
-            hold.drop(now)
-    except Exception:
-        logger.debug("gaik tracing could not settle its streams at exit", exc_info=True)
+    def close(self) -> None:
+        closer = getattr(self._stream, "close", None)
+        if callable(closer):
+            with self._run.active():
+                closer()
 
 
 def _as_exception(typ: Any, val: Any, tb: Any) -> BaseException:
@@ -1003,8 +803,9 @@ def in_module_run(fn: Callable[..., Any]) -> Callable[..., Any]:
     """
     try:
         run = _current_run.get()
-        # Not for a run that is not recorded (tracing off): its calls name nothing.
-        if run is None or not run.in_use or not run.recorded:
+        # Also for a run whose span the sampler dropped: its threads' calls must stay
+        # in its trace, to be dropped with it. Not while tracing is off.
+        if run is None or not run.in_use or not run.in_trace:
             return fn
         return run.bind(fn)
     except Exception:
@@ -1160,8 +961,6 @@ def _start(identity: dict[str, Any], operation: str = "chat") -> Any:
     # provider, as the client wrapper does (see tracing_enabled).
     if not tracing_enabled():
         return None
-    _settle_dropped()
-    _end_abandoned_runs()
     tracer = _get_tracer()
     span = None
     try:
@@ -1205,27 +1004,6 @@ def _module_of_this_call() -> str | None:
     return run.module
 
 
-def _end_abandoned_runs() -> None:
-    """End the runs whose streamed answer nobody has read for too long. Never raises."""
-    if not _waiting:
-        return
-    try:
-        now = _now()
-        with _waiting_lock:
-            holds = list(_waiting)
-        for hold in holds:
-            if hold.run._end_if_abandoned(now):
-                with _waiting_lock:
-                    _waiting.discard(hold)
-    except Exception:
-        logger.debug("gaik tracing could not end an abandoned run", exc_info=True)
-
-
-def _now() -> float:
-    """The clock the stream idle limit is measured on."""
-    return time.monotonic()
-
-
 def _is_recording(span: Any) -> bool:
     try:
         return span is not None and bool(span.is_recording())
@@ -1233,11 +1011,17 @@ def _is_recording(span: Any) -> bool:
         return False
 
 
+def _in_a_trace(span: Any) -> bool:
+    """Whether ``span`` has a trace to keep its children in: kept, or dropped by a sampler."""
+    try:
+        return span is not None and bool(span.get_span_context().is_valid)
+    except Exception:
+        return False
+
+
 def _start_run(module: str, operation: str) -> Any:
     if not tracing_enabled():
         return None
-    _settle_dropped()
-    _end_abandoned_runs()
     tracer = _get_tracer()
     span = None
     try:
@@ -1274,15 +1058,11 @@ def _fail(span: Any, exc: BaseException) -> None:
         logger.debug("gaik tracing could not record an error", exc_info=True)
 
 
-def _end(span: Any, end_time: int | None = None) -> None:
-    """End ``span``, now or at ``end_time`` (nanoseconds since the epoch). Never raises."""
+def _end(span: Any) -> None:
     if span is None:
         return
     try:
-        if end_time is None:
-            span.end()
-        else:
-            span.end(end_time=end_time)
+        span.end()
     except Exception:
         logger.debug("gaik tracing could not end a span", exc_info=True)
 
@@ -1295,6 +1075,3 @@ def _reset_for_tests() -> None:
         _provider = None
         _resolved = False
         _extra = None
-    with _waiting_lock:
-        _waiting.clear()
-    _dropped.clear()
