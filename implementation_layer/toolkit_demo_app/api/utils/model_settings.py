@@ -129,7 +129,10 @@ _DEFAULT_MODELS = (
     ("claude", "claude-haiku-5-5"),
     ("claude", "claude-sonnet-5-5"),
     ("claude", "claude-opus-5-5"),
-    ("gemini", "gemini-3.8-flash"),
+    # Gemini runs in Vertex AI's `eu` multi-region only: the data stays in the EU, and
+    # no single EU region serves these models. Gemini 3.8 Flash is left out: there it
+    # answered nearly every call with 429 RESOURCE_EXHAUSTED on 2026-12-02
+    # (docs/MODEL_REQUIREMENTS.md).
     ("gemini", "gemini-4-argon"),
     # Read every test receipt right on 2026-11-19, but takes 25 s to 3 min a page.
     # Gemini 4 Neon and Hydrogen answer too, but left line prices empty

@@ -219,8 +219,9 @@ provider environment model is preserved. The library default for OpenAI/Azure is
 Azure model values are deployment names, so the server's Azure resource needs a deployment
 named like each GPT model in the menu. Vision Extractor's server-side menu can be set
 with comma-separated `DEMO_OPENAI_MODELS`, `DEMO_CLAUDE_MODELS`, and `DEMO_GOOGLE_MODELS`
-(default `gemini-3.8-flash,gemini-4-argon,gemini-4-carbon`, the Gemini 4 models for the team
-only). With a CSC Aitta model picked, the Vision Extractor refuses to run: on 2026-11-19 Gemma 4
+(default `gemini-4-argon,gemini-4-carbon`, for the team only). Gemini runs in Vertex AI's `eu`
+multi-region only, which keeps the data in the EU; no single EU region serves these models, and
+Gemini 3.8 Flash is left out because `eu` refused nearly every call to it on 2026-12-02. With a CSC Aitta model picked, the Vision Extractor refuses to run: on 2026-11-19 Gemma 4
 31B took 5 to 15 minutes per receipt and Aitta refused a scanned page as too large
 (`docs/MODEL_REQUIREMENTS.md`).
 Aitta defaults to `google/gemma-4-31b-it`, which passed the integration's text, schema,
