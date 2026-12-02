@@ -1,7 +1,7 @@
 """A review_bpmn snapshot counts as a finished review only when the chat turn that took
 it ends with a whole reply. A turn the user stopped, one cut at the turn limit, and one
-that ends with nothing said leave the review open, and the next message may take the same workflow up again (bounded by
-``bpmn_review.MAX_RESUMED_REVIEWS``).
+that ends with nothing said leave the review open, and the next message may take the same
+workflow up again (bounded by ``bpmn_review.MAX_RESUMED_REVIEWS``).
 
 The chat route runs as it does in production; the agent is a fake whose query calls the
 real review_bpmn tool in the running turn and then ends the turn as the script says.
