@@ -23,6 +23,7 @@ import time
 import uuid
 from collections.abc import AsyncIterator, Callable, Iterable
 from typing import Any
+from urllib.parse import parse_qsl, urlencode
 
 from fastapi import HTTPException
 from opentelemetry import trace
@@ -142,15 +143,31 @@ def session_in_path(path: str) -> tuple[str, str] | None:
     return session_id, path[: match.start(1)] + SESSION_ID_IN_PATH + path[match.end(1) :]
 
 
-class SessionPathMiddleware:
-    """Take the session id out of the request span's ``url.path``.
+def query_names_only(query_string: bytes | str) -> str:
+    """A query string with its values taken out: ``path=&user_id=``.
 
-    FastAPI puts the raw path on the request's span, and a session's id leads
-    to its owner's row in the wizard's database. The collector pseudonymises
-    ``gaik.session.id`` only, so the id must not leave the pod anywhere else:
-    the path keeps its shape, with ``{session_id}`` where the id was. The
-    recording guard is told which session the request names, so it still keeps
-    a session that is not stored in the pod (``Recording.name_in_path``).
+    A value can be a file's path or name (``/poc/file?path=``) or the owner's
+    pseudonym (``GET /sessions?user_id=``), and the privacy notice promises
+    neither."""
+    if isinstance(query_string, bytes):
+        query_string = query_string.decode("latin-1")
+    return urlencode([(name, "") for name, _ in parse_qsl(query_string, keep_blank_values=True)])
+
+
+class SessionPathMiddleware:
+    """Keep the session id, file names and query values out of the request span.
+
+    FastAPI puts the raw path and query on the request's span. A session's id
+    leads to its owner's row in the wizard's database, and the collector
+    pseudonymises ``gaik.session.id`` only, so the id must not leave the pod
+    anywhere else. Paths and queries also carry file names (``/poc/input/{filename}``,
+    ``?path=``), which the privacy notice does not promise to send.
+
+    So ``url.path`` becomes the matched route's template (``http.route``), and a
+    path that matched no route keeps its shape with ``{session_id}`` where the
+    id was. ``url.query`` keeps its parameter names only. The recording guard is
+    told which session the request names, so it still keeps a session that is
+    not stored in the pod (``Recording.name_in_path``).
 
     Outermost, so it also covers a request another middleware refuses.
     """
@@ -159,13 +176,38 @@ class SessionPathMiddleware:
         self.app = app
 
     async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
-        if scope["type"] == "http":
-            span = trace.get_current_span()
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        span = trace.get_current_span()
+        if span.is_recording():
             found = session_in_path(str(scope.get("path") or ""))
-            if found and span.is_recording():
+            if found:
                 session_id, without_id = found
                 recording.name_in_path(span, session_id)
                 span.set_attribute("url.path", without_id)
+            if scope.get("query_string"):
+                span.set_attribute("url.query", query_names_only(scope["query_string"]))
+
+            # The route is known once the request has been routed, and FastAPI
+            # ends the span when the response's last body is sent: set the path
+            # when the response starts.
+            def name_route() -> None:
+                route = getattr(scope.get("route"), "path_format", None)
+                if route and span.is_recording():
+                    span.set_attribute("url.path", str(route))
+
+            async def send_with_route(message: Any) -> None:
+                if message.get("type") == "http.response.start":
+                    name_route()
+                await send(message)
+
+            try:
+                await self.app(scope, receive, send_with_route)
+            except BaseException:
+                name_route()  # no response went out; the error middleware answers
+                raise
+            return
         await self.app(scope, receive, send)
 
 

@@ -501,3 +501,55 @@ def test_a_gate_reopened_outside_a_request_stays_in_the_pod_unless_the_session_i
     assert gate.name == "wizard.gate"
     assert gate.attributes["gaik.session.id"] == stored
     assert _mentions(exported(), unknown) == []
+
+
+def test_a_stored_sessions_request_spans_carry_no_file_name_or_query_value(exported):
+    """``url.path`` is the route's template and ``url.query`` keeps names only."""
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    app = FastAPI(telemetry={"auto_configure": False})
+
+    @app.delete("/sessions/{session_id}/poc/input/{filename}")
+    def remove_input(session_id: str, filename: str) -> dict:
+        return {}
+
+    @app.get("/sessions/{session_id}/poc/file")
+    def read_file(session_id: str, path: str) -> dict:
+        return {}
+
+    @app.get("/sessions")
+    def list_sessions(user_id: str) -> list:
+        return []
+
+    app.add_middleware(telemetry.SessionPathMiddleware)
+    sid = str(uuid.uuid4())
+    owner = "o_" + "a" * 32
+    telemetry.recording.allow(sid)
+    try:
+        with TestClient(app) as client:
+            client.delete(f"/sessions/{sid}/poc/input/Firstname_Lastname_payslip.pdf")
+            client.get(f"/sessions/{sid}/poc/file", params={"path": "sample_input/Lastname_cv.pdf"})
+            client.get("/sessions", params={"user_id": owner})
+            client.get(f"/sessions/{sid}/no/such/Firstname_route")
+    finally:
+        telemetry.recording.forget(sid)
+
+    spans = {s.name: s.attributes for s in exported() if "url.path" in (s.attributes or {})}
+    assert spans["DELETE /sessions/{session_id}/poc/input/{filename}"]["url.path"] == (
+        "/sessions/{session_id}/poc/input/{filename}"
+    )
+    read = spans["GET /sessions/{session_id}/poc/file"]
+    assert read["url.path"] == "/sessions/{session_id}/poc/file"
+    assert read["url.query"] == "path="
+    assert spans["GET /sessions"]["url.query"] == "user_id="
+    for text in ("Lastname", sid, owner):
+        assert [n for n in _mentions(exported(), text) if "no/such" not in n] == []
+    # A path that matched no route keeps its shape, without the session id.
+    (unmatched,) = [a for a in spans.values() if "/no/such/" in a["url.path"]]
+    assert unmatched["url.path"] == "/sessions/{session_id}/no/such/Firstname_route"
+
+
+def test_query_names_only_drops_every_value():
+    assert telemetry.query_names_only(b"path=a%2Fb.pdf&user_id=o_1&flag") == "path=&user_id=&flag="
+    assert telemetry.query_names_only("") == ""
