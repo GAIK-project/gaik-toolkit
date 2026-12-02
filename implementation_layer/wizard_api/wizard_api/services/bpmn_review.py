@@ -16,8 +16,8 @@ snapshot. Nothing here approves a gate or changes the blueprint.
 
 Handing out a snapshot is not a finished review: the cycle counts as done only
 when the turn that took it ended with a whole reply (:func:`turn_finished`). A
-turn the user stopped, or one that ended at the turn or cost limit, leaves its
-cycle unfinished, and a later turn may take the same workflow up again, at most
+turn the user stopped, one that ended at the turn or cost limit, and one that
+ended with nothing said leave its cycle unfinished, and a later turn may take the same workflow up again, at most
 :data:`MAX_RESUMED_REVIEWS` times in a row.
 """
 

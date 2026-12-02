@@ -1,6 +1,6 @@
 """A review_bpmn snapshot counts as a finished review only when the chat turn that took
-it ends with a whole reply. A turn the user stopped, or one cut at the turn limit, leaves
-the review open, and the next message may take the same workflow up again (bounded by
+it ends with a whole reply. A turn the user stopped, one cut at the turn limit, and one
+that ends with nothing said leave the review open, and the next message may take the same workflow up again (bounded by
 ``bpmn_review.MAX_RESUMED_REVIEWS``).
 
 The chat route runs as it does in production; the agent is a fake whose query calls the
@@ -68,8 +68,8 @@ def _delta(text: str):
 
 class ReviewingAgent:
     """Each query calls review_bpmn in the running turn, then ends as ``endings`` say:
-    "whole" (a reply and a success result), "turn_limit", or "stop" (writes and waits
-    for the user's stop)."""
+    "whole" (a reply and a success result), "empty" (a success result with nothing
+    said), "turn_limit", or "stop" (writes and waits for the user's stop)."""
 
     def __init__(self, sid: str, endings: list[str]):
         self.sid = sid
@@ -82,6 +82,9 @@ class ReviewingAgent:
         ending = self.endings[self.queries]
         self.queries += 1
         self.answers.append(await svc.review_bpmn_for_agent(self.sid, {"purpose": "review"}))
+        if ending == "empty":
+            await self.stream.put(_result())
+            return
         await self.stream.put(_delta("Tarkistin työnkulun."))
         if ending == "whole":
             await self.stream.put(_result())
@@ -223,6 +226,30 @@ def test_an_interrupted_turn_leaves_its_review_open_for_the_next_message(
     _send(client, sid, "whole")
     third, refused = fake.answers[2]
     assert refused and "already checked" in third
+
+
+@requires_postgres
+@requires_solution_wizard
+def test_a_turn_that_ends_with_nothing_said_leaves_its_review_open(client, db_engine, monkeypatch):
+    sid = _session(client, db_engine)
+    # The message and both quiet "Please continue." nudges end with no text.
+    fake = ReviewingAgent(sid, ["empty", "empty", "empty", "whole", "whole"])
+    _live_agent(monkeypatch, fake)
+
+    frames = _send(client, sid, "empty")
+    assert fake.queries == 3
+    assert '"done": true' in frames
+    assert _review_state(client, sid)["finished"] is False
+
+    # The next message on the same workflow gets the review again, not "already checked".
+    _send(client, sid, "whole")
+    again, refused = fake.answers[3]
+    assert not refused and "already checked" not in again
+    assert _review_state(client, sid)["finished"] is True
+
+    _send(client, sid, "whole")
+    last, refused = fake.answers[4]
+    assert refused and "already checked" in last
 
 
 @requires_postgres
