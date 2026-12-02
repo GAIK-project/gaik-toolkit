@@ -36,6 +36,8 @@ def session_record(session: WizardSession, now: datetime | None = None) -> dict[
         "output_dir": session.output_dir,
         # The user's answer to whether the session's usage data may be stored.
         "aiops_recording": session.aiops_recording,
+        # And the version of the notice that answer was given to.
+        "aiops_notice_version": session.aiops_notice_version,
         "created_at": session.created_at.isoformat(),
         "updated_at": session.updated_at.isoformat(),
         "blueprint_versions": [

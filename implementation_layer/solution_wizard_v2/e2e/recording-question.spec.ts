@@ -6,6 +6,7 @@ import { hydrated } from "./helpers/session";
 import { setChatOpen } from "./helpers/workspace";
 import { PACE_SENTENCES } from "../lib/chat-background";
 import { CHAT_SEND_EVENT } from "../lib/chat-events";
+import { RECORDING_NOTICE_VERSION } from "../lib/recording-notice";
 
 /**
  * The recording question: a session's chat asks, above its message field,
@@ -52,6 +53,16 @@ function answerPosts(page: Page): () => string[] {
     given.push((request.postDataJSON() as { answer: string }).answer);
   });
   return () => given;
+}
+
+/** The wording versions the page posts with its answers, in order. */
+function noticePosts(page: Page): () => unknown[] {
+  const named: unknown[] = [];
+  page.on("request", (request) => {
+    if (request.method() !== "POST" || !/\/api\/sessions\/[^/]+\/recording$/.test(request.url())) return;
+    named.push((request.postDataJSON() as { notice?: unknown }).notice);
+  });
+  return () => named;
 }
 
 /** A session started from the start view, on its page, the question unanswered. */
@@ -164,8 +175,14 @@ for (const [name, viewport] of [
       await expect(bubbles(page)).toHaveCount(1);
       // The chat's own start view (its heading, its examples) is not what is shown.
       await expect(page.getByTestId("chat-start")).toHaveCount(0);
-      await expect(question(page)).toContainText("Saako tämän session käyttötiedot tallentaa?");
-      await expect(question(page)).toContainText("tekstiä ei tallenneta");
+      await expect(question(page)).toContainText("Saako tämän session tiedot ja viestit tallentaa?");
+      // The question says what allowing stores: the text of messages and replies too.
+      await expect(question(page)).toContainText("sekä viestiesi ja wizardin vastausten teksti");
+      // The rest is in the privacy notice, opened beside the page so the question stays.
+      const notice = page.getByTestId("recording-notice-link");
+      await expect(notice).toHaveText("Tietosuojaseloste");
+      await expect(notice).toHaveAttribute("href", "/privacy");
+      await expect(notice).toHaveAttribute("target", "_blank");
       // What is kept with either answer, and that the answer is final.
       await expect(question(page)).toContainText("kerätään kaikista sessioista ilman sessiotunnusta");
       await expect(question(page)).toContainText("Vastausta ei voi muuttaa myöhemmin.");
@@ -211,6 +228,7 @@ for (const [name, viewport] of [
       test(`the answer ${answer} is given once, and then the first message goes out once`, async ({ page }) => {
         const sent = await chatPosts(page);
         const given = answerPosts(page);
+        const notices = noticePosts(page);
         await startUnanswered(page);
 
         // A double press is one answer.
@@ -219,6 +237,9 @@ for (const [name, viewport] of [
         await expect(question(page)).toHaveCount(0);
         await expect.poll(sent).toEqual([asFirst(TEXT)]);
         expect(given()).toEqual([answer]);
+        // With the version of the wording that was on the page: the one that names the text.
+        expect(notices()).toEqual([RECORDING_NOTICE_VERSION]);
+        expect(RECORDING_NOTICE_VERSION).toBe(2);
         await expect(bubbles(page)).toHaveCount(1);
         await expect(field(page)).not.toHaveAttribute("readonly", "");
         await expect(field(page)).not.toHaveAttribute("placeholder", "Vastaa ensin yllä olevaan kysymykseen");
@@ -303,7 +324,7 @@ for (const [name, viewport] of [
       await decline(other).click();
       await expect(question(other)).toHaveCount(0);
       await expect(other.getByTestId("recording-in-force")).toHaveText(
-        "Tähän sessioon on jo vastattu: käyttötiedot tallennetaan. Vastausta ei voi muuttaa.",
+        "Tähän sessioon on jo vastattu: tiedot ja viestien teksti tallennetaan. Vastausta ei voi muuttaa.",
       );
       await expect(field(other)).not.toHaveAttribute("readonly", "");
       expect(await other.evaluate(() => document.scrollingElement!.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
@@ -325,7 +346,7 @@ for (const [name, viewport] of [
       await allow(other).click();
 
       await expect(other.getByTestId("recording-in-force")).toHaveText(
-        "Tähän sessioon on jo vastattu: käyttötietoja ei tallenneta. Vastausta ei voi muuttaa.",
+        "Tähän sessioon on jo vastattu: tietoja ja viestejä ei tallenneta. Vastausta ei voi muuttaa.",
       );
       await other.close();
     });
@@ -382,8 +403,8 @@ for (const [name, viewport] of [
       await hydrated(page);
 
       await expectQuestionAboveField(page);
-      await expect(question(page)).toContainText("May this session's usage data be stored?");
-      await expect(question(page)).toContainText("is not stored");
+      await expect(question(page)).toContainText("May this session's data and messages be stored?");
+      await expect(question(page)).toContainText("so is the text of your messages and the wizard's replies");
       await expect(question(page)).toContainText("The answer cannot be changed later.");
       await expect(question(page).getByRole("button")).toHaveText(["Do not store", "Store it"]);
       await expect(field(page)).toHaveAttribute("placeholder", "Answer the question above first");

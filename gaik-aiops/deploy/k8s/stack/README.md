@@ -43,8 +43,8 @@ Always pass `--context` explicitly; never apply with whatever context happens to
 - **Locked-down containers:** `runAsNonRoot`, no privilege escalation, all capabilities dropped,
   `RuntimeDefault` seccomp, and requests and limits on every container.
 - **Network policies:** ingress is denied unless allowed. Pods in the namespace talk to each other.
-  Other namespaces reach only the collector's OTLP ports (4317, 4318), and only when labelled
-  `gaik-aiops/producer=true`.
+  Other namespaces reach only the collector's OTLP ports (4317, 4318, and 4321, the wizard API's own
+  way in, which asks for its token on top), and only when labelled `gaik-aiops/producer=true`.
 - **No public endpoints in the base:** MLflow has no sign-in of its own and gets no Route there.
   Routes, TLS and the sign-in in front of MLflow belong in the environment overlay (`overlays/rahti`).
 

@@ -3,8 +3,11 @@
 The API sends its spans over OTLP/HTTP to the collector named by the standard
 ``OTEL_EXPORTER_OTLP_ENDPOINT`` or ``OTEL_EXPORTER_OTLP_TRACES_ENDPOINT``
 (locally ``http://127.0.0.1:4318``) and nowhere else. Spans carry numbers,
-statuses and the session id only: never what the user or the agent wrote, and
-never who the user is (no e-mail address, no ``enduser.id``).
+statuses and the session id, and never who the user is (no e-mail address, no
+``enduser.id``). What the user wrote in a chat message and what the wizard
+answered is on a turn's spans only where the deployment switched it on and the
+session's user allowed storing under the notice that names the text
+(``text_recorded``); nothing else anyone wrote is recorded.
 
 Without an endpoint ``setup()`` installs nothing and every span is a no-op, so
 tests and deployments that have not been pointed at a collector behave as before.
@@ -15,6 +18,7 @@ The ``gaik.*`` attribute names are a draft until the WP5 event schema v1.
 import asyncio
 import contextvars
 import functools
+import json
 import logging
 import os
 import re
@@ -28,6 +32,8 @@ from urllib.parse import parse_qsl, urlencode
 from fastapi import HTTPException
 from opentelemetry import trace
 from opentelemetry.trace import Span, Status, StatusCode
+
+from wizard_api.session_state import text_may_be_stored
 
 SERVICE_NAME = "wizard-v2-api"
 
@@ -71,10 +77,37 @@ def resource_attributes() -> dict[str, str]:
     return attributes
 
 
+#: The OTLP header variables. A header is how the collector knows the sender (a bearer
+#: token), so their values are the API's own, like the secrets ``config`` consumes.
+HEADER_ENV = (
+    "OTEL_EXPORTER_OTLP_HEADERS",
+    "OTEL_EXPORTER_OTLP_TRACES_HEADERS",
+    "OTEL_EXPORTER_OTLP_METRICS_HEADERS",
+    "OTEL_EXPORTER_OTLP_LOGS_HEADERS",
+)
+
+
 def setup() -> None:
-    """Export spans to the collector when an OTLP endpoint is set. Idempotent."""
+    """Export spans to the collector when an OTLP endpoint is set. Idempotent.
+
+    The exporters read their headers from the environment when they are built.
+    After that the header variables are taken out of ``os.environ``, set up or
+    not: the agent's subprocess inherits this process's environment where it has
+    no container of its own, and must not get the token the collector knows the
+    API by.
+    """
+    if _provider is not None:
+        return
+    try:
+        _setup()
+    finally:
+        for name in HEADER_ENV:
+            os.environ.pop(name, None)
+
+
+def _setup() -> None:
     global _provider
-    if _provider is not None or not enabled():
+    if not enabled():
         return
     from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
     from opentelemetry.sdk.resources import Resource
@@ -629,6 +662,70 @@ def name_agent(model: str, effort: str | None, span: Span | None = None) -> None
     if not span.is_recording():
         return
     span.set_attributes({AGENT_MODEL: model, AGENT_REASONING: effort or DEFAULT_REASONING})
+
+
+#: What the user wrote and what the wizard answered in a chat turn, under MLflow's
+#: own names for a span's input and output: MLflow shows them as they are, and the
+#: root span's as the trace's request and response. The collector lets these two
+#: through from this service only; every ``gen_ai.*`` content attribute is still
+#: dropped there, the wizard's too.
+MESSAGE_TEXT = "mlflow.spanInputs"
+REPLY_TEXT = "mlflow.spanOutputs"
+#: The longest text recorded, in characters: the default limit of one chat message
+#: (``WIZARD_MAX_CHAT_MESSAGE_CHARS``), so a message is normally whole.
+TEXT_MAX_CHARS = 20_000
+#: Set when the recorded message, or the recorded reply, was cut at ``TEXT_MAX_CHARS``.
+MESSAGE_TRUNCATED = "gaik.content.message.truncated"
+REPLY_TRUNCATED = "gaik.content.reply.truncated"
+
+
+def text_recorded(aiops_recording: str, notice_version: int) -> bool:
+    """Whether a session's message and reply text go on its spans.
+
+    Only when the deployment switched it on (``config.trace_text_enabled``) and
+    the session's user allowed storing under a notice that names the text
+    (``session_state.text_may_be_stored``). A session that answered the earlier
+    notice was told its text is not stored, and stays without it.
+    """
+    from wizard_api import config
+
+    return config.trace_text_enabled() and text_may_be_stored(aiops_recording, notice_version)
+
+
+def _text_attributes(name: str, role: str, text: str, truncated: str) -> dict:
+    """``text`` as one chat message under ``name``, in the shape MLflow reads as
+    a conversation. Cut before it is encoded, so the JSON stays whole; a cut text
+    sets ``truncated``."""
+    kept = text[:TEXT_MAX_CHARS]
+    attributes: dict = {
+        name: json.dumps({"messages": [{"role": role, "content": kept}]}, ensure_ascii=False)
+    }
+    if len(kept) < len(text):
+        attributes[truncated] = True
+    return attributes
+
+
+def message_attributes(text: str) -> dict:
+    """The span attributes for what the user wrote in a turn."""
+    return _text_attributes(MESSAGE_TEXT, "user", text, MESSAGE_TRUNCATED)
+
+
+def reply_attributes(text: str) -> dict:
+    """The span attributes for what the wizard answered in a turn."""
+    return _text_attributes(REPLY_TEXT, "assistant", text, REPLY_TRUNCATED)
+
+
+def record_on_request(attributes: dict) -> None:
+    """Set ``attributes`` on the request's own span, which is where MLflow reads
+    a trace's request and response. A request that has already ended (a turn
+    outlives its request) is left as it was.
+
+    The request's own span or none: unlike ``request_span`` this does not fall
+    back to the span that is current, so text never lands on some other span
+    when it is called outside a request."""
+    span = _request_span.get()
+    if span is not None and span.is_recording():
+        span.set_attributes(attributes)
 
 
 def gate_attributes(session_id: Any, changes: dict[str, tuple[str, str]]) -> dict:

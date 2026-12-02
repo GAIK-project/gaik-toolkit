@@ -12,9 +12,12 @@ One pass:
    wizard version, model and reasoning level, with the group's rates and
    averages as metrics, so groups can be compared side by side.
 
-Only numbers and statuses are read. Traces are read one at a time and a pass
-stops at ``--max-traces``: MLflow builds a whole trace in memory to answer, and
-a client that asks for hundreds at once can get the server killed.
+Only numbers and statuses are used: a span comes from MLflow whole, and anything
+on it that is not the wizard's own ``gaik.*`` attribute is dropped at once
+(``_facts_only``), the text of a message and its reply included. Traces are read
+one at a time and a pass stops at ``--max-traces``: MLflow builds a whole trace
+in memory to answer, and a client that asks for hundreds at once can get the
+server killed.
 """
 
 from __future__ import annotations
@@ -83,6 +86,16 @@ class Summary:
     groups: int = 0
 
 
+def _facts_only(attributes) -> dict:
+    """The wizard's own ``gaik.*`` attributes of a span, which is all the scores read.
+
+    A span may also carry the text of a message and its reply (a session whose
+    user allowed storing it). MLflow hands a span over whole, so the text comes
+    with it; the job drops it here and uses none of it.
+    """
+    return {key: value for key, value in attributes.items() if key.startswith("gaik.")}
+
+
 class Store:
     """The MLflow calls the job makes, so tests can stand in for the server."""
 
@@ -136,7 +149,7 @@ class Store:
                 start_ns=span.start_time_ns,
                 end_ns=span.end_time_ns or span.start_time_ns,
                 ok=span.status.status_code != SpanStatusCode.ERROR,
-                attributes=dict(span.attributes),
+                attributes=_facts_only(span.attributes),
             )
             for span in trace.data.spans
         ]

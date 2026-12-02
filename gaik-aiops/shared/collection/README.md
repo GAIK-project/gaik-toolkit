@@ -35,7 +35,8 @@ cd shared/collection/sink && uv run --python 3.12 --extra dev pytest -q
 The stack tests send events through the collector and check pseudonymisation, address masking, the
 append-only guarantees, role permissions, purging, and the metrics derived from spans and logs in
 Prometheus, and that a span reaches MLflow pseudonymised, address-masked and without prompt or response
-content (`tests/test_mlflow_stack.py`). They are skipped when the stack is not running.
+content, except the wizard API's span inputs and outputs, which pass (`tests/test_mlflow_stack.py`).
+They are skipped when the stack is not running.
 
 Three kinds of `wizard-v2-api` spans are not stored in MLflow, where they would bury the sessions: its
 `/health` probes; the web app's page requests that are no step of a session (listing, opening and

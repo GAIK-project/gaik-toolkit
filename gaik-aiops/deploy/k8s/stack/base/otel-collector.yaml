@@ -10,6 +10,7 @@ spec:
   ports:
     - {name: otlp-grpc, port: 4317, targetPort: 4317}
     - {name: otlp-http, port: 4318, targetPort: 4318}
+    - {name: otlp-wizard-api, port: 4321, targetPort: 4321}
     - {name: metrics, port: 8888, targetPort: 8888}
 ---
 apiVersion: apps/v1
@@ -55,10 +56,14 @@ spec:
           env:
             - name: PSEUDONYM_KEY
               valueFrom: {secretKeyRef: {name: aiops-pseudonym, key: key}}
+            # The token the wizard API's own way in (port 4321) asks for.
+            - name: OTLP_WIZARD_API_TOKEN
+              valueFrom: {secretKeyRef: {name: aiops-otlp-wizard-api, key: token}}
             - {name: MLFLOW_TRACES_EXPERIMENT_ID, value: "0"}
           ports:
             - {containerPort: 4317}
             - {containerPort: 4318}
+            - {containerPort: 4321}
             - {containerPort: 8888}
           volumeMounts:
             - {name: config, mountPath: /etc/otelcol/config.yaml, subPath: otel-collector.yaml}

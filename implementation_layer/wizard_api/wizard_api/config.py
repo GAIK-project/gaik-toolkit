@@ -102,6 +102,16 @@ def user_header_required() -> bool:
     return os.getenv("WIZARD_REQUIRE_USER_HEADER", "").strip() == "1"
 
 
+def trace_text_enabled() -> bool:
+    """When set, a chat turn's message and reply text go on its spans (WP5).
+
+    Off by default, so an environment stores text only once it is switched on.
+    The session has the last word: its user must have allowed storing under a
+    notice that names the text (``session_state.text_may_be_stored``).
+    """
+    return os.getenv("WIZARD_AIOPS_RECORD_TEXT", "").strip() == "1"
+
+
 def _int_env(name: str, default: int) -> int:
     try:
         value = int(os.getenv(name, "").strip() or default)

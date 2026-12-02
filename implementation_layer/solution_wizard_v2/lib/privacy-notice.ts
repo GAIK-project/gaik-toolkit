@@ -45,7 +45,7 @@ export function privacyNotice(locale: Locale, env: Env = process.env): PrivacyNo
             "Documents and cases you upload",
             "Generated packages and run results",
             "Technical logs",
-            "Usage data for monitoring the service, if you allow it when the session's chat asks: durations, token counts, costs and step statuses under a pseudonymised session id, never the text of messages or replies",
+            "Usage data for monitoring the service, if you allow it when the session's chat asks: durations, token counts, costs and step statuses, and the text of your chat messages and the wizard's replies, under a pseudonymised session id. A session whose question did not yet mention the text is stored without it",
           ],
         },
         {
@@ -62,7 +62,7 @@ export function privacyNotice(locale: Locale, env: Env = process.env): PrivacyNo
         },
         {
           heading: "How long data is kept",
-          text: "A session and its files are removed in the nightly clean-up once nobody has changed the session for 90 days; a chat message, a gate decision or an edit counts as a change, opening the session does not. Before that you can download the session's data from the session list. Finished sandbox runs and their logs are removed from the cluster after one hour. Retention periods for logs are confirmed by the organisation running this service. Usage data stored for monitoring is kept in the monitoring system, apart from the session: removing the session does not remove it, but its session id is pseudonymised and leads to no session once that is removed. Its retention period is confirmed by the organisation running this service.",
+          text: "A session and its files are removed in the nightly clean-up once nobody has changed the session for 90 days; a chat message, a gate decision or an edit counts as a change, opening the session does not. Before that you can download the session's data from the session list. Finished sandbox runs and their logs are removed from the cluster after one hour. Retention periods for logs are confirmed by the organisation running this service. Usage data stored for monitoring is kept in the monitoring system, apart from the session: removing the session does not remove it, but its session id is pseudonymised and leads to no session once that is removed. Its retention period is confirmed by the organisation running this service. The stored text of messages and replies stays as it was written, and a reply can quote a document you uploaded; to have that text removed, use the contact above.",
         },
         {
           heading: "Your rights",
@@ -100,7 +100,7 @@ export function privacyNotice(locale: Locale, env: Env = process.env): PrivacyNo
           "Lataamasi dokumentit ja tapaukset",
           "Tuotetut paketit ja ajojen tulokset",
           "Tekniset lokit",
-          "Palvelun seurannan käyttötiedot, jos sallit sen, kun session chat kysyy: kestot, token-määrät, kustannukset ja vaiheiden tilat pseudonymisoidulla sessiotunnuksella, ei koskaan viestien tai vastausten tekstiä",
+          "Palvelun seurannan käyttötiedot, jos sallit sen, kun session chat kysyy: kestot, token-määrät, kustannukset ja vaiheiden tilat sekä chat-viestiesi ja wizardin vastausten teksti pseudonymisoidulla sessiotunnuksella. Sessiosta, jonka kysymyksessä tekstiä ei vielä mainittu, tekstiä ei tallenneta",
         ],
       },
       {
@@ -117,7 +117,7 @@ export function privacyNotice(locale: Locale, env: Env = process.env): PrivacyNo
       },
       {
         heading: "Kuinka kauan tietoja säilytetään",
-        text: "Sessio ja sen tiedostot poistetaan yöllisessä siivouksessa, kun sessiota ei ole muutettu 90 päivään; muutokseksi lasketaan chat-viesti, gate-päätös tai muokkaus, pelkkä avaaminen ei. Sitä ennen voit ladata session tiedot session listalta. Valmiit sandbox-ajot ja niiden lokit poistuvat klusterista tunnin kuluttua. Palvelua ylläpitävä organisaatio vahvistaa lokien säilytysajat. Seurantaa varten tallennetut käyttötiedot säilytetään seurantajärjestelmässä erillään sessiosta: session poistaminen ei poista niitä, mutta niiden sessiotunnus on pseudonymisoitu eikä johda mihinkään sessioon, kun sessio on poistettu. Palvelua ylläpitävä organisaatio vahvistaa niiden säilytysajan.",
+        text: "Sessio ja sen tiedostot poistetaan yöllisessä siivouksessa, kun sessiota ei ole muutettu 90 päivään; muutokseksi lasketaan chat-viesti, gate-päätös tai muokkaus, pelkkä avaaminen ei. Sitä ennen voit ladata session tiedot session listalta. Valmiit sandbox-ajot ja niiden lokit poistuvat klusterista tunnin kuluttua. Palvelua ylläpitävä organisaatio vahvistaa lokien säilytysajat. Seurantaa varten tallennetut käyttötiedot säilytetään seurantajärjestelmässä erillään sessiosta: session poistaminen ei poista niitä, mutta niiden sessiotunnus on pseudonymisoitu eikä johda mihinkään sessioon, kun sessio on poistettu. Palvelua ylläpitävä organisaatio vahvistaa niiden säilytysajan. Viestien ja vastausten teksti säilyy sellaisenaan, ja vastaus voi lainata lataamaasi dokumenttia; jos haluat tekstin poistettavaksi, käytä yllä olevaa yhteystietoa.",
       },
       {
         heading: "Oikeutesi",

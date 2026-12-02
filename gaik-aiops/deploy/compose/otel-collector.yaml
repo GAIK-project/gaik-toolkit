@@ -1,5 +1,12 @@
 # Single ingress for the collection layer. Privacy processing happens here,
 # before anything is stored or forwarded.
+extensions:
+  # The token of the wizard API's own way in (otlp/wizard-api below). Compose sets a local-only value;
+  # on Kubernetes it comes from the Secret aiops-otlp-wizard-api.
+  bearertokenauth/wizard-api:
+    scheme: Bearer
+    token: ${env:OTLP_WIZARD_API_TOKEN}
+
 receivers:
   otlp:
     protocols:
@@ -7,11 +14,22 @@ receivers:
         endpoint: 0.0.0.0:4317
       http:
         endpoint: 0.0.0.0:4318
+  # The wizard API's own way in. Only a request with the wizard API's token gets in, and no other
+  # producer is given that token: what arrives here is the wizard API's, and the collector goes by
+  # that, not by the name the data carries. A request is at most 4 MiB (the receiver's default is
+  # 20 MiB).
+  otlp/wizard-api:
+    protocols:
+      http:
+        endpoint: 0.0.0.0:4321
+        max_request_body_size: 4194304
+        auth:
+          authenticator: bearertokenauth/wizard-api
 
 processors:
-  # First in every pipeline: refuse data while the collector nears its memory limit (the container's
-  # cgroup limit on Rahti), so a burst of OTLP, now also from other projects through the ingress
-  # Route, is pushed back to the sender instead of getting the collector killed.
+  # First in every pipeline that has a receiver: refuse data while the collector nears its memory
+  # limit (the container's cgroup limit on Rahti), so a burst of OTLP, now also from other projects
+  # through the ingress Route, is pushed back to the sender instead of getting the collector killed.
   memory_limiter:
     check_interval: 1s
     limit_percentage: 80
@@ -29,34 +47,78 @@ processors:
       - context: log
         statements:
           - set(log.attributes["enduser.pseudo.id"], SHA256(Concat(["${env:PSEUDONYM_KEY}", log.attributes["enduser.id"]], ""))) where log.attributes["enduser.id"] != nil
-          - delete_key(log.attributes, "enduser.id")
-          - set(log.attributes["gaik.session.id"], SHA256(Concat(["${env:PSEUDONYM_KEY}", "session:", log.attributes["gaik.session.id"]], ""))) where log.attributes["gaik.session.id"] != nil
-          - set(log.attributes["session.id"], SHA256(Concat(["${env:PSEUDONYM_KEY}", "session:", log.attributes["session.id"]], ""))) where log.attributes["session.id"] != nil
-          - set(log.attributes["gen_ai.conversation.id"], SHA256(Concat(["${env:PSEUDONYM_KEY}", "session:", log.attributes["gen_ai.conversation.id"]], ""))) where log.attributes["gen_ai.conversation.id"] != nil
-          - replace_pattern(log.attributes["client.address"], "^(\\d+\\.\\d+\\.\\d+)\\.\\d+$$", "$${1}.0")
-          - replace_pattern(log.attributes["client.address"], "^([0-9a-fA-F]*:[0-9a-fA-F]*:[0-9a-fA-F]*):.*$$", "$${1}::")
+          - delete_matching_keys(log.attributes, "^enduser\\.id$$")
+          # These rules act on the log record's own attributes. The masked or hashed value is worked out
+          # apart, the field is removed from among them, and the value is written back once.
+          - set(log.cache["client.address"], log.attributes["client.address"])
+          - replace_pattern(log.cache["client.address"], "^(\\d+\\.\\d+\\.\\d+)\\.\\d+$$", "$${1}.0")
+          - replace_pattern(log.cache["client.address"], "^([0-9a-fA-F]*:[0-9a-fA-F]*:[0-9a-fA-F]*):.*$$", "$${1}::")
+          - delete_matching_keys(log.attributes, "^client\\.address$$")
+          - set(log.attributes["client.address"], log.cache["client.address"]) where log.cache["client.address"] != nil
+          - set(log.cache["gaik.session.id"], SHA256(Concat(["${env:PSEUDONYM_KEY}", "session:", log.attributes["gaik.session.id"]], ""))) where log.attributes["gaik.session.id"] != nil
+          - delete_matching_keys(log.attributes, "^gaik\\.session\\.id$$")
+          - set(log.attributes["gaik.session.id"], log.cache["gaik.session.id"]) where log.cache["gaik.session.id"] != nil
+          - set(log.cache["session.id"], SHA256(Concat(["${env:PSEUDONYM_KEY}", "session:", log.attributes["session.id"]], ""))) where log.attributes["session.id"] != nil
+          - delete_matching_keys(log.attributes, "^session\\.id$$")
+          - set(log.attributes["session.id"], log.cache["session.id"]) where log.cache["session.id"] != nil
+          - set(log.cache["gen_ai.conversation.id"], SHA256(Concat(["${env:PSEUDONYM_KEY}", "session:", log.attributes["gen_ai.conversation.id"]], ""))) where log.attributes["gen_ai.conversation.id"] != nil
+          - delete_matching_keys(log.attributes, "^gen_ai\\.conversation\\.id$$")
+          - set(log.attributes["gen_ai.conversation.id"], log.cache["gen_ai.conversation.id"]) where log.cache["gen_ai.conversation.id"] != nil
     # The same rules for spans, which go on to MLflow. Prompt and response content is dropped here too,
-    # as a second line of defence behind the producer's own default (content off).
+    # as a second line of defence behind the producer's own default (content off). Span inputs and
+    # outputs (mlflow.spanInputs/Outputs) on a span are not this processor's: they are dropped or kept
+    # where a trace comes in (transform/text-drop, transform/text-wizard-api), before it gets here.
+    # On span events they are dropped here, for every producer.
     trace_statements:
       - context: span
         statements:
           - set(span.attributes["enduser.pseudo.id"], SHA256(Concat(["${env:PSEUDONYM_KEY}", span.attributes["enduser.id"]], ""))) where span.attributes["enduser.id"] != nil
-          - delete_key(span.attributes, "enduser.id")
-          - replace_pattern(span.attributes["client.address"], "^(\\d+\\.\\d+\\.\\d+)\\.\\d+$$", "$${1}.0")
-          - replace_pattern(span.attributes["client.address"], "^([0-9a-fA-F]*:[0-9a-fA-F]*:[0-9a-fA-F]*):.*$$", "$${1}::")
+          - delete_matching_keys(span.attributes, "^enduser\\.id$$")
+          # These rules act on the span's own attributes. The masked or hashed value is worked out
+          # apart, the field is removed from among them, and the value is written back once.
+          - set(span.cache["client.address"], span.attributes["client.address"])
+          - replace_pattern(span.cache["client.address"], "^(\\d+\\.\\d+\\.\\d+)\\.\\d+$$", "$${1}.0")
+          - replace_pattern(span.cache["client.address"], "^([0-9a-fA-F]*:[0-9a-fA-F]*:[0-9a-fA-F]*):.*$$", "$${1}::")
+          - delete_matching_keys(span.attributes, "^client\\.address$$")
+          - set(span.attributes["client.address"], span.cache["client.address"]) where span.cache["client.address"] != nil
           - delete_matching_keys(span.attributes, "^gen_ai\\.(input|output)\\.messages$$")
           - delete_matching_keys(span.attributes, "^gen_ai\\.(prompt|completion)")
-          - delete_matching_keys(span.attributes, "^mlflow\\.span(Inputs|Outputs)$$")
           # A session id leads to its owner (the wizard's to a row in its database), so it is
           # pseudonymised too: same key, its own "session:" prefix. Once a session is deleted, its
           # traces lead nowhere. MLflow names sessions by session.id, else gen_ai.conversation.id.
-          - set(span.attributes["gaik.session.id"], SHA256(Concat(["${env:PSEUDONYM_KEY}", "session:", span.attributes["gaik.session.id"]], ""))) where span.attributes["gaik.session.id"] != nil
-          - set(span.attributes["session.id"], SHA256(Concat(["${env:PSEUDONYM_KEY}", "session:", span.attributes["session.id"]], ""))) where span.attributes["session.id"] != nil
-          - set(span.attributes["gen_ai.conversation.id"], SHA256(Concat(["${env:PSEUDONYM_KEY}", "session:", span.attributes["gen_ai.conversation.id"]], ""))) where span.attributes["gen_ai.conversation.id"] != nil
+          - set(span.cache["gaik.session.id"], SHA256(Concat(["${env:PSEUDONYM_KEY}", "session:", span.attributes["gaik.session.id"]], ""))) where span.attributes["gaik.session.id"] != nil
+          - delete_matching_keys(span.attributes, "^gaik\\.session\\.id$$")
+          - set(span.attributes["gaik.session.id"], span.cache["gaik.session.id"]) where span.cache["gaik.session.id"] != nil
+          - set(span.cache["session.id"], SHA256(Concat(["${env:PSEUDONYM_KEY}", "session:", span.attributes["session.id"]], ""))) where span.attributes["session.id"] != nil
+          - delete_matching_keys(span.attributes, "^session\\.id$$")
+          - set(span.attributes["session.id"], span.cache["session.id"]) where span.cache["session.id"] != nil
+          - set(span.cache["gen_ai.conversation.id"], SHA256(Concat(["${env:PSEUDONYM_KEY}", "session:", span.attributes["gen_ai.conversation.id"]], ""))) where span.attributes["gen_ai.conversation.id"] != nil
+          - delete_matching_keys(span.attributes, "^gen_ai\\.conversation\\.id$$")
+          - set(span.attributes["gen_ai.conversation.id"], span.cache["gen_ai.conversation.id"]) where span.cache["gen_ai.conversation.id"] != nil
       - context: spanevent
         statements:
           - delete_matching_keys(spanevent.attributes, "^gen_ai\\.(input|output)\\.messages$$")
           - delete_matching_keys(spanevent.attributes, "^gen_ai\\.(prompt|completion)")
+          - delete_matching_keys(spanevent.attributes, "^mlflow\\.span(Inputs|Outputs)$$")
+  # The text of chat messages and replies (mlflow.spanInputs/Outputs on a span), by the way in a trace
+  # came. From the shared ways in it is dropped, whatever the data says about itself: a service name is
+  # the sender's own word. From the wizard API's own way in, which asks for a token no other producer
+  # is given, it is kept on the two spans the wizard API puts it on, a chat turn and the chat request,
+  # and dropped on any other span and under any other service name. The wizard API sends it only for a
+  # session whose user allowed storing it. Every occurrence of the attribute goes, and a failed
+  # statement refuses the data instead of passing it on unchecked.
+  transform/text-drop:
+    error_mode: propagate
+    trace_statements:
+      - context: span
+        statements:
+          - delete_matching_keys(span.attributes, "^mlflow\\.span(Inputs|Outputs)$$")
+  transform/text-wizard-api:
+    error_mode: propagate
+    trace_statements:
+      - context: span
+        statements:
+          - delete_matching_keys(span.attributes, "^mlflow\\.span(Inputs|Outputs)$$") where resource.attributes["service.name"] != "wizard-v2-api" or (span.name != "wizard.turn" and span.name != "POST /sessions/{session_id}/chat")
   # MLflow groups traces into a session by the OTel name session.id; the wizard sends its session
   # (one wizard case) as gaik.session.id. Both are pseudonymised above; a producer's own session.id wins.
   # Not a privacy rule, so not in transform/privacy, and the same with or without the OpenBao overlay.
@@ -77,6 +139,8 @@ processors:
           - set(span.attributes["mlflow.traceTag.gaik.agent.reasoning"], span.attributes["gaik.agent.reasoning"]) where span.attributes["gaik.agent.reasoning"] != nil and IsRootSpan()
 
 connectors:
+  # Joins the two ways in for traces (traces/in, traces/in-wizard-api) into the one traces pipeline.
+  forward/traces: {}
   # Request rate, errors and duration from spans (any producer that emits traces).
   spanmetrics:
     metrics_flush_interval: 5s
@@ -112,6 +176,8 @@ exporters:
       x-mlflow-experiment-id: "${env:MLFLOW_TRACES_EXPERIMENT_ID}"
 
 service:
+  # A file merged over this one replaces lists: one that names extensions must name this one too.
+  extensions: [bearertokenauth/wizard-api]
   # Collector self-monitoring, scraped by Prometheus.
   telemetry:
     metrics:
@@ -123,14 +189,25 @@ service:
                 port: 8888
   pipelines:
     logs:
-      receivers: [otlp]
+      receivers: [otlp, otlp/wizard-api]
       processors: [memory_limiter, transform/privacy, batch]
       exporters: [otlphttp/sink, count]
-    traces:
+    # Traces come in by one of two pipelines, which differ in what they do with message text (see
+    # transform/text-drop), and go on together. A new receiver for traces belongs in traces/in; the
+    # traces pipeline itself takes only what one of the two has been through.
+    traces/in:
       receivers: [otlp]
-      processors: [memory_limiter, transform/privacy, transform/session, batch]
+      processors: [memory_limiter, transform/text-drop]
+      exporters: [forward/traces]
+    traces/in-wizard-api:
+      receivers: [otlp/wizard-api]
+      processors: [memory_limiter, transform/text-wizard-api]
+      exporters: [forward/traces]
+    traces:
+      receivers: [forward/traces]
+      processors: [transform/privacy, transform/session, batch]
       exporters: [spanmetrics, otlphttp/mlflow]
     metrics:
-      receivers: [otlp, spanmetrics, count]
+      receivers: [otlp, otlp/wizard-api, spanmetrics, count]
       processors: [memory_limiter, deltatocumulative, batch]
       exporters: [otlphttp/prometheus]

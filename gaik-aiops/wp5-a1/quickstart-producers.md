@@ -16,6 +16,7 @@ docker compose -f deploy/compose/docker-compose.yml up -d --build --wait
 | Service | Address | What for |
 |---|---|---|
 | Collector (OTLP/HTTP) | `http://127.0.0.1:4318` | Where producers send |
+| Collector, the wizard API's own way in | `http://127.0.0.1:4321` | Where the wizard API sends, with its token (below) |
 | MLflow | `http://127.0.0.1:5000` | Traces, later evaluations and feedback |
 | Grafana | `http://127.0.0.1:3000` (`admin` / `admin-local-only`) | Service health, alerts |
 | Prometheus | `http://127.0.0.1:9090` | Metrics derived from spans and logs |
@@ -57,7 +58,8 @@ export OTEL_RESOURCE_ATTRIBUTES=deployment.environment.name=staging
 
 ## What the collector does to every span
 
-Before any destination sees it (`deploy/compose/otel-collector.yaml`, `transform/privacy`):
+Before any destination sees it (`deploy/compose/otel-collector.yaml`, `transform/privacy` and, for
+the last two names, `transform/text-drop`):
 
 - `enduser.id` becomes `enduser.pseudo.id` (keyed hash); the raw value is deleted
 - `client.address` is masked to /24 (IPv4) or /48 (IPv6)
@@ -66,6 +68,27 @@ Before any destination sees it (`deploy/compose/otel-collector.yaml`, `transform
 
 So producers send the identity as it is and keep content off by default; the collector is the second
 line of defence, not the only one.
+
+One producer is excepted from one rule: `mlflow.spanInputs` and `mlflow.spanOutputs` pass from
+`wizard-v2-api`, on its chat turn span and its chat request span only. The wizard API sends them, the text of a chat message and its reply, only for a
+session whose user allowed storing that text. Its `gen_ai.*` content attributes are dropped like
+everyone's.
+
+The collector does not take a producer's word for being the wizard API: `service.name` is whatever
+the sender writes. The wizard API has a way in of its own, port 4321, which asks for a token no
+other producer is given. What comes in there goes through a pipeline of its own, the only one that
+keeps the two attributes; what comes in anywhere else has them dropped from every span, whatever the
+data says about itself (`transform/text-wizard-api` and `transform/text-drop`). So the same spans
+sent to port 4318 under the name `wizard-v2-api` lose their text. A wizard API run against the
+compose stack sends to its own way in with the stack's local-only token:
+
+```bash
+export OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4321
+export OTEL_EXPORTER_OTLP_HEADERS=Authorization=Bearer%20wizard-api-local-only
+```
+
+Another producer that is to store content needs the same decision by its users, and a way in, a
+token and an entry pipeline of its own, like the wizard API's.
 
 ## Names
 

@@ -1,0 +1,34 @@
+# The wizard API's own public OTLP/HTTP address: https://otlp-wizard-api-gaik-aiops.2.rahtiapp.fi.
+# The Route reaches only the collector's receiver on port 4321, which asks for the wizard API's own
+# token (the Secret aiops-otlp-wizard-api). What comes in here the collector takes as the wizard
+# API's, so no other producer is given this address's token; they use the Route in otlp-ingress.yaml.
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: otlp-wizard-api
+  labels: {app.kubernetes.io/name: otel-collector}
+  annotations:
+    haproxy.router.openshift.io/hsts_header: "max-age=31536000;includeSubDomains"
+spec:
+  host: otlp-wizard-api-gaik-aiops.2.rahtiapp.fi
+  to: {kind: Service, name: otel-collector, weight: 100}
+  port: {targetPort: otlp-wizard-api}
+  tls:
+    termination: edge
+    # Plain HTTP is refused, not redirected: the token would go in clear before any redirect.
+    insecureEdgeTerminationPolicy: None
+---
+# The OpenShift router may reach that receiver too.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-router-to-otlp-wizard-api
+spec:
+  podSelector:
+    matchLabels: {app.kubernetes.io/name: otel-collector}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: {policy-group.network.openshift.io/ingress: ""}
+      ports: [{protocol: TCP, port: 4321}]
