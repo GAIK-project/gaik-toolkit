@@ -408,7 +408,8 @@ def test_the_test_page_with_other_line_ends_is_the_same_page(tmp_path):
     poc = _page_package(tmp_path)
     for relative in ("app.py", "ui/index.html"):
         path = poc / relative
-        path.write_bytes(path.read_bytes().replace(b"\n", b"\r\n"))
+        lf = path.read_bytes().replace(b"\r\n", b"\n")  # a checkout may have CRLF already
+        path.write_bytes(lf.replace(b"\n", b"\r\n"))
 
     assert package_problems(str(poc)) == []
 
@@ -492,6 +493,27 @@ def test_a_page_that_no_release_shipped_is_refused(tmp_path, monkeypatch):
         (poc / relative).write_bytes(_earlier_page(relative, "between"))
     monkeypatch.setattr(poc_service, "TEST_PAGE_VERSIONS", _released("0.5"))
     assert package_problems(str(poc)) == [_changed("app.py"), _changed("ui/index.html")]
+
+
+def test_the_list_keeps_its_releases_without_their_tags(monkeypatch):
+    """The upstream repository takes the releases in without their tags: writing the list
+    there must not drop the pages of earlier packages."""
+    import importlib.util
+
+    import pytest
+    from wizard_api.services.test_page_versions import TEST_PAGE_VERSIONS
+
+    path = Path(__file__).parents[1] / "scripts" / "test_page_versions.py"
+    if not path.is_file():
+        pytest.skip("the script is not in the test image")
+    spec = importlib.util.spec_from_file_location("write_test_page_versions", path)
+    script = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(script)
+    monkeypatch.setattr(script, "_git", lambda *args: b"")
+    released = {page for page, origin in script.releases().items() if origin != "this branch"}
+    assert len(released) >= 3
+    assert released <= TEST_PAGE_VERSIONS
+    assert len(TEST_PAGE_VERSIONS - released) <= 1  # the page of this branch
 
 
 def test_the_list_of_pages_has_the_current_templates():

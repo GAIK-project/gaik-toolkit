@@ -165,6 +165,67 @@ test.describe("PoC page: extraction", () => {
   });
 });
 
+test.describe("PoC page: extraction with a lookup file beside the document", () => {
+  let served: Served;
+  test.beforeEach(async () => {
+    served = await startPackage("extraction", "extraction-lookup.json");
+  });
+  test.afterEach(async () => stopPackage(served));
+
+  const csv = (name: string) => ({ name, mimeType: "text/csv", buffer: Buffer.from("id,name") });
+
+  test("a second document replaces the first, as the run reads one; lookups are kept", async ({ page }) => {
+    await page.goto(served.url);
+    await page.setInputFiles("#files", [csv("suppliers.csv"), { name: "a.pdf", mimeType: "application/pdf", buffer: readFileSync(INVOICE) }]);
+    await page.setInputFiles("#files", [INVOICE]);
+    await page.setInputFiles("#files", [csv("more.csv")]);
+
+    await expect(page.locator("#picked .name")).toHaveText(["suppliers.csv", "invoice.pdf", "more.csv"]);
+  });
+
+  test("two inputs of the same file type keep a file each", async ({ page }) => {
+    const description = path.join(served.dir, "ui", "solution.json");
+    const solution = JSON.parse(readFileSync(description, "utf-8"));
+    solution.inputs = ["Invoice", "Contract"].map((label) => ({
+      kind: "document", label, extensions: [".pdf"], multiple: false,
+    }));
+    writeFileSync(description, JSON.stringify(solution));
+    await page.goto(served.url);
+    await page.setInputFiles("#files", [INVOICE]);
+    await page.setInputFiles("#files", [
+      { name: "contract.pdf", mimeType: "application/pdf", buffer: readFileSync(INVOICE) },
+    ]);
+
+    await expect(page.locator("#picked .name")).toHaveText(["invoice.pdf", "contract.pdf"]);
+  });
+
+  test("an input that does not say it takes one keeps several", async ({ page }) => {
+    const description = path.join(served.dir, "ui", "solution.json");
+    const solution = JSON.parse(readFileSync(description, "utf-8"));
+    for (const input of solution.inputs) delete input.multiple;
+    writeFileSync(description, JSON.stringify(solution));
+    await page.goto(served.url);
+    await page.setInputFiles("#files", [INVOICE]);
+    await page.setInputFiles("#files", [
+      { name: "second.pdf", mimeType: "application/pdf", buffer: readFileSync(INVOICE) },
+    ]);
+
+    await expect(page.locator("#picked .name")).toHaveText(["invoice.pdf", "second.pdf"]);
+  });
+
+  test("a lookup file alone is not run; beside the document, the original is shown", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(served.url);
+    await page.setInputFiles("#files", [csv("suppliers.csv")]);
+    await page.locator("#run").click();
+    await expect(page.locator("#form-error")).toContainText("a table or data file alone is not enough");
+    await expect(page.locator("#result")).toBeHidden();
+
+    await runWith(page, [INVOICE]);
+    await expect(page.locator("#preview")).toHaveAttribute("src", /\/inputs\/invoice\.pdf$/);
+  });
+});
+
 test.describe("PoC page: synthesis", () => {
   let served: Served;
   test.beforeEach(async () => {

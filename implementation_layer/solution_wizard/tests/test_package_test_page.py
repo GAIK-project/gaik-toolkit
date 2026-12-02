@@ -477,6 +477,17 @@ def _page_with(tmp_path, **limits) -> Page:
     return Page(_scaffold(tmp_path), **limits)
 
 
+def takes_several(served: Page) -> Page:
+    """The page as a solution's that reads several documents in one run: a document
+    package takes one at a time and refuses a second (one_file)."""
+    path = served.poc / "ui" / "solution.json"
+    described = json.loads(path.read_text(encoding="utf-8"))
+    for item in described["inputs"]:
+        item["multiple"] = True
+    path.write_text(json.dumps(described), encoding="utf-8")
+    return served
+
+
 def test_the_page_and_the_description_are_served(page):
     status, headers, body = page.request("GET", "/")
     assert status == 200
@@ -648,6 +659,7 @@ def test_a_file_the_solution_does_not_take_is_refused(page):
 
 
 def test_a_file_name_cannot_leave_the_input_folder(page):
+    takes_several(page)
     status, answer = page.run(files=[("../../evil.pdf", b"%PDF"), ("C:\\\\x\\\\also.pdf", b"%PDF")])
 
     assert status == 200
@@ -673,6 +685,7 @@ def test_a_finnish_file_name_arrives_as_written(page):
 
 
 def test_two_files_of_one_name_are_both_kept(page):
+    takes_several(page)
     status, answer = page.run(files=[("a.pdf", b"one"), ("A.pdf", b"two")])
 
     assert status == 200
