@@ -545,7 +545,9 @@ def component_scope(component: str) -> Iterator[None]:
     name from here. A call that names its component keeps its own name. Also a
     decorator: ``@component_scope("DraftReviewer")``, for a plain function or
     method only (see ``module_span``). Makes no span, and threads the block
-    starts do not inherit it.
+    starts do not inherit it. A streamed call (``chat_stream``) takes the name
+    in force when the stream is first read, not when the call is made: read
+    the stream inside the block.
     """
     token = _current_component.set(component)
     try:
