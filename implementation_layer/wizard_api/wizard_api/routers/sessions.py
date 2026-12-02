@@ -62,6 +62,7 @@ from wizard_api.services import (
 from wizard_api.services import blueprint_edit_service as edits
 from wizard_api.session_state import (
     GATE_KEYS,
+    NOTICE_WITHOUT_TEXT,
     RECORDING_STORED,
     GateNotApprovedError,
     furthest_step_before_pending_gate,
@@ -101,6 +102,22 @@ class MessageAppend(BaseModel):
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=config.max_chat_message_chars())
     locale: str | None = Field(default=None, max_length=16)
+    #: What the user wrote, when the web app put lines of its own in front of it
+    #: in ``message``. It decides one thing: the text recorded on the turn's spans.
+    written: str | None = Field(default=None, max_length=config.max_chat_message_chars())
+
+
+def _written_by_user(message: str, written: str | None) -> str:
+    """The text recorded as the user's message in a turn.
+
+    The web app starts a session's first message with lines of its own (who the
+    user is, how much to ask) and names the user's own words in ``written``.
+    Those are recorded when they are what ``message`` ends with; otherwise the
+    whole message is, so nothing is recorded that was not sent.
+    """
+    if written and written.strip() and message.endswith(written):
+        return written
+    return message
 
 
 class GateReopen(BaseModel):
@@ -1079,6 +1096,21 @@ def generate_poc(
         ) from exc
 
 
+def _a_later_notice_needs_a_named_user(requester: str | None, notice_version: int) -> None:
+    """Refuse an answer to a notice later than the first from a caller that names no user.
+
+    A later notice can allow more to be stored (the text of messages and
+    replies). With the service token alone nobody was checked against the
+    session's owner, so such an answer cannot be the owner's own.
+    """
+    if requester is None and notice_version != NOTICE_WITHOUT_TEXT:
+        raise api_error(
+            400,
+            "notice_needs_user",
+            "An answer to this recording notice must name the user it is given for.",
+        )
+
+
 @router.post("", response_model=SessionDetailResponse, status_code=201)
 def create_session(
     payload: SessionCreate,
@@ -1086,6 +1118,8 @@ def create_session(
     db: Session = Depends(get_db),
 ) -> SessionDetailResponse:
     require_same_user(user_id, payload.user_id, "user_id")
+    if payload.aiops_recording is not None:
+        _a_later_notice_needs_a_named_user(user_id, payload.aiops_notice_version)
     try:
         session_service.check_metadata_patch(payload.metadata)
     except session_service.ServerOwnedMetadataError as exc:
@@ -1130,28 +1164,40 @@ def get_session(session_id: uuid.UUID, db: Session = Depends(get_db)) -> Session
 
 @router.post("/{session_id}/recording", response_model=SessionDetailResponse)
 def answer_recording(
-    session_id: uuid.UUID, payload: RecordingAnswer, db: Session = Depends(get_db)
+    session_id: uuid.UUID,
+    payload: RecordingAnswer,
+    requester: str | None = Depends(requesting_user),
+    db: Session = Depends(get_db),
 ) -> SessionDetailResponse:
     """The user's answer to whether the session's data may be stored for AIOps.
 
     A session the web app starts was not asked yet: its chat asks before the
     first reply, and the answer is given here, once. The same answer again is
     accepted; another one is refused with the answer that stands
-    (``aiops_recording`` in the 409's detail), as it is not changed afterwards.
+    (``aiops_recording`` in the 409's detail, with the ``aiops_notice_version``
+    it was given to), as it is not changed afterwards.
+    ``notice_version`` says which notice the user was shown; it is kept with the
+    first answer and decides whether the session's message text may be stored.
     Until a session is answered ``stored``, none of its spans leave the pod
-    (``telemetry.Recording``), this request's included.
+    (``telemetry.Recording``), this request's included. An answer to a notice
+    later than the first is taken only from a request that names its user.
     """
     session = session_service.get_session(db, session_id)
     if session is None:
         raise HTTPException(status_code=404, detail="session not found")
-    in_force = session_service.answer_recording(db, session, payload.aiops_recording)
+    _a_later_notice_needs_a_named_user(requester, payload.notice_version)
+    in_force = session_service.answer_recording(
+        db, session, payload.aiops_recording, payload.notice_version
+    )
     if in_force != payload.aiops_recording:
-        # The refusal says which answer stands, so the page can tell the user.
+        # The refusal says which answer stands, and to which notice it was given,
+        # so the page can tell the user what is stored.
         raise api_error(
             409,
             "recording_answered",
             "The session's recording question is already answered.",
             aiops_recording=in_force,
+            aiops_notice_version=session.aiops_notice_version,
         )
     if in_force == RECORDING_STORED:
         # From here on: a turn the answer lets start is recorded from its first span.
@@ -1634,6 +1680,7 @@ async def chat(
     session_id: uuid.UUID,
     payload: ChatRequest,
     request: Request,
+    requester: str | None = Depends(requesting_user),
     db: Session = Depends(get_db),
 ) -> StreamingResponse:
     """Send a user message to the live V1 wizard agent and stream its reply as
@@ -1790,7 +1837,7 @@ async def chat(
         notice_text = agent_service.RESTART_NOTICE.get(lang, agent_service.RESTART_NOTICE["en"])
         output_dir = session.output_dir
         # One wizard.turn span per message, with the turn's model usage under it.
-        # Numbers, statuses and the session id only: no text and no user identity.
+        # Numbers, statuses and the session id, and never the user's identity.
         turn_attributes = {
             "gaik.session.id": str(session_id),
             "gaik.step": session.step,
@@ -1799,6 +1846,21 @@ async def chat(
             ),
             telemetry.BLUEPRINT_VERSION: session.active_version,
         }
+        # What the user wrote and the reply are recorded too, only where the
+        # deployment switched it on and this session's user allowed storing under
+        # the notice that names the text. What the user wrote, not what the agent
+        # is sent: the gate context and the server's notes are not the user's.
+        # And only for a request that named its user: one with the service token
+        # alone was not checked against the session's owner, and its span is not
+        # named after the session (``session_belongs_to_requester``).
+        records_text = requester is not None and telemetry.text_recorded(
+            session.aiops_recording, session.aiops_notice_version
+        )
+        if records_text:
+            # Without the lines the web app put in front of the user's words.
+            said = telemetry.message_attributes(_written_by_user(user_message, payload.written))
+            turn_attributes.update(said)
+            telemetry.record_on_request(said)
         # This request's own database session is not needed while the reply
         # streams: ending its transaction gives its connection back to the
         # pool. Before the turn's task exists, which opens a session of its own.
@@ -1883,9 +1945,12 @@ async def chat(
             whole = whole or agent_service.frame_is_whole_reply(frame)
             yield frame
         agent["resume_verified"] = True
-        if whole and stopped is None:
+        # The reply as the turn left it (the agent's final text, or nothing).
+        said = "".join(parts).strip()
+        if whole and stopped is None and said:
             # Only now has a review this turn took a snapshot for been done: a
-            # turn stopped or cut at a limit leaves it open for the next one.
+            # turn stopped, cut at a limit or ended with nothing said (after the
+            # quiet nudges) leaves it open for the next one.
             try:
                 await asyncio.to_thread(_bpmn_review_done, turn_db, turn_session, turn.id)
             except Exception:  # noqa: BLE001 - the reply is whole; the cause is in the log
@@ -1931,6 +1996,12 @@ async def chat(
                 session_id,
                 "during a tool call" if stopped.get("tool") else "while writing",
             )
+        if records_text and assistant_text:
+            # The reply as the transcript keeps it. On the turn's span always; on
+            # the request's only while it is open (the user may have left).
+            answered = telemetry.reply_attributes(assistant_text)
+            turn_attributes.update(answered)
+            telemetry.record_on_request(answered)
         if assistant_text:
             stored.append(True)
             # Persist off the event loop (sync SQLAlchemy commit).

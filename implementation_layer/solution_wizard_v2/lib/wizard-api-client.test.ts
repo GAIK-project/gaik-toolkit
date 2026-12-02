@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  apiAnswerRecording,
   apiCreateSession,
   apiGetBpmnMapping,
   apiGetFullBlueprint,
@@ -24,6 +25,7 @@ import {
   wizardAgentChatEnabled,
   wizardApiEnabled,
 } from "@/lib/wizard-api-client";
+import { BACKGROUND_SENTENCES, PACE_SENTENCES, withStartLines } from "@/lib/chat-background";
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -98,6 +100,14 @@ describe("wizardFetch-backed API helpers", () => {
     );
     const body = JSON.parse(fetchMock.mock.calls[0][1].body);
     expect(body).toEqual({ user_id: "u1", title: "Demo" });
+  });
+
+  it("apiAnswerRecording POSTs the answer with the version of the wording it was given to", async () => {
+    await apiAnswerRecording("s1", "stored", 2);
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe("http://api.test/sessions/s1/recording");
+    expect(init.method).toBe("POST");
+    expect(JSON.parse(init.body)).toEqual({ aiops_recording: "stored", notice_version: 2 });
   });
 
   it("apiListSessions GETs /sessions?user_id=... and unwraps the sessions array", async () => {
@@ -231,6 +241,38 @@ describe("openAgentChatStream", () => {
 
     const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(JSON.parse(init.body as string)).toEqual({ message: "hello" });
+  });
+
+  it.each(["fi", "en"] as const)(
+    "names what the user wrote when the message starts with the app's own lines (%s)",
+    async (locale) => {
+      vi.stubEnv("WIZARD_API_URL", "http://api.test");
+      const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(new Response("", { status: 200 }));
+      vi.stubGlobal("fetch", fetchMock);
+      const wrote = "Tarvitsen apua laskujen käsittelyyn.\nKiitos!";
+      const message = withStartLines(wrote, [
+        BACKGROUND_SENTENCES[locale].nonTechnical,
+        PACE_SENTENCES[locale].quick,
+      ]);
+      expect(message).not.toBe(wrote);
+
+      await openAgentChatStream("s1", message, locale);
+
+      const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+      // The wizard gets the whole message; wizard_api records `written` where text may be stored.
+      expect(JSON.parse(init.body as string)).toEqual({ message, locale, written: wrote });
+    },
+  );
+
+  it("names nothing as written for a message without the app's lines", async () => {
+    vi.stubEnv("WIZARD_API_URL", "http://api.test");
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(new Response("", { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await openAgentChatStream("s1", "  A later message.\nTahti: nopea, kiitos.");
+
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(Object.keys(JSON.parse(init.body as string))).toEqual(["message"]);
   });
 });
 

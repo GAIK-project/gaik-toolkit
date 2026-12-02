@@ -1,8 +1,9 @@
 # The way in for producers in other Rahti projects, such as the wizard in `gaik`: a second OTLP/HTTP
 # receiver on port 4320 that accepts only requests with the bearer token from the aiops-otlp-ingress
 # Secret. The collector reads this file after the shared configuration and the generated MLflow routes.
-# Maps merge, lists are replaced, so each pipeline's receiver list is given in full: the in-project
-# receiver (otlp) stays, and everything from this receiver goes through the same privacy processors.
+# Maps merge, lists are replaced, so each pipeline's receiver list and the extension list are given in
+# full: the base configuration's receivers (otlp, and otlp/wizard-api, the wizard API's own way in) and
+# its extension stay, and everything from this receiver goes through the same privacy processors.
 extensions:
   bearertokenauth/ingress:
     scheme: Bearer
@@ -19,11 +20,12 @@ receivers:
           authenticator: bearertokenauth/ingress
 
 service:
-  extensions: [bearertokenauth/ingress]
+  extensions: [bearertokenauth/wizard-api, bearertokenauth/ingress]
   pipelines:
     logs:
-      receivers: [otlp, otlp/ingress]
-    traces:
+      receivers: [otlp, otlp/wizard-api, otlp/ingress]
+    # Traces from this receiver come in like the in-project receiver's, not like the wizard API's own.
+    traces/in:
       receivers: [otlp, otlp/ingress]
     metrics:
-      receivers: [otlp, otlp/ingress, spanmetrics, count]
+      receivers: [otlp, otlp/wizard-api, otlp/ingress, spanmetrics, count]

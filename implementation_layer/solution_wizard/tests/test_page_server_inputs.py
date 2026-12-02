@@ -6,7 +6,7 @@ from __future__ import annotations
 import json
 
 import pytest
-from test_package_test_page import Page, _scaffold  # noqa: E402
+from test_package_test_page import Page, _scaffold, takes_several  # noqa: E402
 
 #: Stands in for the entrypoint: echoes what the run was given.
 FAKE_ECHO_RUN_POC = """\
@@ -75,6 +75,7 @@ def test_multiple_documents_do_not_preview_an_unmatched_original(page, other):
         "Path('output/a_result.json').write_text(json.dumps({'invoice': 'a'}))\n",
         encoding="utf-8",
     )
+    takes_several(page)
 
     status, answer = page.run(files=[(other, b"other document"), ("a.pdf", b"%PDF-a")])
 
@@ -95,6 +96,7 @@ def test_the_input_route_serves_only_that_runs_uploads(page, name):
 
 
 def test_an_input_is_served_inline_with_a_policy_that_runs_nothing(page):
+    takes_several(page)
     _, answer = page.run(files=[("a.pdf", b"%PDF-1"), ("scan.png", b"\x89PNG")])
 
     status, headers, body = page.request("GET", f"/api/runs/{answer['run_id']}/inputs/a.pdf")

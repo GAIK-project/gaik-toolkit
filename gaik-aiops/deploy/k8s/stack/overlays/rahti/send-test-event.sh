@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Sends one test event through the collector: a trace (a run span with one LLM-call span) and an audit
 # log record on the same trace. Both carry a user id, a client IP, and the LLM call carries prompt and
-# response text. The collector must pseudonymise the user id, mask the IP and drop the text before
-# anything is stored. Prints the trace id to look up in MLflow and Grafana (README.md, "Test event").
+# response text, also as span input and output. The collector must pseudonymise the user id, mask the
+# IP and drop the text before anything is stored: it passes span inputs and outputs from the wizard
+# API alone, and this event is not from it. Prints the trace id to look up in MLflow and Grafana (README.md, "Test event").
 #
 #   oc port-forward -n gaik-aiops svc/otel-collector 4318:4318     # in a second terminal
 #   deploy/k8s/stack/overlays/rahti/send-test-event.sh
@@ -45,7 +46,9 @@ post /v1/traces <<EOF
    $(str gen_ai.request.model test-model),$(int gen_ai.usage.input_tokens 12),$(int gen_ai.usage.output_tokens 5),
    $(str enduser.id "$USER_ID"),$(str client.address "$CLIENT_IP"),
    $(str gen_ai.input.messages "TEST PROMPT - must not be stored"),
-   $(str gen_ai.output.messages "TEST RESPONSE - must not be stored")]}
+   $(str gen_ai.output.messages "TEST RESPONSE - must not be stored"),
+   $(str mlflow.spanInputs "TEST SPAN INPUT - must not be stored"),
+   $(str mlflow.spanOutputs "TEST SPAN OUTPUT - must not be stored")]}
 ]}]}]}
 EOF
 
@@ -66,4 +69,5 @@ Expect, in MLflow (Default experiment, Traces) and in Grafana (Security org, Aud
   enduser.pseudo.id / actor  a 64-character hash, and no enduser.id
   client.address             192.0.2.0
   gen_ai.input/output        absent from the LLM-call span
+  mlflow.spanInputs/Outputs  absent from the LLM-call span (they pass from wizard-v2-api only)
 EOF

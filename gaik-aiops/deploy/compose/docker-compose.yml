@@ -149,6 +149,8 @@ services:
     command: ["--config=/etc/otelcol/config.yaml", "--config=/etc/otelcol/generated/mlflow-routes.yaml"]
     environment:
       PSEUDONYM_KEY: ${PSEUDONYM_KEY:-local-dev-key}
+      # The token the wizard API's own way in (port 4321) asks for; a local-only value here.
+      OTLP_WIZARD_API_TOKEN: ${OTLP_WIZARD_API_TOKEN:-wizard-api-local-only}
       MLFLOW_TRACES_EXPERIMENT_ID: ${MLFLOW_TRACES_EXPERIMENT_ID:-0}
     volumes:
       - ./otel-collector.yaml:/etc/otelcol/config.yaml:ro
@@ -156,6 +158,7 @@ services:
     ports:
       - "127.0.0.1:4317:4317"   # OTLP gRPC
       - "127.0.0.1:4318:4318"   # OTLP HTTP
+      - "127.0.0.1:4321:4321"   # OTLP HTTP, the wizard API's own way in (token-checked)
     depends_on:
       sink:
         condition: service_healthy

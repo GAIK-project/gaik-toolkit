@@ -23,6 +23,7 @@ from wizard_api.session_state import (
     GATE_KEY_TO_STEP,
     GATE_KEYS,
     MAX_STEP,
+    NOTICE_WITHOUT_TEXT,
     RECORDING_NOT_ASKED,
     check_gates_for_step_change,
     default_gate_statuses,
@@ -172,6 +173,7 @@ def _to_response(session: WizardSession) -> dict:
         "output_dir": session.output_dir,
         "active_version": session.active_version,
         "aiops_recording": session.aiops_recording,
+        "aiops_notice_version": session.aiops_notice_version,
         "created_at": session.created_at,
         "updated_at": session.updated_at,
     }
@@ -498,6 +500,7 @@ def session_detail(
         output_dir=session.output_dir,
         active_version=session.active_version,
         aiops_recording=session.aiops_recording,
+        aiops_notice_version=session.aiops_notice_version,
         versions=[
             {"version": v.version, "note": v.note, "created_at": v.created_at} for v in versions
         ],
@@ -531,6 +534,10 @@ def create_session(db: Session, payload: SessionCreate) -> WizardSession:
         output_dir=output_dir,
         session_metadata=metadata,
         aiops_recording=payload.aiops_recording or RECORDING_NOT_ASKED,
+        # A notice version without an answer says nothing: the chat still asks.
+        aiops_notice_version=(
+            payload.aiops_notice_version if payload.aiops_recording else NOTICE_WITHOUT_TEXT
+        ),
     )
     db.add(session)
     db.flush()
@@ -540,12 +547,18 @@ def create_session(db: Session, payload: SessionCreate) -> WizardSession:
     return session
 
 
-def answer_recording(db: Session, session: WizardSession, answer: str) -> str:
+def answer_recording(
+    db: Session, session: WizardSession, answer: str, notice_version: int = NOTICE_WITHOUT_TEXT
+) -> str:
     """Give ``session`` its recording answer, once; returns the answer in force.
 
     One conditional UPDATE, so two answers given at the same moment cannot both
     be taken: only the first finds the row ``not_asked``. The other reads back
     the answer that stands, which the caller compares with its own.
+
+    ``notice_version`` is the notice that answer was given to and is set with it,
+    so the same answer given again to a later notice does not change what the
+    user agreed to.
     """
     db.execute(
         update(WizardSession)
@@ -553,7 +566,7 @@ def answer_recording(db: Session, session: WizardSession, answer: str) -> str:
             WizardSession.id == session.id,
             WizardSession.aiops_recording == RECORDING_NOT_ASKED,
         )
-        .values(aiops_recording=answer)
+        .values(aiops_recording=answer, aiops_notice_version=notice_version)
     )
     db.commit()
     db.refresh(session)

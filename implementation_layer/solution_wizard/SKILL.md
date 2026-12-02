@@ -392,7 +392,7 @@ python scripts/generate_schema.py \
     --model <extraction model or deployment>
 ```
 
-Add `--base-url` for `openai_compatible` or LiteLLM. Without `--provider` the script uses Azure; if the provider is still `"configurable"` or unknown, ask before this paid call. The model must support structured output (see Phase 6, step 8).
+Add `--base-url` for `openai_compatible` or LiteLLM. Without `--provider` the script uses Azure; if the provider is still `"configurable"` or unknown, ask before this paid call. The model must support structured output (see Phase 6, step 8). When the script stops with `<KEY> not found in environment` before any call and `<KEY>` is the provider's API key: in the web chat, whose server holds only the Azure credentials, run it once more with the same files, `--provider azure` and no `--model` or `--base-url`. Do not retry when the provider is already `azure` or a self-hosted endpoint, or when the blueprint allows no external model API (`external_model_api_allowed` is false or `local_processing_required` is true); stop and tell the user instead. The script itself reports missing Azure credentials; never read or print environment values. When the retry succeeds, tell the user the schema was generated on the server's Azure deployment and keep the case's provider and model in `models`: the schema does not depend on the provider that generated it, and the PoC keeps its configured provider. When the retry is refused or fails, tell the user the schema could not be generated here and stop. In a local session, name the variable the script reported and wait for the user to set it. Never ask the user to paste a key into the conversation; a key belongs only in the `.env` of the machine that runs the script or the PoC.
 
 This calls the GAIK `SchemaGenerator` once and writes these files:
 - `poc/schemas/output_schema.py` -- the generated Pydantic model
@@ -991,7 +991,9 @@ The page is the same fixed code in every package that has one:
    the entrypoint keeps reading its inputs from `sample_input/` and writing its results to
    `output/`. If you later change what the solution takes in or the steps it runs, change
    the code as the change table in Gate 3 says, and edit `ui/solution.json` (its `inputs`
-   and `steps`) to match, leaving the rest of the page as it is. Do not generate the whole
+   and `steps`) to match, leaving the rest of the page as it is. Mark a lookup that only
+   goes beside the file the run works on `"reference": true` (the page refuses it alone),
+   and keep the key off an input the run can work on by itself. Do not generate the whole
    package again only to bring the page up to date: that writes `run_poc.py`, `README.md`
    and `config.yaml` anew over what you wired (Gate 3: regenerate only the affected
    files). A value the run needs besides the files (a client account, a period, a

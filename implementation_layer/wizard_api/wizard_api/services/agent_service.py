@@ -169,6 +169,8 @@ def _agent_env() -> dict[str, str]:
     ``os.environ`` at import, and that is the only place it can be done — the
     SDK merges this dict over the inherited environment rather than replacing
     it, so dropping keys here would not keep them from the agent's Bash tool.
+    The OTLP header variables, which carry the collector's token, are not here
+    either: ``telemetry.setup`` takes them out once the exporters are built.
     """
     env = dict(os.environ)
     env.setdefault("API_TIMEOUT_MS", "600000")
