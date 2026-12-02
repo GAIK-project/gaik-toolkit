@@ -22,6 +22,8 @@ P = PHONE_REMOVED
         "m_v-1@sub-domain.example.org",
         "päivi.mäkelä@esimerkki.fi",
         "MATTI@EXAMPLE.FI",
+        "matti@example.museum",
+        "matti@mail-1.example.fi",
         "matti.0401234567@example.fi",  # the digits in it are the address's, removed with it
     ],
 )
@@ -35,6 +37,9 @@ def test_an_email_address_is_removed(address):
 def test_every_address_in_a_text_is_removed():
     text = "Kopio: a@example.fi; b@example.fi\n(c@example.fi)"
     assert remove_contact_details(text) == f"Kopio: {E}; {E}\n({E})"
+    assert remove_contact_details("matti@example.fi-osoite ja matti@example.fi:hin") == (
+        f"{E}-osoite ja {E}:hin"
+    )
 
 
 @pytest.mark.parametrize(
@@ -45,6 +50,9 @@ def test_every_address_in_a_text_is_removed():
         "Hinta 12,50 € @ kpl",
         "Kysy käyttäjältä @matti",
         "matti@localhost",  # no domain with a dot: not an address a mail server takes
+        "next@15.0.3 ei toimi",  # a package and its version
+        "gaik@0.12.0",
+        "gaik@0.12.rc1",
     ],
 )
 def test_text_without_an_address_is_unchanged(text):
@@ -150,6 +158,10 @@ def test_a_phone_number_is_removed_where_it_stands(text, cleaned):
         "2026-12-01 14:30:05",
         "2026-12-01T14:30",
         "12/12/2026",
+        "01/12/2026",
+        "01-12-2026",
+        "2026/12/01",
+        "2026/01/05",
         "2025-2026",
         "vuosina 2024–2026",
         "klo 14.30-16.00",
@@ -282,6 +294,8 @@ def test_long_runs_of_letters_or_digits_do_not_slow_it_down():
     letters = "a" * 200_000
     assert remove_contact_details(letters + "@") == letters + "@"
     assert remove_contact_details(letters + "@example.fi") == "a" * 199_936 + E
+    assert remove_contact_details("a@" + letters + ".1") == "a@" + letters + ".1"
+    assert remove_contact_details("a@b" + ".b" * 100_000 + ".1") == "a@b" + ".b" * 100_000 + ".1"
     digits = "1" * 200_000
     assert remove_contact_details(digits + "x") == digits + "x"
     assert remove_contact_details("0" + digits) == P

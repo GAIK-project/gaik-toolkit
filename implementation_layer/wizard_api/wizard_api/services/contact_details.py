@@ -51,7 +51,8 @@ _WHOLE_INTERNATIONAL = 11
 # The local part is bounded (64 characters is the longest a mail server takes), so a
 # long run of letters before an "@" costs a fixed amount per character, not the run's
 # length. A longer local part loses its last 64 characters with the address.
-_EMAIL = re.compile(r"[\w.+-]{1,64}@[\w-]+(?:\.[\w-]+)+")
+# The last part of the domain is letters: next@15.0.3 is a package, not an address.
+_EMAIL = re.compile(r"[\w.+-]{1,64}@[\w-]+(?:\.[\w-]+)*\.[^\W\d_]{2,}(?![\d_])")
 
 _SPACE = r"[    ]"
 
@@ -64,6 +65,8 @@ _KEPT = rf"""
         \d{{4}}-\d{{2}}-\d{{2}} (?: [T ] \d{{1,2}} [:.] \d{{2}} (?: [:.] \d{{2}} )? )?
       | \d{{1,2}} \. \d{{1,2}} \. (?: (?:19|20) \d{{2}} | \d{{2}} )
       | \d{{1,2}} / \d{{1,2}} / (?: (?:19|20) \d{{2}} | \d{{2}} )
+      | \d{{1,2}} - \d{{1,2}} - (?:19|20) \d{{2}}
+      | (?:19|20) \d{{2}} / \d{{1,2}} / \d{{1,2}}
       | (?:19|20) \d{{2}} {_SPACE}? [-–] {_SPACE}? (?:19|20) \d{{2}}
       | \d{{1,2}} [.:] \d{{2}} {_SPACE}? [-–] {_SPACE}? \d{{1,2}} [.:] \d{{2}}
       | \d{{7}}-\d
