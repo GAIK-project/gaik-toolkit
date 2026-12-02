@@ -22,11 +22,16 @@ except ImportError:
     from api.utils.upload_check import upload_problem, without_image_metadata
 
 try:
-    from utils.errors import error_detail, error_status
+    from utils.errors import ProviderTextError, error_detail, error_status
 except ImportError:
-    from api.utils.errors import error_detail, error_status
+    from api.utils.errors import ProviderTextError, error_detail, error_status
 
 router = APIRouter()
+
+# How gaik's DocumentClassifier begins the reasoning of a model call that failed. It
+# keeps only the start of the error's text ("Classification error: 429
+# RESOURCE_EXHAUSTED. ...").
+_FAILED_CALL = "Classification error:"
 
 
 @router.post("")
@@ -88,11 +93,13 @@ async def classify_document(
         filename = Path(tmp_path).name
         result = results.get(filename, {})
 
-        # The component represents a failed provider call as an unknown class.
-        # Do not return a remote error body through the regular result response.
+        # The component answers a failed model call as the class "unknown". That is
+        # no classification: it goes out as the error it was (except below: 503 for
+        # a busy provider, else 500 with an error id), never as a result, and
+        # without the provider's text.
         reasoning = result.get("reasoning", "")
-        if result.get("class") == "unknown" and reasoning.startswith("Classification error:"):
-            reasoning = provider_error_detail(RuntimeError(reasoning))
+        if result.get("class") == "unknown" and reasoning.startswith(_FAILED_CALL):
+            raise ProviderTextError(reasoning.removeprefix(_FAILED_CALL))
 
         return {
             "filename": file.filename,

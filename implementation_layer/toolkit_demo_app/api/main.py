@@ -27,8 +27,10 @@ env_path = Path(__file__).parent.parent / ".env.local"
 load_dotenv(env_path, override=True)
 
 from fastapi import FastAPI, Request  # noqa: E402, I001
+from fastapi.exception_handlers import http_exception_handler  # noqa: E402
 from fastapi.middleware.cors import CORSMiddleware  # noqa: E402
 from fastapi.responses import JSONResponse  # noqa: E402
+from starlette.exceptions import HTTPException as StarletteHTTPException  # noqa: E402
 
 from gaik import __version__ as gaik_version  # noqa: E402
 
@@ -36,7 +38,7 @@ try:
     from routers import model_settings
     from utils.ai_marking import AIMarkMiddleware
     from utils.audit import AuditMiddleware
-    from utils.errors import public_error
+    from utils.errors import is_provider_busy, public_error
     from utils.model_settings import ModelSettingsMiddleware
     from utils.ops import OpsMiddleware
     from utils.upload_limits import UploadLimitMiddleware
@@ -44,7 +46,7 @@ except ImportError:
     from api.routers import model_settings
     from api.utils.ai_marking import AIMarkMiddleware
     from api.utils.audit import AuditMiddleware
-    from api.utils.errors import public_error
+    from api.utils.errors import is_provider_busy, public_error
     from api.utils.model_settings import ModelSettingsMiddleware
     from api.utils.ops import OpsMiddleware
     from api.utils.upload_limits import UploadLimitMiddleware
@@ -176,10 +178,21 @@ app.add_middleware(AIMarkMiddleware)
 app.add_middleware(AuditMiddleware)
 
 
+@app.exception_handler(StarletteHTTPException)
+async def busy_provider_handler(request: Request, exc: StarletteHTTPException):
+    """A route's 500 raised from a model provider that refused the request as over its
+    limit or out of capacity goes out as 503 (utils/errors.py, is_provider_busy): the
+    same request may work in a few minutes, or on another model. The detail stays."""
+    if exc.status_code == 500 and is_provider_busy(exc):
+        return JSONResponse(status_code=503, content={"detail": exc.detail}, headers=exc.headers)
+    return await http_exception_handler(request, exc)
+
+
 @app.exception_handler(Exception)
 async def global_exception_handler(request: Request, exc: Exception):
     """Global exception handler for unhandled errors: an error id, never the exception text."""
-    return JSONResponse(status_code=500, content={"detail": public_error(exc)})
+    status = 503 if is_provider_busy(exc) else 500
+    return JSONResponse(status_code=status, content={"detail": public_error(exc)})
 
 
 # Include routers
