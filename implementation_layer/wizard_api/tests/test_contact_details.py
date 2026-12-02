@@ -78,12 +78,15 @@ def test_text_without_an_address_is_unchanged(text):
         "(09) 123 4567",
         "(09)1234567",
         "09-1234567",
-        # written the way other countries do
+        "+358 9 123 4567",
+        "+358 (0)9 123 4567",
+        "(+358) 40 123 4567",
+        "09 12345",  # seven digits: the shortest number that counts
+        # foreign numbers, as they are written from Finland or with their own 0
         "+44 20 7946 0958",
         "+1 (555) 123-4567",
-        "(555) 123-4567",
-        "555-123-4567",
-        "555 123 4567",
+        "+1 555 123 4567",
+        "0044 20 7946 0958",
         "06.12.34.56.78",  # not the 6th of December
         "06 12 34 56 78",
     ],
@@ -102,12 +105,25 @@ def test_a_phone_number_is_removed(number):
         ("puh:0401234567", f"puh:{P}"),
         ("tel:+358401234567", f"tel:{P}"),
         ("Numeroni (040 123 4567) on sama.", f"Numeroni ({P}) on sama."),
+        ("Numeroni (+358 40 123 4567) on sama.", f"Numeroni ({P}) on sama."),
         ("040 123 4567 / 050 765 4321", f"{P} / {P}"),
         ("040 1234567, 050 7654321", f"{P}, {P}"),
         ("Soitin 1.12.2026 numeroon 040 1234567", f"Soitin 1.12.2026 numeroon {P}"),
         ("040 1234567 1.12.2026 klo 14.30", f"{P} 1.12.2026 klo 14.30"),
         ("2026-12-01 0401234567", f"2026-12-01 {P}"),
         ("Matti\n040 123 4567\nmatti@example.fi", f"Matti\n{P}\n{E}"),
+        # what stands next to the number stays
+        ("soitin 040 123 4567 3 kertaa", f"soitin {P} 3 kertaa"),
+        ("soitin 040 123 4567 12 kertaa", f"soitin {P} 12 kertaa"),
+        ("klo 8-16 040 123 4567", f"klo 8-16 {P}"),
+        ("Soita 040 123 4567 (8-16)", f"Soita {P} (8-16)"),
+        ("100 kpl, 040 123 4567", f"100 kpl, {P}"),
+        ("16 040 123 4567", f"16 {P}"),
+        ("+358 40 123 4567 12 kpl", f"{P} 12 kpl"),
+        # two numbers with nothing, or only a sign, between them
+        ("0401234567+358401234567", f"{P}{P}"),
+        ("0401234567 0507654321", f"{P} {P}"),
+        ("040 123 4567 050 765 4321", f"{P} {P}"),
     ],
 )
 def test_a_phone_number_is_removed_where_it_stands(text, cleaned):
@@ -143,8 +159,31 @@ def test_a_phone_number_is_removed_where_it_stands(text, cleaned):
         "1 234,50 €",
         "99,5 %",
         "123 456",
+        "Hinta 1500-2000 €",
+        "10 000–15 000 €",
+        "10 000-15 000 €",
+        "1 000 000 000",
+        "1.000.000.000",
+        "rivit 1001-1010",
+        "0.25",
+        "0,00012345",
+        "1 000 000 12 kpl",
+        "budjetti 2 000 000 2026",
+        "000 000 000",
+        # a number next to another number
+        "Tilaus 4500012345 100 kpl, toimitus 12.12.2026.",
+        "Rivi 10 1250000 €",
+        "4500012345/10",
+        "tilaus 4500012345 (10 riviä) puuttuu",
+        "1) 4500012345 puuttuu 2) summa väärin",
+        # other long numbers in groups
+        "4111 1111 1111 1111",
+        "192.168.1.100",
+        "FI21 1234 5600 0007 85",
+        "viite 1234 5678 9012 3456 78",
         # order numbers and other identifiers
         "Y-tunnus 1234567-8",
+        "Y-tunnus 0123456-7",
         "4500012345",
         "tilaus 4500012345 puuttuu",
         "tilaus (4500012345) puuttuu",
@@ -155,9 +194,13 @@ def test_a_phone_number_is_removed_where_it_stands(text, cleaned):
         "https://example.fi/orders/0045001234",
         "wizard-v2-0.9.2",
         "20261201",
+        "00100 Helsinki",
+        "klo 08.00-16.00",
+        "klo 08.30",
         # short numbers
         "112",
         "040 123",
+        "040 12 3",
         "sivu 12, rivi 4",
         "3 x 5 = 15",
     ],
@@ -169,9 +212,14 @@ def test_a_number_that_is_not_a_phone_number_is_kept(text):
 @pytest.mark.parametrize(
     "text",
     [
-        "358401234567",  # one run without + or 0: reads as an order number
+        # without + or 0, as some countries write theirs: reads as any other number
+        "358401234567",
         "5551234567",
-        "612 345 678",  # groups of three without + or 0: reads as an amount
+        "555 123 4567",
+        "555-123-4567",
+        "(555) 123-4567",
+        "612 345 678",
+        "0401234567e",  # runs on into a word: reads as a code
         "matti at example dot fi",
     ],
 )
@@ -184,13 +232,14 @@ def test_what_the_filter_is_known_to_miss_stays(text):
 @pytest.mark.parametrize(
     ("text", "cleaned"),
     [
-        ("4111 1111 1111 1111", P),  # a card number
-        ("192.168.1.100", P),  # an IP address
-        ("FI21 1234 5600 0007 85", f"FI21 {P}"),  # an account number, all but its first group
+        ("0045001234", P),  # an order number with leading zeros
+        ("viite 00123 45678", f"viite {P}"),
+        ("09 12345 12 kpl", f"{P} kpl"),  # a short number takes the number after it along
+        ("1 050 000 12 kpl", f"1 {P} kpl"),  # an amount's group that starts like a number
     ],
 )
-def test_other_long_grouped_numbers_are_taken_for_phone_numbers(text, cleaned):
-    # Also stated in the docstring: nothing a comment loses much by.
+def test_what_the_filter_is_known_to_take_for_a_phone_number(text, cleaned):
+    # Also stated in the docstring.
     assert remove_contact_details(text) == cleaned
 
 
@@ -224,4 +273,9 @@ def test_long_runs_of_letters_or_digits_do_not_slow_it_down():
     digits = "1" * 200_000
     assert remove_contact_details(digits + "x") == digits + "x"
     assert remove_contact_details("0" + digits) == P
-    assert remove_contact_details("1 2 " * 50_000 + "x") == P + " x"
+    assert remove_contact_details("1 2 " * 50_000 + "x") == "1 2 " * 50_000 + "x"
+    assert remove_contact_details("0 " * 100_000) == "0 " * 100_000
+    assert remove_contact_details("+" * 200_000) == "+" * 200_000
+    amount = "1" + " 000" * 50_000
+    assert remove_contact_details(amount) == amount
+    assert remove_contact_details(amount + " 5") == amount + " 5"
