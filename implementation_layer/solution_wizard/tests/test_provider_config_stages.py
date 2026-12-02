@@ -399,6 +399,29 @@ def test_an_aitta_stage_gets_the_hint_and_otherwise_keeps_gaiks_alternative_name
     assert len(with_hint) <= 200
 
 
+def test_a_transcription_hint_names_both_of_its_models_and_a_key_alias_counts(
+    provider_config, no_provider_keys
+):
+    """A transcription stage's `model` is the chat model that enhances the transcript."""
+    no_provider_keys.setenv("OPENAI_API_KEY", "k")
+    transcription = _run_stage(
+        provider_config, "transcription", "azure", _gaik_missing("AZURE_API_KEY")
+    )
+    assert transcription.endswith(
+        "to use openai, edit this stage's provider, transcription_model and model."
+    )
+    assert len(transcription) <= 200
+
+    no_provider_keys.delenv("OPENAI_API_KEY")
+    no_provider_keys.setenv("AITTA_TOKEN", "k")
+    extraction = _run_stage(
+        provider_config, "extraction", "openai", _gaik_missing("OPENAI_API_KEY")
+    )
+    assert extraction.endswith(
+        "AITTA_TOKEN is set: to use aitta, edit this stage's provider and model."
+    )
+
+
 def test_a_missing_setting_that_is_not_a_key_also_points_to_the_stage(
     provider_config, no_provider_keys
 ):
@@ -463,11 +486,13 @@ def test_no_switch_is_suggested_where_it_would_not_work_or_is_not_allowed(
 def test_every_reachable_hint_is_shown_within_the_200_characters_a_run_prints(
     provider_config, no_provider_keys
 ):
-    """Each hosted provider's missing setting, with each other provider's key alone set,
+    """Each hosted provider's missing key, with each other provider's key alone set,
     through get_stage_config. poc_output.short_error prints the first 200 characters.
 
     Reachable: get_stage_config refuses a transcription stage on another provider than
     OpenAI or Azure, and an embedding stage on native Anthropic, before any key is read.
+    gaik checks a provider's key before its other settings, so a missing AZURE_ENDPOINT
+    comes with AZURE_API_KEY set; its message must fit, the switch hint is optional.
     """
     stages = ("transcription", "parser", "extraction", "embedding", "answer", "judge")
     checked = 0
@@ -488,9 +513,12 @@ def test_every_reachable_hint_is_shown_within_the_200_characters_a_run_prints(
                     no_provider_keys.delenv(name, raising=False)
                 no_provider_keys.setenv(key, "k")
                 for field, variable in fields.items():
+                    if field != "api_key":
+                        no_provider_keys.setenv(fields["api_key"].split(" (")[0], "k")
                     error = _gaik_missing(variable, field)
                     message = _run_stage(provider_config, stage, provider, error)
-                    assert f"{key} is set: to use {candidate}" in message, message
+                    if field == "api_key":
+                        assert f"{key} is set: to use {candidate}" in message, message
                     assert len(message) <= 200, message
                     checked += 1
     assert checked > 50

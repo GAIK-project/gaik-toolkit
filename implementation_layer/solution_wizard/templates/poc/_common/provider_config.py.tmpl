@@ -194,8 +194,12 @@ _KEY_VARIABLES = {
     "google": ("GOOGLE_API_KEY", "GEMINI_API_KEY"),
     "anthropic": ("ANTHROPIC_API_KEY",),
 }
-#: The setting that names a stage's model, where it is not ``model``.
-_MODEL_SETTING = {"embedding": "embedding_model", "transcription": "transcription_model"}
+#: The settings that name a stage's models, where they are not just ``model``: a
+#: transcription stage's ``model`` is the chat model that enhances the transcript.
+_MODEL_SETTINGS = {
+    "embedding": "embedding_model",
+    "transcription": "transcription_model and model",
+}
 
 
 def _switch_candidate(config: dict, stage: str, provider: str) -> tuple[str, str] | None:
@@ -244,8 +248,9 @@ def _missing_key_message(config: dict, stage: str, provider: str, error: Excepti
     hint = ""
     if candidate:
         name, variable = candidate
-        model = _MODEL_SETTING.get(stage, "model")
-        hint = f" {variable} is set: to use {name}, edit this stage's provider and {model}."
+        models = _MODEL_SETTINGS.get(stage, "model")
+        separator = ", " if " and " in models else " and "
+        hint = f" {variable} is set: to use {name}, edit this stage's provider{separator}{models}."
     # The full text names gaik's alternatives (AITTA_API_TOKEN / AITTA_TOKEN) and the
     # stage setting; each is shortened only where it would leave no room for the hint.
     def line(variable: str, remedy: str) -> str:
