@@ -112,6 +112,12 @@ def test_a_phone_number_is_removed(number):
         ("040 1234567 1.12.2026 klo 14.30", f"{P} 1.12.2026 klo 14.30"),
         ("2026-12-01 0401234567", f"2026-12-01 {P}"),
         ("Matti\n040 123 4567\nmatti@example.fi", f"Matti\n{P}\n{E}"),
+        # glued to a word, where an identifier's number stands: a mobile number is still one
+        ("puh/0401234567", f"puh/{P}"),
+        ("gsm-0401234567", f"gsm-{P}"),
+        ("Matti/050 123 4567", f"Matti/{P}"),
+        ("040 123  4567", P),  # two spaces
+        ("+358  40  123  4567", P),
         # what stands next to the number stays
         ("soitin 040 123 4567 3 kertaa", f"soitin {P} 3 kertaa"),
         ("soitin 040 123 4567 12 kertaa", f"soitin {P} 12 kertaa"),
@@ -225,6 +231,7 @@ def test_a_number_that_is_not_a_phone_number_is_kept(text):
         "(555) 123-4567",
         "612 345 678",
         "0401234567e",  # runs on into a word: reads as a code
+        "puh/091234567",  # a landline number where an identifier's number stands
         "matti at example dot fi",
     ],
 )
@@ -281,6 +288,8 @@ def test_long_runs_of_letters_or_digits_do_not_slow_it_down():
     assert remove_contact_details("1 2 " * 50_000 + "x") == "1 2 " * 50_000 + "x"
     assert remove_contact_details("0 " * 100_000) == "0 " * 100_000
     assert remove_contact_details("+" * 200_000) == "+" * 200_000
+    assert remove_contact_details("10" * 100_000) == "10" * 100_000
+    assert remove_contact_details("x-0" + "1" * 200_000) == "x-0" + "1" * 200_000
     amount = "1" + " 000" * 50_000
     assert remove_contact_details(amount) == amount
     assert remove_contact_details(amount + " 5") == amount + " 5"

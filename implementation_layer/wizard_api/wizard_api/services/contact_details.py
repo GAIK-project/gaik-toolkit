@@ -20,8 +20,9 @@ This is a filter for what people type by habit, not a guarantee. It misses
 
 - a phone number written without ``+`` or ``0``, as some countries write theirs
   (``555 123 4567``, ``358401234567``);
-- a phone number with a letter right after it (``0401234567e``), or glued to a
-  word with a hyphen or a slash (``gsm-0401234567``);
+- a phone number with a letter right after it (``0401234567e``), and a landline
+  number glued to a word with a hyphen or a slash (``puh/091234567``; a mobile
+  number written so is removed);
 - an address written around it ("matti at example dot fi").
 
 A number with two or more digits written right after a phone number of fewer
@@ -80,12 +81,14 @@ _NEXT = re.compile(
 # A phone number's first digits; then its groups, each a separator and digits. Not
 # 000: no number starts so, and an amount's own groups do (1 000 000 12 kpl).
 _HEAD = re.compile(r"\+\d+|\(\+\d+\)|\(0\d{1,4}\)|0(?!00)\d*")
-_GROUP = re.compile(rf"(?:{_SPACE}|[-–./])(\d+)")
+_GROUP = re.compile(rf"(?:{_SPACE}{{1,2}}|[-–./])(\d+)")
 # Right after a country code: an area code or the national 0 in brackets
 # (+358 (0)40 ..., +1 (555) ...).
 _AFTER_CODE = re.compile(rf"{_SPACE}?\((\d{{1,5}})\)")
 # Right after brackets the digits may follow with no separator: (09)1234567.
-_AFTER_BRACKETS = re.compile(rf"(?:{_SPACE}|[-–./])?(\d+)")
+_AFTER_BRACKETS = re.compile(rf"(?:{_SPACE}{{1,2}}|[-–./])?(\d+)")
+# A Finnish mobile number, digits only.
+_MOBILE = re.compile(r"0(?:4\d|50)\d{6,8}")
 
 
 def remove_contact_details(text: str) -> str:
@@ -103,10 +106,13 @@ def remove_contact_details(text: str) -> str:
         start = found.start()
         if found.lastgroup == "kept":
             end = found.end()
-        elif _may_start(text, start, after_marker=start == removed_to):
-            end = _phone_number_end(text, start)
         else:
             end = start
+            before = _standing_before(text, start, after_marker=start == removed_to)
+            if before != "word":
+                end = _phone_number_end(text, start)
+                if before == "glue" and not _is_mobile_number(text[start:end]):
+                    end = start
         if found.lastgroup == "start" and end > start:
             cleaned += [text[done:start], PHONE_REMOVED]
             removed_to = end
@@ -118,16 +124,28 @@ def remove_contact_details(text: str) -> str:
     return "".join(cleaned)
 
 
-def _may_start(text: str, start: int, *, after_marker: bool) -> bool:
-    """Whether a phone number may start here, going by what stands right before it."""
+def _standing_before(text: str, start: int, *, after_marker: bool) -> str:
+    """What stands right before a number that starts at ``start``.
+
+    ``"word"``: the number is inside a word or a number, or is an identifier's own
+    (#0045001234), and is no phone number. ``"glue"``: it is glued to a word with a
+    hyphen or a slash, where an identifier's number stands (PO-0045001234,
+    .../orders/0045001234). ``""``: nothing that says anything.
+    """
     before = "" if start == 0 or after_marker else text[start - 1]
     if text[start] == "+":
-        return before != "+"
+        return "word" if before == "+" else ""
     if before.isalnum() or before in ("_", "+", "#"):
-        return False  # inside a word or a number, or an identifier's own number
-    # The number of an identifier: PO-0045001234, .../orders/0045001234.
-    glued = before in ("-", "_", "/") and start >= 2 and _is_word(text[start - 2])
-    return not glued
+        return "word"
+    if before in ("-", "_", "/") and start >= 2 and _is_word(text[start - 2]):
+        return "glue"
+    return ""
+
+
+def _is_mobile_number(number: str) -> bool:
+    """A Finnish mobile number: the one number taken out of an identifier's place
+    (gsm-0401234567, Matti/0401234567)."""
+    return _MOBILE.fullmatch("".join(filter(str.isdigit, number))) is not None
 
 
 def _phone_number_end(text: str, start: int) -> int:
