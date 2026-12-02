@@ -305,7 +305,6 @@ def test_an_env_value_never_names_a_credential(provider_config, monkeypatch, nam
 # a stage whose provider has no key
 # ---------------------------------------------------------------------------
 
-
 _PROVIDER_VARIABLES = (
     "OPENAI_API_KEY",
     "OPENAI_BASE_URL",
@@ -318,6 +317,21 @@ _PROVIDER_VARIABLES = (
     "GEMINI_API_KEY",
     "ANTHROPIC_API_KEY",
 )
+#: gaik 0.12.0's _REQUIRED_FIELDS for the hosted providers a hint can name or start from.
+_GAIK_REQUIRED = {
+    "openai": {"api_key": "OPENAI_API_KEY"},
+    "azure": {"api_key": "AZURE_API_KEY", "azure_endpoint": "AZURE_ENDPOINT"},
+    "aitta": {"api_key": "AITTA_API_KEY (or AITTA_API_TOKEN / AITTA_TOKEN)"},
+    "google": {"api_key": "GOOGLE_API_KEY (or GEMINI_API_KEY)"},
+    "anthropic": {"api_key": "ANTHROPIC_API_KEY"},
+}
+#: The key each provider a hint can name is recognised by.
+_CANDIDATE_KEYS = {
+    "openai": "OPENAI_API_KEY",
+    "aitta": "AITTA_API_KEY",
+    "google": "GOOGLE_API_KEY",
+    "anthropic": "ANTHROPIC_API_KEY",
+}
 
 
 def _gaik_missing(variable: str, field: str = "api_key") -> ValueError:
@@ -332,40 +346,73 @@ def no_provider_keys(monkeypatch):
     return monkeypatch
 
 
+def _run_stage(provider_config, stage: str, provider: str, error: ValueError) -> str:
+    """The message get_stage_config raises when gaik reports ``error`` for the stage."""
+
+    def get_llm_config(provider, **settings):
+        raise error
+
+    provider_config.get_stage_config.__globals__["get_llm_config"] = get_llm_config
+    config = {"stages": {stage: {"provider": provider}}}
+    with pytest.raises(ValueError) as caught:
+        provider_config.get_stage_config(config, stage)
+    return str(caught.value)
+
+
 def test_an_azure_poc_with_only_an_openai_key_says_where_to_switch(
     provider_config, no_provider_keys
 ):
     no_provider_keys.setenv("OPENAI_API_KEY", "k")
 
-    def get_llm_config(provider, **settings):
-        raise _gaik_missing("AZURE_API_KEY")
+    message = _run_stage(provider_config, "parser", "azure", _gaik_missing("AZURE_API_KEY"))
 
-    provider_config.get_stage_config.__globals__["get_llm_config"] = get_llm_config
-    config = {"stages": {"parser": {"provider": "azure", "model": "gpt-6-luna"}}}
-
-    with pytest.raises(ValueError) as caught:
-        provider_config.get_stage_config(config, "parser")
-
-    message = str(caught.value)
-    assert message.startswith(
-        "AZURE_API_KEY is not set for the parser stage (provider 'azure' in config.yaml)"
+    assert message == (
+        "AZURE_API_KEY is not set for the parser stage (provider 'azure' in config.yaml); "
+        "set it in .env. OPENAI_API_KEY is set: to use openai, edit this stage's provider "
+        "and model."
     )
-    assert message.endswith(
+
+
+def test_an_embedding_stage_hint_names_its_embedding_model(provider_config, no_provider_keys):
+    """An embedding stage has no `model`; Aitta has no default embedding model."""
+    no_provider_keys.setenv("AITTA_API_KEY", "k")
+
+    message = _run_stage(provider_config, "embedding", "openai", _gaik_missing("OPENAI_API_KEY"))
+
+    assert message.endswith("to use aitta, edit this stage's provider and embedding_model.")
+
+
+def test_an_aitta_stage_gets_the_hint_and_otherwise_keeps_gaiks_alternative_names(
+    provider_config, no_provider_keys
+):
+    variable = _GAIK_REQUIRED["aitta"]["api_key"]
+
+    alone = _run_stage(provider_config, "extraction", "aitta", _gaik_missing(variable))
+    assert alone.startswith(f"{variable} is not set for the extraction stage")
+
+    no_provider_keys.setenv("OPENAI_API_KEY", "k")
+    with_hint = _run_stage(provider_config, "extraction", "aitta", _gaik_missing(variable))
+    assert with_hint.startswith("AITTA_API_KEY is not set for the extraction stage")
+    assert with_hint.endswith(
         "OPENAI_API_KEY is set: to use openai, edit this stage's provider and model."
     )
+    assert len(with_hint) <= 200
 
 
-def test_gaiks_alternative_variable_names_stay_in_the_message(provider_config, no_provider_keys):
-    no_provider_keys.setenv("OPENAI_API_KEY", "k")
-    config = {"stages": {"extraction": {"provider": "aitta"}}}
-    variable = "AITTA_API_KEY (or AITTA_API_TOKEN / AITTA_TOKEN)"
-
-    message = provider_config._missing_key_message(
-        config, "extraction", "aitta", _gaik_missing(variable)
+def test_a_missing_setting_that_is_not_a_key_also_points_to_the_stage(
+    provider_config, no_provider_keys
+):
+    message = _run_stage(
+        provider_config,
+        "extraction",
+        "openai_compatible",
+        _gaik_missing("OPENAI_BASE_URL", "base_url"),
     )
 
-    assert message.startswith(f"{variable} is not set for the extraction stage")
-    assert len(message) <= 200
+    assert message == (
+        "OPENAI_BASE_URL is not set for the extraction stage (provider 'openai_compatible' "
+        "in config.yaml); set it in .env or base_url in that stage."
+    )
 
 
 def test_a_config_without_stages_gets_no_switch_hint(provider_config, no_provider_keys):
@@ -388,12 +435,12 @@ def test_a_config_without_stages_gets_no_switch_hint(provider_config, no_provide
         ("transcription", "azure", {"AITTA_API_KEY": "k"}, {}),
         # Native Anthropic has no embeddings.
         ("embedding", "openai", {"ANTHROPIC_API_KEY": "k"}, {}),
-        # An Azure key alone does not reach a resource.
-        ("extraction", "openai", {"AZURE_API_KEY": "k"}, {}),
+        # Never Azure: _azure_instead moves the stage there when its credentials are set.
+        ("extraction", "openai", {"AZURE_API_KEY": "k", "AZURE_ENDPOINT": "e"}, {}),
         # The blueprint allows no external model API.
         ("extraction", "azure", {"OPENAI_API_KEY": "k"}, {"external_model_api_allowed": False}),
         # A self-hosted endpoint is not switched to a hosted one.
-        ("extraction", "openai_compatible", {"AZURE_API_KEY": "k", "AZURE_ENDPOINT": "e"}, {}),
+        ("extraction", "openai_compatible", {"AITTA_API_KEY": "k"}, {}),
     ],
 )
 def test_no_switch_is_suggested_where_it_would_not_work_or_is_not_allowed(
@@ -413,37 +460,40 @@ def test_no_switch_is_suggested_where_it_would_not_work_or_is_not_allowed(
     )
 
 
-def test_every_reachable_hint_fits_the_200_characters_a_run_prints(
+def test_every_reachable_hint_is_shown_within_the_200_characters_a_run_prints(
     provider_config, no_provider_keys
 ):
-    """poc_output.short_error prints the first 200 characters of an error.
+    """Each hosted provider's missing setting, with each other provider's key alone set,
+    through get_stage_config. poc_output.short_error prints the first 200 characters.
 
     Reachable: get_stage_config refuses a transcription stage on another provider than
     OpenAI or Azure, and an embedding stage on native Anthropic, before any key is read.
     """
-    for name in _PROVIDER_VARIABLES:
-        no_provider_keys.setenv(name, "k")
-    no_provider_keys.delenv("OPENAI_BASE_URL")
-    missing = {
-        "openai": ("OPENAI_API_KEY",),
-        "azure": ("AZURE_API_KEY", "AZURE_ENDPOINT"),
-        "aitta": ("AITTA_API_KEY",),
-        "google": ("GOOGLE_API_KEY",),
-        "anthropic": ("ANTHROPIC_API_KEY",),
-    }
-    for stage in ("transcription", "parser", "extraction", "embedding", "answer", "judge"):
-        for provider, variables in missing.items():
+    stages = ("transcription", "parser", "extraction", "embedding", "answer", "judge")
+    checked = 0
+    for stage in stages:
+        for provider, fields in _GAIK_REQUIRED.items():
             if stage == "transcription" and provider not in {"openai", "azure"}:
                 continue
             if stage == "embedding" and provider == "anthropic":
                 continue
-            config = {"stages": {stage: {"provider": provider}}}
-            for variable in variables:
-                message = provider_config._missing_key_message(
-                    config, stage, provider, _gaik_missing(variable)
-                )
-                assert "is set: to use" in message
-                assert len(message) <= 200, message
+            for candidate, key in _CANDIDATE_KEYS.items():
+                if candidate == provider:
+                    continue
+                if stage == "transcription" and candidate != "openai":
+                    continue
+                if stage == "embedding" and candidate == "anthropic":
+                    continue
+                for name in _PROVIDER_VARIABLES:
+                    no_provider_keys.delenv(name, raising=False)
+                no_provider_keys.setenv(key, "k")
+                for field, variable in fields.items():
+                    error = _gaik_missing(variable, field)
+                    message = _run_stage(provider_config, stage, provider, error)
+                    assert f"{key} is set: to use {candidate}" in message, message
+                    assert len(message) <= 200, message
+                    checked += 1
+    assert checked > 50
 
 
 @pytest.mark.parametrize(

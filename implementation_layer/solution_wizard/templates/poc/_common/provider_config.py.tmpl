@@ -181,13 +181,12 @@ def _on_azure(stage: str, provider: str, settings: dict) -> dict:
 #: gaik's error for a credential or setting it found neither passed nor in the
 #: environment (gaik/software_components/llm/config.py).
 _MISSING_SETTING = re.compile(
-    r"(?P<variable>[A-Z][A-Z0-9_]*(?: \([^)]*\))?) not found in environment; "
-    r"provide '\w+' explicitly"
+    r"(?P<variable>(?P<name>[A-Z][A-Z0-9_]*)(?: \([^)]*\))?) not found in environment; "
+    r"provide '(?P<field>\w+)' explicitly"
 )
 #: The run prints the first 200 characters of an error (poc_output.short_error).
 _PRINTED_ERROR_LENGTH = 200
-#: Hosted providers a user often brings a key for, the variables that hold it, and the
-#: other variables it needs.
+#: Hosted providers a user often brings a key for, and the variables that hold it.
 _KEY_VARIABLES = {
     "openai": ("OPENAI_API_KEY",),
     "azure": ("AZURE_API_KEY",),
@@ -195,28 +194,28 @@ _KEY_VARIABLES = {
     "google": ("GOOGLE_API_KEY", "GEMINI_API_KEY"),
     "anthropic": ("ANTHROPIC_API_KEY",),
 }
-_ALSO_NEEDED = {"azure": ("AZURE_ENDPOINT",)}
+#: The setting that names a stage's model, where it is not ``model``.
+_MODEL_SETTING = {"embedding": "embedding_model", "transcription": "transcription_model"}
 
 
 def _switch_candidate(config: dict, stage: str, provider: str) -> tuple[str, str] | None:
     """Another hosted provider whose key is set and that can serve this stage, if any.
 
     Only from one hosted provider to another, and never when the blueprint allows no
-    external model API. An OPENAI_API_KEY next to OPENAI_BASE_URL belongs to a
-    compatible server, not to OpenAI.
+    external model API. Never Azure: with its key and endpoint set, _azure_instead has
+    already moved the stage there. An OPENAI_API_KEY next to OPENAI_BASE_URL belongs to
+    a compatible server, not to OpenAI.
     """
     if provider not in _KEY_VARIABLES or external_model_forbidden(config):
         return None
     for name, variables in _KEY_VARIABLES.items():
-        if name == provider:
+        if name in {provider, "azure"}:
             continue
-        if stage == "transcription" and name not in {"openai", "azure"}:
+        if stage == "transcription" and name != "openai":
             continue
         if stage == "embedding" and name == "anthropic":
             continue
         if name == "openai" and os.environ.get("OPENAI_BASE_URL", "").strip():
-            continue
-        if not all(os.environ.get(v, "").strip() for v in _ALSO_NEEDED.get(name, ())):
             continue
         variable = next((v for v in variables if os.environ.get(v, "").strip()), None)
         if variable:
@@ -230,24 +229,40 @@ def _missing_key_message(config: dict, stage: str, provider: str, error: Excepti
 
     gaik's own message names only the variable, so a user with another provider's key
     in .env (an OpenAI key for an Azure PoC) does not learn where the provider is chosen.
+    A setting other than a key (a base URL, a model) can also go in the stage's entry.
     The switch hint names only this stage (another stage on the same provider may not
-    be one the new provider serves), needs a config.yaml with stages, and is left out
-    when it would not fit in the part of the error a run prints.
+    be one the new provider serves) and its own model setting, needs a config.yaml with
+    stages, and is added only within the part of the error a run prints.
     """
     match = _MISSING_SETTING.fullmatch(str(error))
     if match is None:
         return None
-    message = (
-        f"{match['variable']} is not set for the {stage} stage "
-        f"(provider {provider!r} in config.yaml); set it in .env."
-    )
+    where = "set it in .env"
+    if match["field"] != "api_key":
+        where += f" or {match['field']} in that stage"
     candidate = _switch_candidate(config, stage, provider) if config.get("stages") else None
+    hint = ""
     if candidate:
         name, variable = candidate
-        hint = f" {variable} is set: to use {name}, edit this stage's provider and model."
-        if len(message + hint) <= _PRINTED_ERROR_LENGTH:
-            message += hint
-    return message
+        model = _MODEL_SETTING.get(stage, "model")
+        hint = f" {variable} is set: to use {name}, edit this stage's provider and {model}."
+    # The full text names gaik's alternatives (AITTA_API_TOKEN / AITTA_TOKEN) and the
+    # stage setting; each is shortened only where it would leave no room for the hint.
+    def line(variable: str, remedy: str) -> str:
+        return (
+            f"{variable} is not set for the {stage} stage "
+            f"(provider {provider!r} in config.yaml); {remedy}."
+        )
+
+    wordings = [
+        (match["variable"], where),
+        (match["name"], where),
+        (match["name"], "set it in .env"),
+    ]
+    for variable, remedy in wordings:
+        if len(line(variable, remedy) + hint) <= _PRINTED_ERROR_LENGTH:
+            return line(variable, remedy) + hint
+    return line(*wordings[0])
 
 
 #: Settings that name the chat endpoint a model or deployment name belongs to.
