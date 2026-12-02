@@ -71,7 +71,7 @@ NEXT_PUBLIC_DEV_AUTH=true
 
 | Method | Path | Description |
 |--------|------|-------------|
-| `POST` | `/sessions` | Create (`user_id`, optional `title`, `metadata`, `aiops_recording`) — seeds blueprint v1 |
+| `POST` | `/sessions` | Create (`user_id`, optional `title`, `metadata`, `aiops_recording`, `aiops_notice_version`) — seeds blueprint v1 |
 | `GET` | `/sessions?user_id=` | List sessions |
 | `GET` | `/sessions/{id}` | Full session detail (blueprint, versions, messages) |
 | `PATCH` | `/sessions/{id}` | Update `step`, `gate_statuses`, `metadata` |
@@ -495,7 +495,8 @@ reply, in a box above the message field, and holds every message until one of th
 answers is pressed. The answer is given with `POST /sessions/{id}/recording`
 (`{"aiops_recording": "stored" | "not_stored"}`), which takes it once: the same answer
 again is accepted, the other one is refused with 409 `recording_answered`, whose detail
-names the answer that stands (`aiops_recording`). It is one conditional update, so two
+names the answer that stands (`aiops_recording`) and the notice it was given to
+(`aiops_notice_version`). It is one conditional update, so two
 answers given at the same moment cannot both be taken. A session
 that was never asked (made before the question existed, or through the API) is asked
 the next time it is opened in the web app. An API client can also give the answer when
@@ -541,6 +542,70 @@ account creating sessions in a burst), and the
 exported log records, in which ids and addresses are replaced before they leave.
 A test driver that needs its sessions in MLflow sends `"aiops_recording": "stored"`
 (the use case runner does).
+
+### Message and reply text on a turn's spans
+
+A chat turn's spans carry what the user wrote and what the wizard answered only when
+all of these hold:
+
+- the session's answer is `stored`;
+- the answer was given to a notice that names the text: `aiops_notice_version` is 2.
+  Version 1 is the first wording of the question, which said the text of messages
+  and replies is not stored; a session that answered it never has its text sent. What
+  each version says is listed in `session_state.py`, so a later number is not by itself
+  a yes to text, and a version later than the newest one is refused with 422;
+- the deployment sets `WIZARD_AIOPS_RECORD_TEXT=1`. Unset, no session's text is sent;
+- the chat request names its user (`X-Wizard-User-Id`): a request with the service
+  token alone was not checked against the session's owner, and records no text.
+
+The web app sends the version of the wording it showed with the answer
+(`{"aiops_recording": "stored", "notice_version": 2}`); a request that names none
+answered version 1. An answer to a version later than 1 is taken only from a request
+that names its user (`X-Wizard-User-Id`), here and in `POST /sessions`; one with the
+service token alone is refused with 400 `notice_needs_user`. The version is set by the same conditional update as the answer, so
+the same answer given again to a later notice changes nothing. The session detail, the
+session list and the user's export return it. `POST /sessions` takes
+`aiops_notice_version` with `aiops_recording`, for a test driver.
+
+The text is two attributes, under MLflow's own names for a span's input and output:
+`mlflow.spanInputs` (`{"messages": [{"role": "user", "content": …}]}`) and
+`mlflow.spanOutputs` (the same with `assistant`). They are on `wizard.turn`, and on the
+request's own span, which is where MLflow reads a trace's request and response. A reply
+that ends after the user left is on `wizard.turn` only, as the request's span has ended.
+The message is what the user sent, without the gate context and notes the agent gets
+with it. A session's first message reaches the API with the web app's own lines before
+the user's words (who the user is, how much to ask); the web server names the words
+themselves in the chat request's `written`, and those are recorded when the message
+ends with them, otherwise the whole message is. The reply is what the transcript keeps when the turn ends, the server's own
+notes in it (a restart, a reopened gate, a stop) included. A usage-limit notice the
+server adds to the stored reply after the turn is not in it. Each is cut at 20 000 characters, with
+`gaik.content.message.truncated` or `gaik.content.reply.truncated` set when it was. Nothing else anyone wrote is on a span: not a
+tool's input or output, a file's content or the reason given for reopening a gate, and
+the `chat <model>` spans stay numbers only.
+
+The web app shows the wording that names the text wherever it is deployed, also where
+the switch is off: a user is then told more is stored than is. Switching it on later
+starts recording text from the next turn on, also for a session already in progress
+whose user answered that wording while the switch was off. That is what they agreed
+to; switch an environment on with that in mind.
+
+The WP5 collector deletes these two attributes from every other producer, and from any
+other span, and lets them through from `wizard-v2-api` on the chat turn and the chat
+request. It does not take the service name as proof of who sends: the text passes only
+when the API sends to the collector's way in for the wizard API alone, with that way
+in's own token in `OTEL_EXPORTER_OTLP_HEADERS` (on Rahti a Route of its own, locally
+port 4321; the maintainers' Rahti deployment guide for the AIOps stack, "The wizard API's
+own way in"). Sent to the way in every producer shares, the API's numbers and traces
+arrive as before and the text is dropped. Only the api container gets that token, and
+the API takes the OTLP header variables out of its environment once its exporters have
+read them, so the agent does not inherit the token where it runs in the api container.
+The collector also knows those spans by two names the API must keep sending:
+the service name `wizard-v2-api` and the request span's name
+`POST /sessions/{session_id}/chat`. An `OTEL_SERVICE_NAME` set to something else drops
+the text from both spans, and an API served under a root path or a mount prefix (its
+request spans are then named with that prefix) drops it from the request span, so
+MLflow's Request and Response stay empty. Both fail quietly and on the safe side;
+neither is set in any deployment today.
 
 ### The pod's own log
 
@@ -663,6 +728,11 @@ Given an e-mail address, `list` and `export` look under its owner id as well as
 the address, which needs the web app's key in the command's environment
 (`WIZARD_PSEUDONYM_KEY=… python -m …`). `owner-id <e-mail>` prints the id, and
 `move-owners [--apply]` moves the sessions still saved under an address.
+
+Deleting a session does not remove what was stored of it for monitoring (its traces in MLflow, where the user
+allowed storing). When a user asks for that too, note the session's id before deleting: the removal goes by it
+(the maintainers' Rahti deployment guide for the AIOps stack, "Removing one session's traces"), and once the
+session is gone the account no longer leads to the id.
 
 `--reason` is one of `data-subject-request`, `owner-left` or `other`, and it goes to the log with the session id. Deleting removes the database row and blueprint versions, the session folder, the session's sandbox Jobs and the agent's conversation files. It does not reach backups or logs already written. A session in mid-turn or a protected session is refused.
 

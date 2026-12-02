@@ -46,6 +46,7 @@ import { ChatQuestions, type ChatQuestionLabels } from "./chat-questions";
 import { BackgroundChoice, ExampleChips, PaceChoice, startLines, useStartChips } from "./chat-start";
 import { ComposerCard } from "./composer-card";
 import { RecordingChoice, type RecordingChoiceLabels } from "./recording-choice";
+import { standingNoticeSays } from "@/lib/recording-notice";
 import { FileMention } from "./file-icon";
 import { Icon } from "./icons";
 import { PendingSubmitButton } from "./pending-submit-button";
@@ -393,6 +394,7 @@ export function ChatPanel({
   // The session already had the other answer (another tab gave it): the one
   // that stands, said above the field so a refusal is never taken for a yes.
   const [answerInForce, setAnswerInForce] = useState<"stored" | "not_stored" | null>(null);
+  const [inForceSays, setInForceSays] = useState<"text" | "no_text" | "unknown">("no_text");
   const [streaming, setStreamingState] = useState(false);
   // Also in a ref: an effect that fires on new page data must know whether a
   // reply is on screen now, not when the effect was created.
@@ -688,20 +690,35 @@ export function ChatPanel({
     const res = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}/recording`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ answer }),
+      // With the version of the wording on this page: the answer is to that wording.
+      body: JSON.stringify({ answer, notice: recordingAsk?.noticeVersion }),
     }).catch(() => null);
     // 409: the session already has the other answer, given elsewhere (another
     // tab). The chat goes on, and says which answer stands: this one was not taken.
     let inForce: unknown = null;
+    let inForceNotice: unknown = null;
     if (res?.status === 409) {
-      inForce = ((await res.json().catch(() => null)) as { recording?: unknown } | null)?.recording;
+      const refused = (await res.json().catch(() => null)) as { recording?: unknown; notice?: unknown } | null;
+      inForce = refused?.recording;
+      inForceNotice = refused?.notice;
     }
     setAnswering(false);
     if (res?.ok) {
+      // The same answer may already have stood, given in another tab to another wording:
+      // then that wording decides what is stored, and the chat says which answer stands.
+      const taken = (await res.json().catch(() => null)) as { notice?: unknown } | null;
+      const standing = taken?.notice;
+      if (standing !== undefined && standing !== null && standing !== recordingAsk?.noticeVersion) {
+        setAnswerInForce(answer);
+        setInForceSays(standingNoticeSays(standing));
+      }
       onRecordingAnswered?.();
       requestAnimationFrame(() => textareaRef.current?.focus());
     } else if (inForce === "stored" || inForce === "not_stored") {
       setAnswerInForce(inForce);
+      // Whether the answer that stands covers the text depends on the wording it was given to;
+      // of a wording this app does not know, the line claims neither.
+      setInForceSays(standingNoticeSays(inForceNotice));
       onRecordingAnswered?.();
       requestAnimationFrame(() => textareaRef.current?.focus());
     } else {
@@ -1447,7 +1464,13 @@ export function ChatPanel({
         )}
         {answerInForce && recordingAsk && (
           <p role="status" data-testid="recording-in-force" className="mb-2 px-1 text-xs text-warning-text">
-            {answerInForce === "stored" ? recordingAsk.inForceStored : recordingAsk.inForceNotStored}
+            {answerInForce === "not_stored"
+              ? recordingAsk.inForceNotStored
+              : inForceSays === "text"
+                ? recordingAsk.inForceStoredText
+                : inForceSays === "unknown"
+                  ? recordingAsk.inForceStoredUnknown
+                  : recordingAsk.inForceStored}
           </p>
         )}
         {busyNote && (

@@ -35,8 +35,13 @@ jobs:
       - name: Collector config is valid
         run: |
           docker run --rm -v "$PWD/deploy/compose/otel-collector.yaml:/c.yaml:ro" \
-            -e PSEUDONYM_KEY=ci -e MLFLOW_TRACES_EXPERIMENT_ID=0 \
+            -e PSEUDONYM_KEY=ci -e OTLP_WIZARD_API_TOKEN=ci -e MLFLOW_TRACES_EXPERIMENT_ID=0 \
             otel/opentelemetry-collector-contrib:0.120.0 validate --config=/c.yaml
+          # As on Rahti, where the ingress file is read after the base and its lists replace the base's.
+          docker run --rm -v "$PWD/deploy/compose/otel-collector.yaml:/c.yaml:ro" \
+            -v "$PWD/deploy/k8s/stack/overlays/rahti/otlp-ingress-collector.yaml:/ingress.yaml:ro" \
+            -e PSEUDONYM_KEY=ci -e OTLP_WIZARD_API_TOKEN=ci -e OTLP_INGRESS_TOKEN=ci -e MLFLOW_TRACES_EXPERIMENT_ID=0 \
+            otel/opentelemetry-collector-contrib:0.120.0 validate --config=/c.yaml --config=/ingress.yaml
       - name: Alert rules pass their tests
         run: |
           docker run --rm --entrypoint promtool -v "$PWD/deploy/compose/prometheus:/p:ro" -w /p/tests \

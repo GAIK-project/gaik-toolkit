@@ -18,7 +18,8 @@ spec:
     # token in clear before any redirect.
     insecureEdgeTerminationPolicy: None
 ---
-# The OpenShift router may reach the token-checked receiver, and no other collector port.
+# The OpenShift router may reach this token-checked receiver. The only other collector port it may
+# reach is the wizard API's own, also token-checked (otlp-wizard-api.yaml).
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:

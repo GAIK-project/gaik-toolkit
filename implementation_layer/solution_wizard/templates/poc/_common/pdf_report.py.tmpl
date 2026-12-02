@@ -53,6 +53,7 @@ _H2 = ParagraphStyle("ReportH2", parent=_STYLES["Heading2"], fontSize=13,
 _H3 = ParagraphStyle("ReportH3", parent=_STYLES["Heading3"], fontSize=11,
                      textColor=colors.HexColor("#1f3a5f"), spaceBefore=8, spaceAfter=4)
 _BODY = ParagraphStyle("ReportBody", parent=_STYLES["Normal"], fontSize=10, leading=14)
+_BULLET = ParagraphStyle("ReportBullet", parent=_BODY, leftIndent=12)
 _KEY = ParagraphStyle("ReportKey", parent=_BODY, fontName="Helvetica-Bold")
 _META = ParagraphStyle("ReportMeta", parent=_BODY, fontSize=9,
                        textColor=colors.HexColor("#555555"))
@@ -175,24 +176,63 @@ def _is_record_list(value: Any) -> bool:
     )
 
 
-def _record(data: dict) -> list:
-    """A record's key/value table, then each list of sub-records under its own heading.
+#: A table row cannot break across pages: the page less its margins (write_pdf_report)
+#: and the frame's padding.
+_MAX_ROW_HEIGHT = A4[1] - 38 * mm - 12
 
-    A list of sub-records (line items, an answer's citations) inside one table row
-    cannot break across pages: a long one stopped the report with a LayoutError.
+
+def _fits_a_row(key: Any, value: Any) -> bool:
+    """Whether a top-level field is short enough for one table row."""
+    if not isinstance(value, (dict, list, tuple)) and len(f"{key}{value}") < 300:
+        return True
+    return _dict_table({key: value}).wrap(_TABLE_WIDTH, _MAX_ROW_HEIGHT)[1] <= _MAX_ROW_HEIGHT
+
+
+def _record(data: dict, path: str = "", lists_apart: bool = True) -> list:
+    """A record's key/value table, then under its own heading each value that is no table row.
+
+    That is a list of sub-records (line items, an answer's citations), unless
+    `lists_apart` is False, and any value too tall for a row: one stopped the report
+    with a LayoutError. `path` names the object the record is, as the closing section
+    does ("Buyer.", "Invoices 1: "), so a heading says whose value follows.
     """
-    fields = {k: v for k, v in data.items() if not _is_record_list(v)}
+    apart = {
+        key
+        for key, value in data.items()
+        if (lists_apart and _is_record_list(value)) or not _fits_a_row(key, value)
+    }
+    fields = {k: v for k, v in data.items() if k not in apart}
     story: list = []
     if fields or not data:
         story.append(_dict_table(fields))
     for key, value in data.items():
-        if not _is_record_list(value):
-            continue
-        story.append(Paragraph(_esc(_humanize(key)), _H3))
-        for item in value:
-            story.append(_dict_table(item))
-            story.append(Spacer(1, 3))
+        if key in apart:
+            name = f"{path}{_humanize(key)}"
+            story.append(Paragraph(_esc(name), _H3))
+            story += _apart(value, name)
     return story
+
+
+def _apart(value: Any, name: str) -> list:
+    """Flowables for the value `name` outside the table, which break across pages."""
+    if isinstance(value, dict):
+        return _record(value, f"{name}.")
+    if _is_record_list(value):
+        items = [
+            _record(item, f"{name} {i}: ", lists_apart=False) for i, item in enumerate(value, 1)
+        ]
+        # An item in several parts needs its number, and then so do the others.
+        numbered = any(len(parts) > 1 for parts in items)
+        story: list = []
+        for i, parts in enumerate(items, 1):
+            if numbered:
+                story.append(Paragraph(_esc(f"{name} {i}"), _H3))
+            story += [*parts, Spacer(1, 3)]
+        return story
+    if isinstance(value, (list, tuple)) and value:
+        # No ListFlowable: it cannot break a long item at every line.
+        return [Paragraph(_esc(v), _BULLET, bulletText="•") for v in value]
+    return [_render_value(value, _TABLE_WIDTH)]
 
 
 def _render_structured(data: Any) -> list:
@@ -324,8 +364,8 @@ def write_pdf_report(
     """Render `data` as a formatted PDF at `output_path`.
 
     `data` may be a dict, a list[dict], a list of scalars, or a str. Structured
-    data is rendered as key/value tables (nested objects become sub-tables);
-    string data is rendered as titled sections. `unverified` lists what a check
+    data is rendered as key/value tables (nested objects become sub-tables, or
+    sections of their own when they are too tall for a table row); string data is rendered as titled sections. `unverified` lists what a check
     of the pipeline flagged (an unmatched citation, an unresolved conflict); it
     goes into the closing "Not verified" section. Returns the written Path.
     """

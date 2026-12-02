@@ -26,7 +26,8 @@ COMPOSE = Path(__file__).resolve().parents[4] / "deploy" / "compose"
 def _privacy_statements(path: Path, key_source: str) -> list[str]:
     text = path.read_text()
     block = text[text.index("  transform/privacy:"):]
-    block = block[: re.search(r"\n  [a-z][\w/]*:\n", block[1:]).start() + 1]
+    # Up to the next processor, whose name may hold a hyphen.
+    block = block[: re.search(r"\n  [a-z][\w/-]*:\n", block[1:]).start() + 1]
     lines = [line.strip() for line in block.splitlines() if line.strip().startswith(("- set", "- delete", "- replace"))]
     return [line.replace(key_source, "<key>") for line in lines]
 
@@ -37,18 +38,158 @@ def test_the_openbao_overlay_differs_from_the_base_only_in_the_key_source():
     assert base and base == vault
 
 
+TEXT = r'delete_matching_keys(span.attributes, "^mlflow\\.span(Inputs|Outputs)$$")'
+WIZARD_API_SPANS = (' where resource.attributes["service.name"] != "wizard-v2-api"'
+                    ' or (span.name != "wizard.turn" and span.name != "POST /sessions/{session_id}/chat")')
+
+
+def test_content_is_dropped_for_every_producer_but_the_wizard_apis_span_inputs_and_outputs():
+    statements = _privacy_statements(COMPOSE / "otel-collector.yaml", "${env:PSEUDONYM_KEY}")
+    content = [s for s in statements if s.startswith("- delete_matching_keys(")]
+    # The gen_ai content rules have no exception, on spans and on span events.
+    for context in ("span", "spanevent"):
+        for pattern in (r'"^gen_ai\\.(input|output)\\.messages$$"', r'"^gen_ai\\.(prompt|completion)"'):
+            assert f"- delete_matching_keys({context}.attributes, {pattern})" in content, (context, pattern)
+    # On span events nothing is excepted, the wizard API's span inputs and outputs neither.
+    assert r'- delete_matching_keys(spanevent.attributes, "^mlflow\\.span(Inputs|Outputs)$$")' in content
+    # No privacy rule has an exception. Span inputs and outputs on a span are decided where a trace
+    # comes in: dropped by the shared ways in, kept by the wizard API's own on its two chat spans.
+    assert [s for s in content if " where " in s] == []
+    processors = yaml.safe_load((COMPOSE / "otel-collector.yaml").read_text())["processors"]
+    for name, statement in (("transform/text-drop", TEXT), ("transform/text-wizard-api", TEXT + WIZARD_API_SPANS)):
+        assert processors[name] == {
+            "error_mode": "propagate",
+            "trace_statements": [{"context": "span", "statements": [statement]}],
+        }, name
+
+
 def test_the_session_id_is_pseudonymised_before_it_names_the_mlflow_session():
     base = (COMPOSE / "otel-collector.yaml").read_text()
     statements = _privacy_statements(COMPOSE / "otel-collector.yaml", "${env:PSEUDONYM_KEY}")
     # Every name MLflow reads a session from, on spans and on logs.
     for context in ("span", "log"):
         for name in ("gaik.session.id", "session.id", "gen_ai.conversation.id"):
-            hashed = f'set({context}.attributes["{name}"], SHA256(Concat(["<key>", "session:"'
-            assert any(hashed in s for s in statements), (context, name)
+            # Hashed apart, every occurrence of the raw value removed, the hash written back once.
+            pattern = name.replace(".", r"\\.")
+            steps = [
+                f'- set({context}.cache["{name}"], SHA256(Concat(["<key>", "session:", {context}.attributes["{name}"]], "")))'
+                f' where {context}.attributes["{name}"] != nil',
+                f'- delete_matching_keys({context}.attributes, "^{pattern}$$")',
+                f'- set({context}.attributes["{name}"], {context}.cache["{name}"]) where {context}.cache["{name}"] != nil',
+            ]
+            first = statements.index(steps[0])
+            assert statements[first:first + 3] == steps, (context, name)
     # The copy to session.id runs after the privacy processor, so it copies the pseudonym.
-    assert "processors: [memory_limiter, transform/privacy, transform/session, batch]" in base
+    assert "processors: [transform/privacy, transform/session, batch]" in base
     # The overlay overrides transform/privacy only; the session rule lives in the base config.
     assert "transform/session" not in (COMPOSE / "openbao" / "otel-collector.openbao.yaml").read_text()
+
+
+RAHTI_INGRESS = COMPOSE.parent / "k8s" / "stack" / "overlays" / "rahti" / "otlp-ingress-collector.yaml"
+OVERLAYS = (COMPOSE / "openbao" / "otel-collector.openbao.yaml", RAHTI_INGRESS)
+
+
+def _merged(*paths: Path) -> dict:
+    """The files as the collector reads them one after another: maps merge, lists are replaced."""
+    def merge(under: dict, over: dict) -> dict:
+        out = dict(under)
+        for key, value in over.items():
+            out[key] = merge(out[key], value) if isinstance(value, dict) and isinstance(out.get(key), dict) else value
+        return out
+
+    config: dict = {}
+    for path in paths:
+        config = merge(config, yaml.safe_load(path.read_text()))
+    return config
+
+
+def _configs() -> list[tuple[str, dict]]:
+    base = COMPOSE / "otel-collector.yaml"
+    return [("base", _merged(base)), *((overlay.name, _merged(base, overlay)) for overlay in OVERLAYS)]
+
+def _text_statements(config: dict) -> dict[str, list[str]]:
+    """Every statement on a span's inputs and outputs, by the processor that holds it, whatever its name."""
+    found: dict[str, list[str]] = {}
+    for name, processor in config["processors"].items():
+        for group in (processor or {}).get("trace_statements", []):
+            for statement in group["statements"] if group.get("context") == "span" else []:
+                if "Inputs" in statement or "Outputs" in statement:
+                    found.setdefault(name, []).append(statement)
+    return found
+
+
+@pytest.mark.parametrize("name,config", _configs(), ids=[name for name, _ in _configs()])
+def test_only_the_wizard_apis_own_way_in_keeps_text(name, config):
+    pipelines = config["service"]["pipelines"]
+    # Two processors touch a span's inputs and outputs, and one of them has an exception.
+    assert _text_statements(config) == {
+        "transform/text-drop": [TEXT],
+        "transform/text-wizard-api": [TEXT + WIZARD_API_SPANS],
+    }
+    # The traces pipeline takes only what an entry pipeline has been through.
+    assert pipelines["traces"]["receivers"] == ["forward/traces"]
+    entries = {key: p for key, p in pipelines.items() if "forward/traces" in p.get("exporters", [])}
+    assert set(entries) == {"traces/in", "traces/in-wizard-api"}
+    # The pipeline with the exception has the token-checked receiver alone; every other way in drops.
+    assert entries["traces/in-wizard-api"]["receivers"] == ["otlp/wizard-api"]
+    assert "transform/text-wizard-api" in entries["traces/in-wizard-api"]["processors"]
+    assert "otlp/wizard-api" not in entries["traces/in"]["receivers"]
+    assert "transform/text-drop" in entries["traces/in"]["processors"]
+    assert not [key for key, p in pipelines.items()
+                if key != "traces/in-wizard-api" and "transform/text-wizard-api" in p.get("processors", [])]
+    # Nothing takes spans around the two: no other pipeline of traces has a receiver of its own.
+    receivers = set(config["receivers"])
+    assert not [key for key, p in pipelines.items()
+                if key.startswith("traces") and key not in entries and receivers & set(p["receivers"])]
+
+
+@pytest.mark.parametrize("name,config", _configs(), ids=[name for name, _ in _configs()])
+def test_the_wizard_apis_own_way_in_asks_for_its_own_token(name, config):
+    receiver = config["receivers"]["otlp/wizard-api"]["protocols"]
+    assert list(receiver) == ["http"]
+    authenticator = receiver["http"]["auth"]["authenticator"]
+    assert config["extensions"][authenticator] == {"scheme": "Bearer", "token": "${env:OTLP_WIZARD_API_TOKEN}"}
+    assert authenticator in config["service"]["extensions"]
+    # No other receiver is behind that authenticator, and nothing else in the configuration reads the
+    # variable its token comes from.
+    others = [key for key, r in config["receivers"].items() if key != "otlp/wizard-api"
+              and authenticator in json.dumps(r)]
+    assert others == []
+    rest = {**config, "extensions": {k: v for k, v in config["extensions"].items() if k != authenticator}}
+    assert "OTLP_WIZARD_API_TOKEN" not in json.dumps(rest)
+    # Every token-checked receiver has a token source of its own.
+    tokens = [e["token"] for k, e in config["extensions"].items() if k.startswith("bearertokenauth")]
+    assert len(tokens) == len(set(tokens))
+
+
+def test_the_two_tokens_on_rahti_come_from_two_secrets():
+    # The variables are filled from Secrets by the manifests: the wizard API's in the base, the shared
+    # way in's in the Rahti overlay. One Secret behind both would make them one token again.
+    stack = COMPOSE.parent / "k8s" / "stack"
+    manifests = [*yaml.safe_load_all((stack / "base" / "otel-collector.yaml").read_text()),
+                 *yaml.safe_load_all((stack / "overlays" / "rahti" / "patch-otlp-ingress.yaml").read_text())]
+    sources = {}
+    for manifest in manifests:
+        if manifest["kind"] != "Deployment":
+            continue
+        for container in manifest["spec"]["template"]["spec"]["containers"]:
+            for variable in container.get("env", []):
+                if variable["name"].startswith("OTLP_") and variable["name"].endswith("_TOKEN"):
+                    ref = variable["valueFrom"]["secretKeyRef"]
+                    sources[variable["name"]] = (ref["name"], ref["key"])
+    assert set(sources) == {"OTLP_WIZARD_API_TOKEN", "OTLP_INGRESS_TOKEN"}
+    assert sources["OTLP_WIZARD_API_TOKEN"][0] != sources["OTLP_INGRESS_TOKEN"][0]
+
+
+def test_a_file_merged_over_the_base_keeps_its_receivers_and_extensions():
+    # Lists are replaced, so a file that names a pipeline's receivers or the extensions names the base's too.
+    base = yaml.safe_load((COMPOSE / "otel-collector.yaml").read_text())["service"]
+    for overlay in OVERLAYS:
+        service = yaml.safe_load(overlay.read_text())["service"]
+        assert set(base["extensions"]) <= set(service.get("extensions", base["extensions"])), overlay.name
+        for key, pipeline in service["pipelines"].items():
+            if key in base["pipelines"] and "receivers" in pipeline:
+                assert set(base["pipelines"][key]["receivers"]) <= set(pipeline["receivers"]), (overlay.name, key)
 
 
 def _post(path: str, body: dict) -> None:
@@ -109,6 +250,53 @@ def test_an_audit_row_and_a_trace_share_the_pseudonym():
     assert audit and span, f"audit={audit!r} span={span!r}"
     assert audit == span
     assert identity not in audit
+
+
+@pytest.mark.skipif(not _up(), reason="compose stack not running")
+def test_no_raw_identity_field_is_stored_however_a_record_lists_it():
+    # None of the raw values may be stored, in whatever way a record lists its fields.
+    trace_id = secrets.token_hex(16)
+    service = f"pseudonym-test-{secrets.token_hex(4)}"
+    resource = {"attributes": [_s("service.name", service)]}
+    raw = ("first@example.com", "second@example.com", "192.0.2.10", "192.0.2.77", "session-one", "session-two")
+    twice = [_s("enduser.id", raw[0]), _s("enduser.id", raw[1]),
+             _s("client.address", raw[2]), _s("client.address", raw[3]),
+             _s("gaik.session.id", raw[4]), _s("gaik.session.id", raw[5])]
+    _post("/v1/logs", {"resourceLogs": [{"resource": resource, "scopeLogs": [{"logRecords": [{
+        "traceId": trace_id,
+        "attributes": [_s("gaik.event.class", "audit"), _s("event.name", "auth.login"),
+                       _s("gaik.audit.outcome", "success"), *twice],
+    }]}]}]})
+    now = time.time_ns()
+    _post("/v1/traces", {"resourceSpans": [{"resource": resource, "scopeSpans": [{"spans": [{
+        "traceId": trace_id, "spanId": secrets.token_hex(8), "name": "chat", "kind": 3,
+        "startTimeUnixNano": str(now - 1_000_000), "endTimeUnixNano": str(now),
+        "attributes": [_s("gaik.event.class", "llm_call"), *twice],
+    }]}]}]})
+
+    deadline = time.monotonic() + 30
+    row = trace = None
+    while time.monotonic() < deadline and not (row and trace):
+        with psycopg.connect(READER) as conn:
+            row = conn.execute("SELECT actor_pseudo_id, client_address::text, attributes::text"
+                               " FROM collection.audit_events WHERE trace_id = %s", (trace_id,)).fetchone()
+        try:
+            trace = json.load(urllib.request.urlopen(f"{MLFLOW}/api/3.0/mlflow/traces/get?trace_id=tr-{trace_id}",
+                                                     timeout=5))["trace"]
+        except urllib.error.HTTPError as exc:
+            if exc.code != 404:
+                raise
+        time.sleep(1)
+
+    assert row and trace, f"row={row!r} trace={bool(trace)}"
+    stored = json.dumps(trace) + " ".join(str(value) for value in row)
+    assert [value for value in raw if value in stored] == []
+    # What is kept is the pseudonym and the masked address, once.
+    attributes = [a["key"] for a in trace["spans"][0]["attributes"]]
+    for key in ("enduser.pseudo.id", "client.address", "gaik.session.id"):
+        assert attributes.count(key) == 1, key
+    assert "enduser.id" not in attributes
+    assert "192.0.2.0" in stored and len(row[0]) == 64
 
 
 def _routes_module():

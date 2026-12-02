@@ -24,13 +24,25 @@ ${use_case_description}
 ## Setup
 
 ```bash
-# 1. Install dependencies
-pip install -r requirements.txt
+# 1. Install dependencies in a virtual environment
+python -m venv .venv
+source .venv/bin/activate
+# Windows: .venv\Scripts\activate.bat (Command Prompt) or .venv\Scripts\Activate.ps1 (PowerShell)
+python -m pip install -r requirements.txt
 
 # 2. Set up credentials
-cp .env.example .env
+cp .env.example .env             # Windows: copy .env.example .env
 # Edit .env and fill in the credentials for your config.yaml providers
 ```
+
+To run with another provider's key than the one `config.yaml` names (an OpenAI key
+for an Azure PoC, for example), change `provider` in each `stages` entry that names
+the old one and that the new provider can serve, set its `model` (and
+`transcription_model` or `embedding_model`, if the stage has one) to names the new
+provider serves, remove a `base_url` or `azure_endpoint` that points at the old
+provider, and fill in the new key in `.env`. An Azure deployment named after its
+model, such as `gpt-6-luna`, has the same model name on OpenAI; a custom deployment
+name does not. Audio transcription needs OpenAI or Azure.
 
 ---
 

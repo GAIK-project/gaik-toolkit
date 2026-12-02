@@ -169,6 +169,8 @@ export type WizardSession = {
    * to ask. Missing from an API older than the question, which is not asked.
    */
   recording?: SessionRecordingState;
+  /** The version of the wording that answer was given to (lib/recording-notice.ts). */
+  recordingNotice?: number;
   /** The gate reopened for a change that still waits for its new approval. */
   gateReopened?: GateReopened | null;
   /** How far the files the wizard has written reach, as wizard_api reads them
@@ -986,10 +988,17 @@ export function createSession(
  * Takes the session's recording answer, once, as wizard_api does: the same
  * answer again is fine, another one is refused.
  */
-export function answerRecording(id: string, answer: "stored" | "not_stored"): "ok" | "answered" | "missing" {
+export function answerRecording(
+  id: string,
+  answer: "stored" | "not_stored",
+  notice: number = 1,
+): "ok" | "answered" | "missing" {
   const s = getSession(id);
   if (!s) return "missing";
-  if (s.recording && s.recording !== "not_asked" && s.recording !== answer) return "answered";
+  const answered = !!s.recording && s.recording !== "not_asked";
+  if (answered && s.recording !== answer) return "answered";
+  // The wording is kept with the first answer, as wizard_api keeps it.
+  if (!answered) s.recordingNotice = notice;
   s.recording = answer;
   return "ok";
 }

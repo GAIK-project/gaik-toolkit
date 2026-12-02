@@ -121,8 +121,9 @@ def _claim(answer: str, label) -> str:
         cited = []
         for i, sentence in enumerate(sentences):
             if label in sentence:
-                # A label after the full stop cites the sentence before it.
-                if sentence.startswith(label) and i:
+                # Labels after the full stop cite the sentence before it.
+                before = _BRACKETED.sub("", sentence.split(label, 1)[0])
+                if i and re.fullmatch(r"[\s,;()]*", before):
                     cited.append(sentences[i - 1])
                 cited.append(sentence)
         if cited:

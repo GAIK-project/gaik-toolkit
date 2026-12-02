@@ -1758,10 +1758,12 @@ def _page_inputs(blueprint: Blueprint, pattern: str, ui_language: str) -> list[d
     input_types = list(_spec_list(blueprint.technical_spec, "input_types"))
     # A lookup may be declared as an upload artifact rather than an input type.
     # Generated outputs and packaged/static resources do not invite an upload.
-    for artifact in blueprint.artifacts.values():
-        known = _INPUT_KINDS.get(artifact.type.lower())
-        if artifact.source == "user_upload" and known and known[0] in reference_kinds:
-            input_types.append(artifact.type)
+    uploads = [a.type for a in blueprint.artifacts.values() if a.source == "user_upload"]
+    lookups = [t for t in uploads if _INPUT_KINDS.get(t.lower(), ("",))[0] in reference_kinds]
+    # A generic package that declares no input type takes any file: a lookup beside its
+    # other uploads must not narrow that to lookup files.
+    if has_primary or input_types or len(lookups) == len(uploads):
+        input_types.extend(lookups)
     for input_type in input_types:
         kind, suffixes = _INPUT_KINDS.get(str(input_type).lower(), ("file", []))
         # Keep the wired pattern's primary types and typed-text behavior intact.
@@ -1773,6 +1775,9 @@ def _page_inputs(blueprint: Blueprint, pattern: str, ui_language: str) -> list[d
             merged.extend(s for s in suffixes if s not in merged)
         else:
             found[kind] = entry(kind, suffixes, True)
+            if has_primary:
+                # A lookup beside the file the entrypoint works on, never in its place.
+                found[kind]["reference"] = True
     return list(found.values()) or [entry("file", [], True)]
 
 

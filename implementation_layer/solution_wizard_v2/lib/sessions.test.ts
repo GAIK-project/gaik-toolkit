@@ -14,9 +14,11 @@ const mockFns = vi.hoisted(() => ({
   recordRequirementAnswer: vi.fn(),
   updateBlueprint: vi.fn(),
   renameSession: vi.fn(),
+  answerRecording: vi.fn(),
 }));
 
 vi.mock("@/lib/mock-sessions", () => ({
+  answerRecording: mockFns.answerRecording,
   PHASE_COUNT: 13,
   GATE_STEPS,
   isGateStep,
@@ -165,6 +167,14 @@ describe("sessions.ts — mock mode (WIZARD_API_URL unset)", () => {
     expect(apiFns.apiGetPocFiles).not.toHaveBeenCalled();
   });
 
+  it("answerSessionRecording names the wording the mock store kept with the first answer", async () => {
+    // The same answer again, to a later wording: taken, and the first wording stands.
+    mockFns.answerRecording.mockReturnValue("ok");
+    mockFns.getSession.mockReturnValue({ id: "s1", recording: "stored", recordingNotice: 1 });
+    expect(await answerSessionRecording("s1", "stored", 2)).toEqual({ status: "ok", notice: 1 });
+    expect(mockFns.answerRecording).toHaveBeenCalledWith("s1", "stored", 2);
+  });
+
   it("createSession delegates to the mock store", async () => {
     mockFns.createSession.mockResolvedValue({ id: "s1" });
     await createSession("u1", "Demo");
@@ -261,8 +271,31 @@ describe("sessions.ts — wizard_api mode (WIZARD_API_URL set)", () => {
 
   it("answerSessionRecording says ok when the API took the answer", async () => {
     apiFns.apiAnswerRecording.mockResolvedValue(new Response("{}", { status: 200 }));
-    expect(await answerSessionRecording("s1", "stored")).toEqual({ status: "ok" });
-    expect(apiFns.apiAnswerRecording).toHaveBeenCalledWith("s1", "stored");
+    // An API that names no wording took the answer as it was sent.
+    expect(await answerSessionRecording("s1", "stored", 2)).toEqual({ status: "ok", notice: 2 });
+    expect(apiFns.apiAnswerRecording).toHaveBeenCalledWith("s1", "stored", 2);
+  });
+
+  it.each([
+    { sent: 2, standing: 1, notice: 1 },
+    { sent: 1, standing: 2, notice: 2 },
+    { sent: 2, standing: 7, notice: "unknown" },
+  ])(
+    "answerSessionRecording names the wording that stands ($standing) when the same answer was sent to another ($sent)",
+    async ({ sent, standing, notice }) => {
+      // The same answer given first elsewhere, to another wording: the API takes this one and
+      // says which wording stands, which decides whether the text is stored.
+      apiFns.apiAnswerRecording.mockResolvedValue(
+        new Response(JSON.stringify({ aiops_recording: "stored", aiops_notice_version: standing }), { status: 200 }),
+      );
+      expect(await answerSessionRecording("s1", "stored", sent)).toEqual({ status: "ok", notice });
+    },
+  );
+
+  it("answerSessionRecording answers the first wording when no version is named", async () => {
+    apiFns.apiAnswerRecording.mockResolvedValue(new Response("{}", { status: 200 }));
+    await answerSessionRecording("s1", "stored");
+    expect(apiFns.apiAnswerRecording).toHaveBeenCalledWith("s1", "stored", 1);
   });
 
   it("answerSessionRecording names the answer that stands when the API refuses another", async () => {
@@ -271,8 +304,48 @@ describe("sessions.ts — wizard_api mode (WIZARD_API_URL set)", () => {
         status: 409,
       }),
     );
-    expect(await answerSessionRecording("s1", "not_stored")).toEqual({ status: "answered", inForce: "stored" });
+    expect(await answerSessionRecording("s1", "not_stored")).toEqual({
+      status: "answered",
+      inForce: "stored",
+      notice: 1,
+    });
   });
+
+  it("answerSessionRecording names the wording the standing answer was given to", async () => {
+    apiFns.apiAnswerRecording.mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          detail: { error: "recording_answered", aiops_recording: "stored", aiops_notice_version: 2 },
+        }),
+        { status: 409 },
+      ),
+    );
+    expect(await answerSessionRecording("s1", "not_stored", 2)).toEqual({
+      status: "answered",
+      inForce: "stored",
+      notice: 2,
+    });
+  });
+
+  it.each([3, 7])(
+    "answerSessionRecording says so when the standing answer was given to a wording it does not know (%d)",
+    async (version) => {
+      // A newer API: version 1 here would say "the text of messages is not stored" of a wording nobody read.
+      apiFns.apiAnswerRecording.mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            detail: { error: "recording_answered", aiops_recording: "stored", aiops_notice_version: version },
+          }),
+          { status: 409 },
+        ),
+      );
+      expect(await answerSessionRecording("s1", "not_stored", 2)).toEqual({
+        status: "answered",
+        inForce: "stored",
+        notice: "unknown",
+      });
+    },
+  );
 
   it.each([404, 500])("answerSessionRecording fails on a %s, and when the API cannot be reached", async (status) => {
     apiFns.apiAnswerRecording.mockResolvedValue(new Response("", { status }));

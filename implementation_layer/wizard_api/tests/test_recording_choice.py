@@ -272,6 +272,60 @@ def test_a_chat_turn_answers_and_counts_its_cost_whether_or_not_it_is_stored(
 
 @requires_postgres
 @pytest.mark.parametrize("answer", ["stored", "not_stored"])
+def test_with_text_switched_on_the_answer_decides_whether_a_turns_text_leaves(
+    client, monkeypatch, exported, answer
+):
+    # The web app's way: the session starts unasked, its chat asks under the notice
+    # that names the text, and the user presses one of the two answers.
+    from wizard_api.services import agent_service
+
+    async def fake_get_or_create_session(session_id, output_dir, locale=None, **kwargs):
+        return {"lock": asyncio.Lock(), "turn_results": []}
+
+    async def fake_stream_turn_for(agent, message, parts):
+        agent["turn_results"].append(("turn", _query(0.25)))
+        parts.append("The reply about invoices.")
+        yield agent_service.sse({"delta": "The reply about invoices."})
+        yield agent_service.sse({"done": True})
+
+    monkeypatch.setattr(agent_service, "get_or_create_session", fake_get_or_create_session)
+    monkeypatch.setattr(agent_service, "stream_turn_for", fake_stream_turn_for)
+    monkeypatch.setenv("WIZARD_AIOPS_RECORD_TEXT", "1")
+    sid = _create(client, None)
+    headers = {"X-Wizard-User-Id": "rec-user"}
+    given = client.post(
+        f"/sessions/{sid}/recording",
+        json={"aiops_recording": answer, "notice_version": 2},
+        headers=headers,
+    )
+    assert given.status_code == 200
+
+    reply = client.post(
+        f"/sessions/{sid}/chat", json={"message": "Our secret question"}, headers=headers
+    )
+
+    # The user gets the reply either way.
+    assert "The reply about invoices." in reply.text
+    spans = exported()
+    if answer == "stored":
+        (turn,) = [s for s in spans if s.name == "wizard.turn"]
+        assert "Our secret question" in turn.attributes["mlflow.spanInputs"]
+        assert "The reply about invoices." in turn.attributes["mlflow.spanOutputs"]
+        # Nowhere but the turn and the chat request.
+        assert sorted(set(_mentions(spans, "Our secret question"))) == [
+            "POST /sessions/{session_id}/chat",
+            "wizard.turn",
+        ]
+    else:
+        # Nothing of the session leaves: no span, no id, no text.
+        assert _mentions(spans, sid) == []
+        assert _mentions(spans, "Our secret question") == []
+        assert _mentions(spans, "The reply about invoices.") == []
+        assert [s.name for s in spans if s.name == "wizard.turn"] == []
+
+
+@requires_postgres
+@pytest.mark.parametrize("answer", ["stored", "not_stored"])
 def test_a_gate_is_approved_whether_or_not_the_session_is_stored(client, exported, answer):
     from helpers import write_gate_artifacts
 
@@ -354,8 +408,9 @@ def test_a_session_that_was_not_asked_takes_its_answer_once(client, answer):
     )
     assert changed.status_code == 409
     assert changed.json()["detail"]["error"] == "recording_answered"
-    # The refusal says which answer stands.
+    # The refusal says which answer stands, and which notice it was given to.
     assert changed.json()["detail"]["aiops_recording"] == answer
+    assert changed.json()["detail"]["aiops_notice_version"] == 1
     assert client.get(f"/sessions/{sid}", headers=headers).json()["aiops_recording"] == answer
 
 
@@ -430,9 +485,193 @@ def test_an_answer_that_lost_the_race_is_not_taken(client, db_session):
 def test_the_session_export_says_what_was_answered(client, db_session):
     from wizard_api.services import session_export, session_service
 
-    sid = uuid.UUID(_create(client, "not_stored"))
-    record = session_export.session_record(session_service.get_session(db_session, sid))
+    # Answered under the second notice: the column's default (1) would not pass.
+    sid = _create(client, None)
+    given = client.post(
+        f"/sessions/{sid}/recording",
+        json={"aiops_recording": "not_stored", "notice_version": 2},
+        headers={"X-Wizard-User-Id": "rec-user"},
+    )
+    assert given.status_code == 200
+    db_session.expire_all()
+    record = session_export.session_record(session_service.get_session(db_session, uuid.UUID(sid)))
     assert record["aiops_recording"] == "not_stored"
+    assert record["aiops_notice_version"] == 2
+
+
+@requires_postgres
+def test_the_answer_keeps_the_version_of_the_notice_it_was_given_to(client):
+    sid = _create(client, None)
+    headers = {"X-Wizard-User-Id": "rec-user"}
+    assert client.get(f"/sessions/{sid}", headers=headers).json()["aiops_notice_version"] == 1
+
+    given = client.post(
+        f"/sessions/{sid}/recording",
+        json={"aiops_recording": "stored", "notice_version": 2},
+        headers=headers,
+    )
+
+    assert given.status_code == 200
+    assert given.json()["aiops_notice_version"] == 2
+    assert client.get(f"/sessions/{sid}", headers=headers).json()["aiops_notice_version"] == 2
+
+
+@requires_postgres
+def test_a_refused_answer_is_told_the_notice_the_standing_one_was_given_to(client):
+    # So the page can say whether the session's text is stored.
+    sid = _create(client, None)
+    headers = {"X-Wizard-User-Id": "rec-user"}
+    client.post(
+        f"/sessions/{sid}/recording",
+        json={"aiops_recording": "stored", "notice_version": 2},
+        headers=headers,
+    )
+
+    refused = client.post(
+        f"/sessions/{sid}/recording",
+        json={"aiops_recording": "not_stored", "notice_version": 2},
+        headers=headers,
+    )
+
+    assert refused.status_code == 409
+    assert refused.json()["detail"]["aiops_recording"] == "stored"
+    assert refused.json()["detail"]["aiops_notice_version"] == 2
+
+
+@requires_postgres
+def test_an_answer_that_names_no_notice_was_given_to_the_first_one(client):
+    # A page rendered before the notice changed sends no version: its user read
+    # that message text is not stored.
+    sid = _create(client, None)
+    headers = {"X-Wizard-User-Id": "rec-user"}
+
+    given = client.post(
+        f"/sessions/{sid}/recording", json={"aiops_recording": "stored"}, headers=headers
+    )
+
+    assert given.json()["aiops_notice_version"] == 1
+
+
+@requires_postgres
+def test_the_same_answer_to_a_later_notice_does_not_change_what_was_agreed(client):
+    sid = _create(client, None)
+    headers = {"X-Wizard-User-Id": "rec-user"}
+    client.post(f"/sessions/{sid}/recording", json={"aiops_recording": "stored"}, headers=headers)
+
+    again = client.post(
+        f"/sessions/{sid}/recording",
+        json={"aiops_recording": "stored", "notice_version": 2},
+        headers=headers,
+    )
+
+    # The same answer is accepted as before, and the first notice still stands.
+    assert again.status_code == 200
+    assert again.json()["aiops_notice_version"] == 1
+
+
+@requires_postgres
+@pytest.mark.parametrize("version", [0, 3, 7])
+def test_a_notice_version_nobody_was_shown_is_refused(client, version):
+    # Below the first, or later than the newest notice there is.
+    headers = {"X-Wizard-User-Id": "rec-user"}
+    sid = _create(client, None)
+
+    refused = client.post(
+        f"/sessions/{sid}/recording",
+        json={"aiops_recording": "stored", "notice_version": version},
+        headers=headers,
+    )
+    created = client.post(
+        "/sessions",
+        json={
+            "user_id": "rec-user",
+            "title": "T",
+            "aiops_recording": "stored",
+            "aiops_notice_version": version,
+        },
+        headers=headers,
+    )
+
+    assert refused.status_code == 422
+    assert created.status_code == 422
+    # The refused answer was not taken: the session is still to be asked.
+    assert client.get(f"/sessions/{sid}", headers=headers).json()["aiops_recording"] == "not_asked"
+
+
+@requires_postgres
+def test_a_session_created_with_its_answer_keeps_the_notice_version_given(client):
+    headers = {"X-Wizard-User-Id": "rec-user"}
+    body = {"user_id": "rec-user", "title": "T", "aiops_notice_version": 2}
+
+    answered = client.post("/sessions", json={**body, "aiops_recording": "stored"}, headers=headers)
+    # Without an answer the chat still asks, and that answer names its own notice.
+    not_asked = client.post("/sessions", json=body, headers=headers)
+
+    assert answered.json()["aiops_notice_version"] == 2
+    assert not_asked.json()["aiops_notice_version"] == 1
+
+
+@requires_postgres
+def test_an_answer_to_a_later_notice_is_taken_only_from_a_request_that_names_its_user(client):
+    # The service token alone: nobody checked the caller against the session's
+    # owner, so it cannot say the owner agreed to more than the first notice.
+    sid = _create(client, None)
+
+    answered = client.post(
+        f"/sessions/{sid}/recording", json={"aiops_recording": "stored", "notice_version": 2}
+    )
+    created = client.post(
+        "/sessions",
+        json={
+            "user_id": "rec-user",
+            "title": "T",
+            "aiops_recording": "stored",
+            "aiops_notice_version": 2,
+        },
+    )
+
+    for refused in (answered, created):
+        assert refused.status_code == 400
+        assert refused.json()["detail"]["error"] == "notice_needs_user"
+    # The session is still to be asked, and its owner's own answer is taken.
+    headers = {"X-Wizard-User-Id": "rec-user"}
+    assert client.get(f"/sessions/{sid}", headers=headers).json()["aiops_recording"] == "not_asked"
+    own = client.post(
+        f"/sessions/{sid}/recording",
+        json={"aiops_recording": "stored", "notice_version": 2},
+        headers=headers,
+    )
+    assert own.status_code == 200
+    assert own.json()["aiops_notice_version"] == 2
+
+
+@requires_postgres
+@pytest.mark.parametrize("answer", ["stored", "not_stored"])
+def test_an_answer_to_the_first_notice_is_still_taken_without_a_named_user(client, answer):
+    # A test driver or an older caller with the service token alone: as before.
+    sid = _create(client, None)
+
+    answered = client.post(f"/sessions/{sid}/recording", json={"aiops_recording": answer})
+    created = client.post(
+        "/sessions", json={"user_id": "rec-user", "title": "T", "aiops_recording": answer}
+    )
+
+    assert answered.status_code == 200
+    assert answered.json()["aiops_notice_version"] == 1
+    assert created.status_code == 201
+    assert created.json()["aiops_notice_version"] == 1
+
+
+def test_text_may_be_stored_only_for_a_stored_answer_to_a_notice_that_named_it():
+    from wizard_api.session_state import text_may_be_stored
+
+    assert text_may_be_stored("stored", 2)
+    assert not text_may_be_stored("stored", 1)
+    # A later number is not by itself a yes to text: what a notice says is listed.
+    assert not text_may_be_stored("stored", 3)
+    assert not text_may_be_stored("stored", 0)
+    assert not text_may_be_stored("not_stored", 2)
+    assert not text_may_be_stored("not_asked", 2)
 
 
 def test_fastapi_adds_no_exporters_of_its_own_from_the_environment():
@@ -501,3 +740,55 @@ def test_a_gate_reopened_outside_a_request_stays_in_the_pod_unless_the_session_i
     assert gate.name == "wizard.gate"
     assert gate.attributes["gaik.session.id"] == stored
     assert _mentions(exported(), unknown) == []
+
+
+def test_a_stored_sessions_request_spans_carry_no_file_name_or_query_value(exported):
+    """``url.path`` is the route's template and ``url.query`` keeps names only."""
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    app = FastAPI(telemetry={"auto_configure": False})
+
+    @app.delete("/sessions/{session_id}/poc/input/{filename}")
+    def remove_input(session_id: str, filename: str) -> dict:
+        return {}
+
+    @app.get("/sessions/{session_id}/poc/file")
+    def read_file(session_id: str, path: str) -> dict:
+        return {}
+
+    @app.get("/sessions")
+    def list_sessions(user_id: str) -> list:
+        return []
+
+    app.add_middleware(telemetry.SessionPathMiddleware)
+    sid = str(uuid.uuid4())
+    owner = "o_" + "a" * 32
+    telemetry.recording.allow(sid)
+    try:
+        with TestClient(app) as client:
+            client.delete(f"/sessions/{sid}/poc/input/Firstname_Lastname_payslip.pdf")
+            client.get(f"/sessions/{sid}/poc/file", params={"path": "sample_input/Lastname_cv.pdf"})
+            client.get("/sessions", params={"user_id": owner})
+            client.get(f"/sessions/{sid}/no/such/Firstname_route")
+    finally:
+        telemetry.recording.forget(sid)
+
+    spans = {s.name: s.attributes for s in exported() if "url.path" in (s.attributes or {})}
+    assert spans["DELETE /sessions/{session_id}/poc/input/{filename}"]["url.path"] == (
+        "/sessions/{session_id}/poc/input/{filename}"
+    )
+    read = spans["GET /sessions/{session_id}/poc/file"]
+    assert read["url.path"] == "/sessions/{session_id}/poc/file"
+    assert read["url.query"] == "path="
+    assert spans["GET /sessions"]["url.query"] == "user_id="
+    for text in ("Lastname", sid, owner):
+        assert [n for n in _mentions(exported(), text) if "no/such" not in n] == []
+    # A path that matched no route keeps its shape, without the session id.
+    (unmatched,) = [a for a in spans.values() if "/no/such/" in a["url.path"]]
+    assert unmatched["url.path"] == "/sessions/{session_id}/no/such/Firstname_route"
+
+
+def test_query_names_only_drops_every_value():
+    assert telemetry.query_names_only(b"path=a%2Fb.pdf&user_id=o_1&flag") == "path=&user_id=&flag="
+    assert telemetry.query_names_only("") == ""
