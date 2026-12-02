@@ -299,3 +299,43 @@ def test_an_env_value_never_names_a_credential(provider_config, monkeypatch, nam
 
     with pytest.raises(ValueError, match="names a credential"):
         provider_config.get_stage_config(config, "answer")
+
+
+# ---------------------------------------------------------------------------
+# a stage whose provider has no key
+# ---------------------------------------------------------------------------
+
+
+def test_a_missing_key_names_config_yaml_and_the_provider_whose_key_is_set(
+    provider_config, monkeypatch
+):
+    """An Azure PoC run with only an OpenAI key: the error says where to switch."""
+    monkeypatch.delenv("AZURE_API_KEY", raising=False)
+    monkeypatch.delenv("AZURE_ENDPOINT", raising=False)
+    monkeypatch.setenv("OPENAI_API_KEY", "k")
+
+    def get_llm_config(provider, **settings):
+        raise ValueError("AZURE_API_KEY not found in environment; provide 'api_key' explicitly")
+
+    provider_config.get_stage_config.__globals__["get_llm_config"] = get_llm_config
+    config = {"stages": {"parser": {"provider": "azure", "model": "gpt-6-luna"}}}
+
+    with pytest.raises(ValueError) as caught:
+        provider_config.get_stage_config(config, "parser")
+
+    message = str(caught.value)
+    assert "stages.parser.provider in config.yaml is 'azure'" in message
+    assert "AZURE_API_KEY is not set" in message
+    assert "change provider to openai" in message
+    assert len(message.splitlines()[0]) <= 200  # poc_output.short_error prints 200
+
+
+def test_another_error_from_the_provider_is_raised_as_it_is(provider_config):
+    def get_llm_config(provider, **settings):
+        raise ValueError("model_family is not valid")
+
+    provider_config.get_stage_config.__globals__["get_llm_config"] = get_llm_config
+    config = {"stages": {"parser": {"provider": "azure"}}}
+
+    with pytest.raises(ValueError, match="^model_family is not valid$"):
+        provider_config.get_stage_config(config, "parser")

@@ -24,13 +24,21 @@ ${use_case_description}
 ## Setup
 
 ```bash
-# 1. Install dependencies
-pip install -r requirements.txt
+# 1. Install dependencies in a virtual environment
+python -m venv .venv
+source .venv/bin/activate        # Windows: .venv\Scripts\activate
+python -m pip install -r requirements.txt
 
 # 2. Set up credentials
-cp .env.example .env
+cp .env.example .env             # Windows PowerShell: Copy-Item .env.example .env
 # Edit .env and fill in the credentials for your config.yaml providers
 ```
+
+To run with another provider's key than the one `config.yaml` names (an OpenAI key
+for an Azure PoC, for example), change `provider` in every `stages` entry, set `model`
+to a model that provider serves, and fill in that provider's key in `.env`. An Azure
+deployment named after its model, such as `gpt-6-luna`, has the same model name on
+OpenAI; a custom deployment name does not. Audio transcription needs OpenAI or Azure.
 
 ---
 

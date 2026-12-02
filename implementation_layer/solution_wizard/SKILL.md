@@ -376,7 +376,7 @@ python scripts/generate_schema.py \
     --model <extraction model or deployment>
 ```
 
-Add `--base-url` for `openai_compatible` or LiteLLM. Without `--provider` the script uses Azure; if the provider is still `"configurable"` or unknown, ask before this paid call. The model must support structured output (see Phase 6, step 8).
+Add `--base-url` for `openai_compatible` or LiteLLM. Without `--provider` the script uses Azure; if the provider is still `"configurable"` or unknown, ask before this paid call. The model must support structured output (see Phase 6, step 8). When the provider's key is not in this environment (the web wizard's server holds only the Azure credentials, `AZURE_*`), the script stops with `<KEY> not found in environment` before any call: run it once more with `--provider azure` and no `--model`, tell the user the schema was generated on the server's Azure deployment, and keep the case's own provider in `models`. The schema does not depend on the provider that generated it, and the PoC still runs on the user's provider with the user's key. Do not retry on Azure when the blueprint allows no external model API (`governance`) or the provider is a self-hosted endpoint: stop and tell the user instead. Never ask the user to paste a key into the conversation; a key belongs only in the PoC's `.env` on the machine that runs it.
 
 This calls the GAIK `SchemaGenerator` once and writes these files:
 - `poc/schemas/output_schema.py` -- the generated Pydantic model

@@ -178,6 +178,43 @@ def _on_azure(stage: str, provider: str, settings: dict) -> dict:
     return get_llm_config("azure", **kept)
 
 
+#: The key variables gaik reads for the providers a user most often brings.
+_KEY_VARIABLES = {
+    "openai": ("OPENAI_API_KEY",),
+    "azure": ("AZURE_API_KEY",),
+    "aitta": ("AITTA_API_KEY", "AITTA_API_TOKEN", "AITTA_TOKEN"),
+    "google": ("GOOGLE_API_KEY", "GEMINI_API_KEY"),
+    "anthropic": ("ANTHROPIC_API_KEY",),
+}
+
+
+def _missing_key_message(stage: str, provider: str, error: Exception) -> str | None:
+    """One line that says where the stage's provider is chosen, or None for another error.
+
+    gaik's own message names only the variable, so a user who has another provider's
+    key in .env (an OpenAI key for an Azure PoC) does not learn that config.yaml picks
+    the provider. Kept short: the run prints the first 200 characters.
+    """
+    text = str(error)
+    if "not found in environment" not in text:
+        return None
+    missing = text.split(" not found", 1)[0]
+    message = (
+        f"stages.{stage}.provider in config.yaml is {provider!r}, but {missing} is not set."
+    )
+    others = [
+        name
+        for name, variables in _KEY_VARIABLES.items()
+        if name != provider and any(os.environ.get(v, "").strip() for v in variables)
+    ]
+    if others:
+        message += (
+            f" A key for {others[0]} is set: change provider to {others[0]} in every stage"
+            " (and the model to one it serves)."
+        )
+    return message
+
+
 #: Settings that name the chat endpoint a model or deployment name belongs to.
 _CHAT_ADDRESS_SETTINGS = ("base_url", "azure_endpoint")
 #: Settings that describe a borrowed chat model: a custom Azure deployment name needs its
@@ -274,6 +311,9 @@ def get_stage_config(config: dict, stage: str) -> dict:
         elif _azure_instead(config, provider, exc):
             result = _on_azure(stage, provider, settings)
         else:
+            message = _missing_key_message(stage, provider, exc)
+            if message:
+                raise ValueError(message) from exc
             raise
     if stage == "embedding" and not result.get("embedding_model"):
         raise ValueError("Configure an embedding model served by stages.embedding.provider.")
