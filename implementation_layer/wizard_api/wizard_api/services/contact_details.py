@@ -54,7 +54,7 @@ _WHOLE_INTERNATIONAL = 11
 # The last part of the domain is letters: next@15.0.3 is a package, not an address.
 _EMAIL = re.compile(r"[\w.+-]{1,64}@[\w-]+(?:\.[\w-]+)*\.[^\W\d_]{2,}(?![\d_])")
 
-_SPACE = r"[    ]"
+_SPACE = r"[ \u00a0\u2009\u202f]"
 
 # What is kept although it may start with 0 and has digits in groups, tried before a
 # phone number at each place: dates and times, a Finnish business ID, an amount. Not

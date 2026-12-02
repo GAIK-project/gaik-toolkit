@@ -80,7 +80,14 @@ def test_text_without_an_address_is_unchanged(text):
         "+358 (0)40 123 4567",
         "+358-40-1234567",
         "00358 40 123 4567",
-        "040 123 4567",  # with no-break spaces, as a phone or a word processor writes it
+        # with the spaces a phone or a word processor writes: no-break, thin, narrow no-break
+        "040\u00a0123\u00a04567",
+        "040\u2009123\u20094567",
+        "040\u202f123\u202f4567",
+        "+358\u202f40\u202f123\u202f4567",
+        "040–1234567",  # an en dash, as a word processor makes of a hyphen
+        "040/123/4567",
+        "040.1234567",
         # Finnish landlines
         "09 123 4567",
         "(09) 123 4567",
@@ -224,6 +231,8 @@ def test_a_phone_number_is_removed_where_it_stands(text, cleaned):
         "112",
         "040 123",
         "040 12 3",
+        "09 1234",  # six digits: one too few
+        "+358 12",
         "sivu 12, rivi 4",
         "3 x 5 = 15",
     ],
