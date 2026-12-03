@@ -17,8 +17,10 @@ import math
 import os
 import re
 import subprocess
+import sys
 import tempfile
 import time
+from array import array
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -58,6 +60,9 @@ TRANSCRIPTION_CHUNK_SECONDS = 8
 # A synthetic sentence for the text-to-speech check, about two seconds spoken.
 TTS_TEXT = "Tämä on GAIKin julkaisutarkistus."
 TTS_MIN_SECONDS = 1.0
+# Root mean square of the decoded 16-bit samples: about -50 dBFS. Speech is near
+# -20 dBFS (over 3 000); decoded silence is 0.
+TTS_MIN_RMS = 100
 
 
 def backend_config(config: dict, provider: str, backend: str) -> dict:
@@ -301,17 +306,43 @@ def transcription_check(config, transcription_model, budget, work_dir) -> dict:
     }
 
 
-def _mp3_seconds(audio: bytes, work_dir: Path) -> float:
-    """Seconds of audio that ffmpeg's MP3 demuxer decodes from ``audio``; 0.0 for none.
+def _mp3_speech(audio: bytes, work_dir: Path) -> tuple[float, float]:
+    """Seconds and loudness (root mean square of the 16-bit samples) of ``audio`` as MP3.
 
-    The demuxer is forced, so audio in another format (AAC, WAV) or bytes that only
-    start like an MP3 decode to nothing.
+    ffprobe must find an MP3 file with one MP3 audio stream, so another container (WAV,
+    even with MP3 frames inside) or codec (AAC) gives (0.0, 0.0). The decode forces the
+    MP3 demuxer as well, so bytes that only start like an MP3 decode to nothing.
     """
     from gaik.software_components.input_limits import media_input_args
     from pydub import AudioSegment
 
     path = Path(work_dir) / "speech.mp3"
     path.write_bytes(audio)
+    probed = subprocess.run(
+        [
+            "ffprobe",
+            "-v",
+            "error",
+            "-show_entries",
+            "format=format_name:stream=codec_name,codec_type",
+            "-of",
+            "json",
+            *media_input_args(path),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    if probed.returncode != 0:
+        return 0.0, 0.0
+    info = json.loads(probed.stdout)
+    audio_codecs = [
+        stream.get("codec_name")
+        for stream in info.get("streams", [])
+        if stream.get("codec_type") == "audio"
+    ]
+    if info.get("format", {}).get("format_name") != "mp3" or audio_codecs != ["mp3"]:
+        return 0.0, 0.0
     decoded = subprocess.run(
         [
             AudioSegment.converter,
@@ -334,22 +365,35 @@ def _mp3_seconds(audio: bytes, work_dir: Path) -> float:
         capture_output=True,
         timeout=60,
     )
+    if decoded.returncode != 0 or not decoded.stdout:
+        return 0.0, 0.0
+    samples = array("h", decoded.stdout)
+    if sys.byteorder == "big":
+        samples.byteswap()
+    rms = math.sqrt(sum(sample * sample for sample in samples) / len(samples))
     # 16-bit mono samples at 16 kHz: 32 000 bytes a second.
-    return len(decoded.stdout) / 32_000 if decoded.returncode == 0 else 0.0
+    return len(decoded.stdout) / 32_000, rms
 
 
 def _endpoint_deployment(url: str) -> str | None:
-    """The deployment an Azure ``.../deployments/{name}/audio/speech`` URL names, or None."""
-    match = re.search(r"/deployments/([^/]+)/", urlsplit(url).path)
+    """The deployment an Azure ``.../deployments/{name}/audio/speech`` URL names, or None.
+
+    The URL is read as requests sends it: requests decodes escaped letters first, so
+    ``d%65ployments`` reaches Azure as ``deployments``.
+    """
+    from requests.utils import requote_uri
+
+    match = re.search(r"/deployments/([^/]+)/", urlsplit(requote_uri(url)).path)
     return unquote(match.group(1)) if match else None
 
 
 def tts_check(config, tts_model, budget, work_dir) -> dict:
     """Speak a synthetic sentence with a TextToSpeech built without a voice, as a user
-    builds it, and check that it came back as decodable MP3 speech (ffmpeg, as for the
-    transcription check). Azure also needs TTS_ENDPOINT, the speech URL of the
-    ``tts_model`` deployment: Azure answers from the deployment in the URL, so a URL
-    that names another one fails. Returns a sanitized observation, without the audio."""
+    builds it, and check that it came back as an MP3 file that decodes to sound, not
+    silence (ffprobe and ffmpeg, as for the transcription check). Azure also needs
+    TTS_ENDPOINT, the speech URL of the ``tts_model`` deployment: Azure answers from
+    the deployment in the URL, so a URL that names another one fails. Returns a
+    sanitized observation, without the audio."""
     from gaik.software_components.text_to_speech import TextToSpeech
 
     speaker = TextToSpeech(api_config=config, model=tts_model)
@@ -359,9 +403,11 @@ def tts_check(config, tts_model, budget, work_dir) -> dict:
             raise AssertionError("TTS_ENDPOINT names another deployment than the TTS model")
     budget.count()
     result = speaker.synthesize(TTS_TEXT)
-    seconds = _mp3_seconds(result.audio_bytes, work_dir)
+    seconds, rms = _mp3_speech(result.audio_bytes, work_dir)
     if seconds < TTS_MIN_SECONDS:
         raise AssertionError("TextToSpeech did not return MP3 speech")
+    if rms < TTS_MIN_RMS:
+        raise AssertionError("TextToSpeech returned silence")
     return {
         "voice": result.voice,
         "instructions_sent": result.instructions is not None,

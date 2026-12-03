@@ -239,8 +239,9 @@ def test_selected_tts_model_is_required_in_result():
 _SPEECH_URL = "https://speech.example.test/openai/deployments/{}/audio/speech?api-version=v"
 
 
-def _fake_azure_speech(monkeypatch, deployment="tts-hd", seconds=2.0) -> list[dict]:
-    """Answer the Azure speech POST with stand-in audio that decodes to ``seconds``."""
+def _fake_azure_speech(monkeypatch, deployment="tts-hd", seconds=2.0, rms=3000.0) -> list[dict]:
+    """Answer the Azure speech POST with stand-in audio that decodes to ``seconds`` of
+    sound at ``rms``."""
     import gaik.software_components.text_to_speech.text_to_speech as tts_module
 
     monkeypatch.setenv("TTS_ENDPOINT", _SPEECH_URL.format(deployment))
@@ -251,7 +252,7 @@ def _fake_azure_speech(monkeypatch, deployment="tts-hd", seconds=2.0) -> list[di
         return SimpleNamespace(raise_for_status=lambda: None, content=b"audio")
 
     monkeypatch.setattr(tts_module.requests, "post", post)
-    monkeypatch.setattr(smoke, "_mp3_seconds", lambda audio, work_dir: seconds)
+    monkeypatch.setattr(smoke, "_mp3_speech", lambda audio, work_dir: (seconds, rms))
     return payloads
 
 
@@ -277,9 +278,12 @@ def test_tts_check_speaks_without_a_voice_and_keeps_no_audio(
     assert observation == {"voice": voice, "instructions_sent": instructions, "audio_seconds": 2.0}
 
 
-def test_tts_check_fails_without_mp3_speech(monkeypatch, tmp_path):
-    _fake_azure_speech(monkeypatch, seconds=0.0)
-    with pytest.raises(AssertionError, match="MP3 speech"):
+@pytest.mark.parametrize(
+    ("seconds", "rms", "error"), [(0.0, 0.0, "MP3 speech"), (2.0, 0.0, "silence")]
+)
+def test_tts_check_fails_without_mp3_speech(monkeypatch, tmp_path, seconds, rms, error):
+    _fake_azure_speech(monkeypatch, seconds=seconds, rms=rms)
+    with pytest.raises(AssertionError, match=error):
         _tts_check("tts-hd", tmp_path)
 
 
@@ -290,6 +294,13 @@ def test_tts_check_refuses_a_speech_url_of_another_deployment(monkeypatch, tmp_p
     with pytest.raises(AssertionError, match="another deployment"):
         _tts_check("tts-hd", tmp_path, budget)
     assert payloads == [] and budget.calls == 0
+    # requests decodes an escaped letter before it sends the URL, so the check does too.
+    escaped = "https://speech.example.test/openai/d%65ployments/tts-old/audio/speech"
+    monkeypatch.setenv("TTS_ENDPOINT", escaped)
+    with pytest.raises(AssertionError, match="another deployment"):
+        _tts_check("tts-hd", tmp_path, budget)
+    assert payloads == [] and budget.calls == 0
+    assert smoke._endpoint_deployment(_SPEECH_URL.format("tts%2Dhd")) == "tts-hd"
     # A URL without a deployment segment, or the same name in other case, is accepted.
     assert smoke._endpoint_deployment("https://x.test/openai/v1/audio/speech") is None
     assert smoke._endpoint_deployment(_SPEECH_URL.format("TTS-HD")) == "TTS-HD"
@@ -301,8 +312,8 @@ def _ffmpeg_audio(tmp_path, *output):
     """Two seconds of a tone, encoded by ffmpeg with ``output`` options."""
     import shutil
 
-    if not shutil.which("ffmpeg"):
-        pytest.skip("ffmpeg is not on PATH")
+    if not (shutil.which("ffmpeg") and shutil.which("ffprobe")):
+        pytest.skip("ffmpeg or ffprobe is not on PATH")
     path = tmp_path / "tone"
     made = subprocess.run(
         ["ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-f", "lavfi"]
@@ -314,13 +325,19 @@ def _ffmpeg_audio(tmp_path, *output):
     return path.read_bytes()
 
 
-def test_mp3_seconds_decodes_mp3_and_nothing_else(tmp_path):
-    mp3 = _ffmpeg_audio(tmp_path, "-f", "mp3")
-    assert smoke._mp3_seconds(mp3, tmp_path) == pytest.approx(2.0, abs=0.1)
-    # AAC passes a frame-sync check, and an ID3 tag alone looks like an MP3.
+def test_mp3_speech_reads_an_mp3_file_and_nothing_else(tmp_path):
+    seconds, rms = smoke._mp3_speech(_ffmpeg_audio(tmp_path, "-f", "mp3"), tmp_path)
+    assert seconds == pytest.approx(2.0, abs=0.1) and rms > smoke.TTS_MIN_RMS
+    # Silence decodes, but below the loudness the check asks for.
+    silence = _ffmpeg_audio(tmp_path, "-af", "volume=0", "-f", "mp3")
+    seconds, rms = smoke._mp3_speech(silence, tmp_path)
+    assert seconds == pytest.approx(2.0, abs=0.1) and rms < smoke.TTS_MIN_RMS
+    # AAC passes a frame-sync check, a WAV file can carry MP3 frames that the forced MP3
+    # demuxer decodes, and an ID3 tag alone looks like an MP3.
     aac = _ffmpeg_audio(tmp_path, "-c:a", "aac", "-f", "adts")
-    assert smoke._mp3_seconds(aac, tmp_path) == 0.0
-    assert smoke._mp3_seconds(b"ID3" + bytes(2048), tmp_path) == 0.0
+    mp3_in_wav = _ffmpeg_audio(tmp_path, "-c:a", "libmp3lame", "-f", "wav")
+    for other in (aac, mp3_in_wav, b"ID3" + bytes(2048)):
+        assert smoke._mp3_speech(other, tmp_path) == (0.0, 0.0)
 
 
 def test_a_run_without_a_tts_model_says_tts_is_not_configured(monkeypatch):
