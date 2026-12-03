@@ -116,8 +116,9 @@ _CACHE_ATTRIBUTES = {
 #: The open ``llm_span`` of this thread or task, for ``record_request``.
 _current_call: ContextVar[LLMCallSpan | None] = ContextVar("gaik_llm_call", default=None)
 
-#: The module run open in this thread or task; its calls carry the module's name.
-_current_run: ContextVar[ModuleRun | None] = ContextVar("gaik_module_run", default=None)
+#: The module run open in this thread or task, as the ``ModuleRun.active`` block that
+#: made it current; its calls carry the module's name while that block is open.
+_current_run: ContextVar[_Activation | None] = ContextVar("gaik_module_run", default=None)
 
 #: The component the calls of this thread or task are made for, where a call does not say.
 _current_component: ContextVar[str | None] = ContextVar("gaik_component", default=None)
@@ -585,7 +586,6 @@ class ModuleRun:
         self._in_trace = _in_a_trace(span)
         self._guard = threading.Lock()
         self._ended = False
-        self._entered = 0  # the ``active`` blocks open now, in any thread
 
     @property
     def module(self) -> str:
@@ -599,13 +599,14 @@ class ModuleRun:
 
     @property
     def in_use(self) -> bool:
-        """Whether the run is current somewhere right now: calls made there are its calls.
+        """Whether the run is current here, in this thread or task: calls made here are its calls.
 
         True inside the block that opened it, in a thread bound to it and while
-        a stream it passed on produces a chunk. False afterwards, also in a
-        context that was copied while the run was open and still holds it.
+        a stream it passed on produces a chunk, each in its own context. False
+        afterwards, also in a context that was copied while the run was open
+        and still holds it, even while another thread has the run current.
         """
-        return self._entered > 0
+        return _open_run() is self
 
     @property
     def recorded(self) -> bool:
@@ -635,9 +636,8 @@ class ModuleRun:
         the run's span, also after that span has ended. The block's exception
         passes through unchanged and unrecorded; ``fail`` records it.
         """
-        token = _current_run.set(self)
-        with self._guard:
-            self._entered += 1
+        activation = _Activation(self)
+        token = _current_run.set(activation)
         scope = _current(self._span)
         try:
             scope.__enter__()
@@ -652,8 +652,7 @@ class ModuleRun:
         else:
             _leave(scope, None)
         finally:
-            with self._guard:
-                self._entered -= 1
+            activation.open = False  # also for a context copied inside the block
             _current_run.reset(token)
 
     def bind(self, fn: Callable[..., Any]) -> Callable[..., Any]:
@@ -702,6 +701,29 @@ class ModuleRun:
                 return
             self._ended = True
         _end(self._span)
+
+
+class _Activation:
+    """One ``ModuleRun.active`` block: the run is current where this is, while it is open.
+
+    A context copied inside the block keeps it after the block has ended, closed:
+    the run is not current there, although another block of the same run (a
+    stream's chunk produced in another thread, say) may be open now.
+    """
+
+    __slots__ = ("run", "open")
+
+    def __init__(self, run: ModuleRun) -> None:
+        self.run = run
+        self.open = True
+
+
+def _open_run() -> ModuleRun | None:
+    """The run current in this thread or task, or ``None`` outside an open run's block."""
+    activation = _current_run.get()
+    if activation is None or not activation.open:
+        return None
+    return activation.run
 
 
 class _Relay(Generator):  # type: ignore[type-arg]
@@ -788,8 +810,8 @@ def module_span(module: str, operation: str = "run") -> Iterator[ModuleRun]:
     type. Threads the block starts do not inherit the run: see
     ``in_module_run``.
     """
-    outer = _current_run.get()
-    if outer is not None and outer.in_use:
+    outer = _open_run()
+    if outer is not None:
         yield outer
         return
     run = start_module_span(module, operation)
@@ -822,10 +844,10 @@ def in_module_run(fn: Callable[..., Any]) -> Callable[..., Any]:
     raises.
     """
     try:
-        run = _current_run.get()
+        run = _open_run()
         # Also for a run whose span the sampler dropped: its threads' calls must stay
         # in its trace, to be dropped with it. Not while tracing is off.
-        if run is None or not run.in_use or not run.in_trace:
+        if run is None or not run.in_trace:
             return fn
         return run.bind(fn)
     except Exception:
@@ -1018,8 +1040,8 @@ def _module_of_this_call() -> str | None:
     a run whose own span was not kept, either (tracing came on after it started):
     its calls would name a run that no trace shows.
     """
-    run = _current_run.get()
-    if run is None or not run.in_use or not run.recorded:
+    run = _open_run()
+    if run is None or not run.recorded:
         return None
     return run.module
 

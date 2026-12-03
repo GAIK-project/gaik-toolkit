@@ -113,7 +113,7 @@ def test_as_a_decorator_it_wraps_each_call_and_keeps_the_signature(spans):
         @module_span("AudioToStructuredData")
         def run(self, file_path: str, *, user_requirements: str = "") -> str:
             """Docstring kept."""
-            assert tracing._current_run.get().module == "AudioToStructuredData"
+            assert tracing._open_run().module == "AudioToStructuredData"
             return f"{file_path}:{user_requirements}"
 
     module = Module()
@@ -224,6 +224,40 @@ def test_a_call_made_after_its_run_has_ended_names_no_module(spans):
     (call,) = _calls(spans)
     assert "gaik.module.name" not in call.attributes
     assert [r.name for r in _runs(spans)] == ["AudioToStructuredData.run", "RAGWorkflow.ask"]
+
+
+def test_a_context_copied_during_a_run_stays_out_of_it_while_its_stream_is_read(spans):
+    # The run has ended, but another thread is producing a chunk of the stream the
+    # run passed on: the run is current there, and only there.
+    producing, release = threading.Event(), threading.Event()
+
+    def answer():
+        producing.set()
+        release.wait(5)
+        yield "Asiakas "
+
+    with module_span("RAGWorkflow", "ask") as run:
+        kept = contextvars.copy_context()
+        stream = run.stream(answer())
+    assert run.ended
+    reader = threading.Thread(target=lambda: list(stream))
+    reader.start()
+
+    def later():
+        with llm_span("DataExtractor", provider="openai", model="gpt-4.1"):
+            pass
+        with module_span("AudioToStructuredData"):  # a new run, not a join of the ended one
+            pass
+
+    try:
+        assert producing.wait(5)
+        kept.run(later)
+    finally:
+        release.set()
+        reader.join(5)
+    (call,) = _calls(spans)
+    assert "gaik.module.name" not in call.attributes
+    assert [r.name for r in _runs(spans)] == ["RAGWorkflow.ask", "AudioToStructuredData.run"]
 
 
 def test_a_call_in_a_run_that_is_not_recorded_names_no_module(monkeypatch, spans):
