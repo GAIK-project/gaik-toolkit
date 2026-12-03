@@ -392,6 +392,10 @@ def _read_grid(
     Stops with ``InputLimitError`` once the sheet has more than ``max_table_rows``.
     """
     limits = limits or InputLimits()
+    # Read-only mode trusts the size a sheet states (<dimension ref>), which a writer
+    # can leave stale ("A1" over six rows); read the rows themselves.
+    if hasattr(worksheet, "reset_dimensions"):
+        worksheet.reset_dimensions()
     rows = count_table_rows(worksheet.iter_rows(values_only=True), limits, name)
     grid = [list(row) for row in rows]
     width = max((len(r) for r in grid), default=0)

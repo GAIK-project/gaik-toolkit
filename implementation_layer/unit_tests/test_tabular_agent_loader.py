@@ -5,6 +5,8 @@ inference is exercised through an injected callback, so the deterministic tiers
 and the LLM tier can both be tested offline.
 """
 
+from zipfile import ZIP_DEFLATED, ZipFile
+
 import pytest
 
 pytest.importorskip("duckdb")
@@ -20,6 +22,7 @@ from gaik.software_components.tabular_agent.loader import (  # noqa: E402
     _trim_grid,
     load_sources,
     normalize_sources,
+    read_sheet_grid,
     sanitize_identifier,
 )
 from gaik.software_components.tabular_agent.models import SheetLayout  # noqa: E402
@@ -292,6 +295,33 @@ def test_loads_one_table_per_sheet(con, tmp_path):
     assert set(tables) == {"sales", "headcount"}
     assert con.execute("SELECT count(*) FROM sales").fetchone()[0] == 4
     assert con.execute("SELECT count(*) FROM headcount").fetchone()[0] == 2
+
+
+def _with_dimension(source_path, target_path, ref):
+    """Copy a workbook with sheet1's stated size (<dimension ref>) set to ``ref``."""
+    with ZipFile(source_path) as source, ZipFile(target_path, "w", ZIP_DEFLATED) as target:
+        for item in source.infolist():
+            contents = source.read(item.filename)
+            if item.filename == "xl/worksheets/sheet1.xml":
+                text = contents.decode("utf-8")
+                start = text.index('<dimension ref="') + len('<dimension ref="')
+                end = text.index('"', start)
+                contents = (text[:start] + ref + text[end:]).encode("utf-8")
+            target.writestr(item, contents)
+
+
+@pytest.mark.parametrize("ref", ["A1", "A1:B2"])
+def test_excel_rows_past_a_stale_stated_size_are_loaded(con, tmp_path, ref):
+    source = tmp_path / "source.xlsx"
+    _write_clean_xlsx(
+        source, {"Sales": [("region", "units")] + [(r, u) for r, _, u, _ in CLEAN_ROWS]}
+    )
+    path = tmp_path / "stale.xlsx"
+    _with_dimension(source, path, ref)
+
+    assert list(_load(con, path)) == ["stale"]
+    assert con.execute("SELECT count(*) FROM stale").fetchone()[0] == 4
+    assert read_sheet_grid(path)[-1] == ["West", 60]
 
 
 def test_single_sheet_workbook_is_named_after_the_file(con, tmp_path):

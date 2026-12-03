@@ -231,6 +231,33 @@ def test_xlsx_helper_skips_or_parses(tmp_path):
     assert "| h1 | h2 |" in md
 
 
+def test_xlsx_helper_reads_rows_past_a_stale_stated_size(tmp_path):
+    from zipfile import ZIP_DEFLATED, ZipFile
+
+    openpyxl = pytest.importorskip("openpyxl")
+
+    source = tmp_path / "source.xlsx"
+    wb = openpyxl.Workbook()
+    for row in [["Item", "Cost"], *[[f"Item {n}", n] for n in range(1, 6)]]:
+        wb.active.append(row)
+    wb.save(str(source))
+    # The sheet states its size as "A1" (<dimension ref>), as some writers leave it.
+    path = tmp_path / "stale.xlsx"
+    with ZipFile(source) as src, ZipFile(path, "w", ZIP_DEFLATED) as dst:
+        for item in src.infolist():
+            contents = src.read(item.filename)
+            if item.filename == "xl/worksheets/sheet1.xml":
+                text = contents.decode("utf-8")
+                start = text.index('<dimension ref="') + len('<dimension ref="')
+                contents = (text[:start] + "A1" + text[text.index('"', start) :]).encode()
+            dst.writestr(item, contents)
+
+    md = msrg._xlsx_to_markdown(path)
+
+    assert "| Item | Cost |" in md
+    assert all(f"| Item {n} | {n} |" in md for n in range(1, 6))
+
+
 # ---------------------------------------------------------------------------
 # Image structured-extraction serialization
 # ---------------------------------------------------------------------------

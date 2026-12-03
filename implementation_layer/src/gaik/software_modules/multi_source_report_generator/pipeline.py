@@ -291,13 +291,20 @@ def _xlsx_to_markdown(path: Path) -> str:
 
     wb = load_workbook(filename=str(path), read_only=True, data_only=True)
     blocks: list[str] = []
-    for ws in wb.worksheets:
-        rows = [[("" if v is None else v) for v in row] for row in ws.iter_rows(values_only=True)]
-        rows = [r for r in rows if any(str(c).strip() for c in r)]
-        if not rows:
-            continue
-        blocks.append(f"### Sheet: {ws.title}\n\n{_rows_to_markdown_table(rows)}")
-    wb.close()
+    try:
+        for ws in wb.worksheets:
+            # Read-only mode trusts the size a sheet states (<dimension ref>), which a
+            # writer can leave stale ("A1" over six rows); read the rows themselves.
+            ws.reset_dimensions()
+            rows = [
+                [("" if v is None else v) for v in row] for row in ws.iter_rows(values_only=True)
+            ]
+            rows = [r for r in rows if any(str(c).strip() for c in r)]
+            if not rows:
+                continue
+            blocks.append(f"### Sheet: {ws.title}\n\n{_rows_to_markdown_table(rows)}")
+    finally:
+        wb.close()
     return "\n\n".join(blocks) if blocks else "_(no tabular data found)_"
 
 
