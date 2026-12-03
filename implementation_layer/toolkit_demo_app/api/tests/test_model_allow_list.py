@@ -283,6 +283,21 @@ def test_the_transcriber_check_holds_on_the_users_own_key(listed_speech_models, 
     report_writer._check_run_models({"transcriber_options": {"ctor": {}}})
 
 
+def test_only_report_writer_v2s_normalize_stage_checks_the_transcription_model(
+    listed_speech_models,
+):
+    """The later stages do not transcribe: a workspace normalized without audio under a
+    name now refused still curates, writes and rebuilds."""
+    from types import SimpleNamespace
+
+    models = SimpleNamespace(transcription="gpt-4o-mini-transcribe")
+    for stage in ("curate", "synthesize", "rebuild"):
+        report_writer_v2._check_spec_models(models, stage)
+    with pytest.raises(HTTPException) as refused:
+        report_writer_v2._check_spec_models(models, "normalize")
+    assert refused.value.status_code == 422
+
+
 @pytest.mark.parametrize(
     ("key", "value"),
     [

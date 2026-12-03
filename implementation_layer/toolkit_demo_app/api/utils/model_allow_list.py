@@ -144,7 +144,7 @@ def check_transcription_model(model: str | None) -> None:
     if model is not None and model not in runnable:
         raise HTTPException(
             422,
-            f"gaik's Transcriber does not run the transcription model '{model}'. Leave "
-            f"the field empty for the server's model, or use one of: "
+            f"The report demos do not run the transcription model '{model}'. Leave the "
+            f"field empty for the server's model, or use one of: "
             f"{', '.join(sorted(runnable))}.",
         )
