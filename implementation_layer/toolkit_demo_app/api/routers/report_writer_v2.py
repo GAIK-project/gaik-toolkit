@@ -27,12 +27,12 @@ from pydantic import TypeAdapter, ValidationError
 
 try:
     from utils import get_api_config, sse_event
-    from utils.model_allow_list import chat_models, check_model, transcription_models
+    from utils.model_allow_list import chat_models, check_model, check_transcription_model
     from utils.model_settings import unsupported_option_detail
     from utils.report_runs import require_report_run_grant
 except ImportError:
     from api.utils import get_api_config, sse_event
-    from api.utils.model_allow_list import chat_models, check_model, transcription_models
+    from api.utils.model_allow_list import chat_models, check_model, check_transcription_model
     from api.utils.model_settings import unsupported_option_detail
     from api.utils.report_runs import require_report_run_grant
 try:
@@ -211,11 +211,7 @@ def _check_spec_models(models) -> None:
     chat = chat_models()
     for step in ("vision", "curator", "writer", "reviewer"):
         check_model(getattr(models, step, None), chat, f"{step} model")
-    check_model(
-        getattr(models, "transcription", None),
-        transcription_models(),
-        "transcription model",
-    )
+    check_transcription_model(getattr(models, "transcription", None))
 
 
 @router.post("/run", dependencies=[Depends(require_report_run_grant)])

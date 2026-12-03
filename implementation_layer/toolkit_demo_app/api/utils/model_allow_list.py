@@ -22,9 +22,9 @@ from .model_settings import (
     server_models,
 )
 
-# Speech-to-text models the report demos may name: the Report Writer offers the
-# first two, and "whisper" is the toolkit's own default.
-_TRANSCRIPTION_DEFAULT = "gpt-4o-transcribe,gpt-4o-mini-transcribe,whisper-1,whisper"
+# Speech-to-text models the report demos may name: the two gaik's Transcriber runs
+# (transcriber_names).
+_TRANSCRIPTION_DEFAULT = "gpt-4o-transcribe,whisper-1"
 # A further chat deployment the report demos may name beside the server catalogue:
 # the Report Writer page's writer default.
 _EXTRA_CHAT_DEFAULT = "gpt-6-luna"
@@ -69,12 +69,16 @@ def chat_models() -> list[str]:
 
 
 def transcription_models() -> list[str]:
-    """Speech-to-text models the report demos may name (``DEMO_TRANSCRIPTION_MODELS``)."""
+    """Speech-to-text models the report demos may name: ``DEMO_TRANSCRIPTION_MODELS``
+    and the server's own, those of them gaik's Transcriber runs (``transcriber_names``).
+    Every report demo passes the name to it, and it refuses another name only once it
+    transcribes, after the sources before it."""
+    runnable = transcriber_names()
     models = _env_list("DEMO_TRANSCRIPTION_MODELS", _TRANSCRIPTION_DEFAULT)
     configured = _server_config().get("transcription_model")
     if configured:
         models.append(str(configured))
-    return list(dict.fromkeys(models))
+    return [m for m in dict.fromkeys(models) if m in runnable]
 
 
 def transcriber_names() -> frozenset[str]:
@@ -93,13 +97,6 @@ def transcriber_names() -> frozenset[str]:
     except ImportError:
         return frozenset()
     return frozenset(ALLOWED_TRANSCRIPTION_MODELS) - {"whisper_local", "whisper"}
-
-
-def transcriber_models() -> list[str]:
-    """The transcription models Report Writer v1 may name: those of
-    ``transcription_models`` that its Transcriber takes (``transcriber_names``)."""
-    names = transcriber_names()
-    return [m for m in transcription_models() if m in names]
 
 
 def offered_to(models: Iterable[str]) -> list[str]:
@@ -136,3 +133,18 @@ def check_model(model: str | None, offered: Iterable[str], field: str = "model")
             f"for the server's model, or use one of: {choices}.",
         )
     check_team_tier(model)
+
+
+def check_transcription_model(model: str | None) -> None:
+    """``check_model`` for a report run's transcription model, which must also be one
+    gaik's Transcriber runs on the user's own key, where ``check_model`` does not limit
+    it: the Transcriber refuses another name only when it transcribes."""
+    check_model(model, transcription_models(), "transcription model")
+    runnable = transcriber_names()
+    if model is not None and model not in runnable:
+        raise HTTPException(
+            422,
+            f"gaik's Transcriber does not run the transcription model '{model}'. Leave "
+            f"the field empty for the server's model, or use one of: "
+            f"{', '.join(sorted(runnable))}.",
+        )
