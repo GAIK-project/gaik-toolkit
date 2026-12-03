@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import inspect
 import json
+import sys
 from pathlib import Path
 
 import pytest
@@ -256,6 +257,68 @@ def test_xlsx_helper_reads_rows_past_a_stale_stated_size(tmp_path):
 
     assert "| Item | Cost |" in md
     assert all(f"| Item {n} | {n} |" in md for n in range(1, 6))
+
+
+def _record_pdf_opens(monkeypatch, tmp_path):
+    fitz = pytest.importorskip("fitz")
+    path = tmp_path / "sample.pdf"
+    with fitz.open() as document:
+        document.new_page().insert_text((20, 20), "Sample report")
+        document.save(path)
+    opened = []
+    real_open = fitz.open
+
+    def recording_open(*args, **kwargs):
+        document = real_open(*args, **kwargs)
+        opened.append(document)
+        return document
+
+    monkeypatch.setattr(fitz, "open", recording_open)
+    return fitz, path, opened
+
+
+def test_sample_pdf_is_read_and_closed(monkeypatch, tmp_path):
+    pytest.importorskip("pymupdf4llm")
+    _, path, opened = _record_pdf_opens(monkeypatch, tmp_path)
+
+    assert "Sample report" in msrg._extract_sample_pdf(path)
+    assert len(opened) == 1 and opened[0].is_closed
+
+
+@pytest.mark.parametrize("with_pymupdf4llm", [True, False])
+def test_sample_pdf_is_closed_when_a_page_fails(monkeypatch, tmp_path, with_pymupdf4llm):
+    fitz, path, opened = _record_pdf_opens(monkeypatch, tmp_path)
+
+    def failing_page(*args, **kwargs):
+        raise RuntimeError("page cannot be read")
+
+    if with_pymupdf4llm:
+        pymupdf4llm = pytest.importorskip("pymupdf4llm")
+        monkeypatch.setattr(pymupdf4llm, "to_markdown", failing_page)
+    else:
+        monkeypatch.setitem(sys.modules, "pymupdf4llm", None)  # import raises ImportError
+        monkeypatch.setattr(fitz.Page, "get_text", failing_page)
+
+    with pytest.raises(RuntimeError, match="page cannot be read"):
+        msrg._extract_sample_pdf(path)
+
+    assert len(opened) == 1 and opened[0].is_closed
+    path.unlink()  # The caller's cleanup works, on Windows too.
+
+
+def test_sample_pdf_falls_back_to_plain_text_when_pymupdf4llm_lacks_a_backend(
+    monkeypatch, tmp_path
+):
+    pymupdf4llm = pytest.importorskip("pymupdf4llm")
+    _, path, opened = _record_pdf_opens(monkeypatch, tmp_path)
+
+    def missing_backend(*args, **kwargs):
+        raise ImportError("an optional layout backend is not installed")
+
+    monkeypatch.setattr(pymupdf4llm, "to_markdown", missing_backend)
+
+    assert msrg._extract_sample_pdf(path) == "Sample report"
+    assert len(opened) == 1 and opened[0].is_closed
 
 
 # ---------------------------------------------------------------------------

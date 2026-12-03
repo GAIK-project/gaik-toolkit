@@ -472,21 +472,25 @@ def _extract_sample_pdf(path: Path) -> str:
     Uses pymupdf4llm when available (detects headings from font sizes), falling
     back to plain PyMuPDF text extraction.  Proper ``##`` headings are required
     for ``_split_sample_sections`` to find section boundaries.
-    """
-    try:
-        import pymupdf4llm
 
-        return pymupdf4llm.to_markdown(str(path))
-    except ImportError:
-        pass
-    # Fallback: plain text (section matching will not work without headings,
-    # but at least the sample content reaches the writer as a style hint).
+    The PDF is closed when a page fails too, so the caller can delete the file
+    (on Windows an open file cannot be deleted).
+    """
     import fitz
 
-    doc = fitz.open(str(path))
-    pages = [doc[i].get_text() for i in range(doc.page_count)]
-    doc.close()
-    return "\n\n".join(pages).strip()
+    try:
+        import pymupdf4llm
+    except ImportError:
+        pymupdf4llm = None
+    with fitz.open(str(path)) as doc:
+        if pymupdf4llm is not None:
+            try:
+                return pymupdf4llm.to_markdown(doc)
+            except ImportError:
+                pass  # An optional backend pymupdf4llm loads on first use is missing.
+        # Fallback: plain text (section matching will not work without headings,
+        # but at least the sample content reaches the writer as a style hint).
+        return "\n\n".join(page.get_text() for page in doc).strip()
 
 
 def _extract_sample_docx(path: Path) -> str:
