@@ -166,3 +166,19 @@ def test_a_failed_read_rolls_the_store_connection_back(client, monkeypatch) -> N
     assert client.get("/video-search/videos").status_code == 500
     assert fake.rolled_back == 1
     assert fake._lock.held == 0
+
+
+def test_a_connection_whose_own_rollback_fails_is_rolled_back_too(client, monkeypatch) -> None:
+    # _get_conn rolls back a failed transaction itself; when that rollback fails, the
+    # connection left behind must be dropped as after a failed read.
+    fake = _ConnStore([])
+
+    def broken_conn():
+        raise RuntimeError("rollback failed")
+
+    fake._get_conn = broken_conn
+    monkeypatch.setattr(video_search, "_get_store", lambda: fake)
+
+    assert client.get("/video-search/videos").status_code == 500
+    assert fake.rolled_back == 1
+    assert fake._lock.held == 0

@@ -101,11 +101,13 @@ def _read_rows(store, sql: str) -> list[dict]:
     The store's methods hold its lock for their whole transaction, so a query here
     must too, or it would run inside another call's transaction. psycopg opens a
     transaction on the first statement, so the read is committed (or rolled back on
-    failure) to leave the connection idle rather than idle in a transaction.
+    failure) to leave the connection idle rather than idle in a transaction. Getting
+    the connection is inside the ``try``: it can roll back a failed transaction itself,
+    and a rollback that fails there leaves a connection to drop.
     """
     with store._lock:
-        conn = store._get_conn()
         try:
+            conn = store._get_conn()
             rows = conn.execute(sql).fetchall()
             conn.commit()
         except BaseException:
