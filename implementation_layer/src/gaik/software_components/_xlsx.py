@@ -17,10 +17,12 @@ from typing import Any
 def sheet_rows(worksheet: Any, *, values_only: bool = False) -> Iterator[tuple[Any, ...]]:
     """Yield the rows of a read-only worksheet from row 1, each cell at its column.
 
-    A row is as wide as its rightmost cell and starts at column A; a row the file leaves
-    out or stores without cells is an empty tuple, and nothing follows the last stored
-    row. A row stored a second time or after a later one is skipped, as openpyxl skips
-    it. One row is held at a time.
+    A row starts at column A and is as wide as the cell stored last in it, as openpyxl
+    reads it, or as its rightmost cell with a value if that is further right, so an
+    empty cell that only carries formatting widens it only where openpyxl's would. A
+    row the file leaves out or stores without cells is an empty tuple, and nothing
+    follows the last stored row. A row stored a second time or after a later one is
+    skipped, as openpyxl skips it. One row is held at a time.
 
     Args:
         worksheet: A worksheet of a workbook opened with ``read_only=True``.
@@ -49,9 +51,12 @@ def sheet_rows(worksheet: Any, *, values_only: bool = False) -> Iterator[tuple[A
             for _ in range(next_row, index):
                 yield ()
             next_row = index + 1
-            row = [blank] * max((cell["column"] for cell in cells), default=0)
+            filled = [cell["column"] for cell in cells if cell["value"] is not None]
+            width = max(filled + [cells[-1]["column"]]) if cells else 0
+            row = [blank] * width
             for cell in cells:
-                row[cell["column"] - 1] = (
-                    cell["value"] if values_only else ReadOnlyCell(worksheet, **cell)
-                )
+                if cell["column"] <= width:
+                    row[cell["column"] - 1] = (
+                        cell["value"] if values_only else ReadOnlyCell(worksheet, **cell)
+                    )
             yield tuple(row)

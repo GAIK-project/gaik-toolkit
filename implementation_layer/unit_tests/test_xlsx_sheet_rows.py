@@ -1,4 +1,4 @@
-"""sheet_rows gives what openpyxl's read-only iter_rows gives for a sheet stored in order."""
+"""sheet_rows: a read-only sheet's rows with every cell at its own column."""
 
 from __future__ import annotations
 
@@ -9,6 +9,8 @@ import pytest
 openpyxl = pytest.importorskip("openpyxl")
 
 from gaik.software_components._xlsx import sheet_rows  # noqa: E402
+
+from ._xlsx_files import rewrite_sheet1  # noqa: E402
 
 
 def _cell(cell):
@@ -41,3 +43,21 @@ def test_sheet_rows_match_openpyxl_for_a_sheet_stored_in_order(tmp_path, data_on
         book.close()
 
     assert len(expected_values) == 6 and expected_values[2] == ()
+
+
+def test_an_empty_cell_stored_out_of_order_does_not_widen_its_row(tmp_path):
+    source = tmp_path / "source.xlsx"
+    workbook = openpyxl.Workbook()
+    workbook.active.append(["Item", "Cost"])
+    workbook.active.append(["Item 1", 1])
+    workbook.active["Z2"].number_format = "0.00"  # A cell with formatting and no value.
+    workbook.save(source)
+    path = tmp_path / "out_of_order.xlsx"
+    rewrite_sheet1(source, path, reverse_row=2)  # Stored as Z2, B2, A2.
+
+    book = openpyxl.load_workbook(path, read_only=True)
+    try:
+        assert list(sheet_rows(book.active, values_only=True)) == [("Item", "Cost"), ("Item 1", 1)]
+        assert [len(row) for row in sheet_rows(book.active)] == [2, 2]
+    finally:
+        book.close()
