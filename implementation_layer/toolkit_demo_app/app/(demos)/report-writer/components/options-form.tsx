@@ -7,6 +7,7 @@ import {
   AccordionTrigger,
 } from "@/components/ui/accordion";
 import { ModelNameInput } from "@/components/demo/model-name-input";
+import { useRunAccess } from "@/components/run-access";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -18,6 +19,8 @@ import {
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
+import { transcriberChoices } from "@/lib/report-writer/transcription";
+import { reportModelNames, useServerModels } from "@/lib/server-model-store";
 
 export interface ReportOptions {
   // Parsing
@@ -97,8 +100,17 @@ export function SwitchRow({
   );
 }
 
+// The transcription select's value for "no model named": the run uses the server's.
+const SERVER_MODEL = "server";
+
 export function OptionsForm({ options, onChange, disabled }: OptionsFormProps) {
   const set = (patch: Partial<ReportOptions>) => onChange(patch);
+  // The server's list is loaded and read for a signed-in user only, as ModelNameInput does.
+  const { loggedIn } = useRunAccess();
+  const transcriptionModels = transcriberChoices(
+    reportModelNames(useServerModels(loggedIn), "transcription"),
+    options.transcriptionModel,
+  );
 
   return (
     <Accordion type="multiple" className="space-y-1">
@@ -137,16 +149,22 @@ export function OptionsForm({ options, onChange, disabled }: OptionsFormProps) {
         <AccordionContent className="space-y-3 pb-3">
           <Row label="Model">
             <Select
-              value={options.transcriptionModel || "gpt-4o-transcribe"}
-              onValueChange={(v) => set({ transcriptionModel: v })}
+              value={options.transcriptionModel || SERVER_MODEL}
+              onValueChange={(v) =>
+                set({ transcriptionModel: v === SERVER_MODEL ? "" : v })
+              }
               disabled={disabled}
             >
               <SelectTrigger className="h-8 text-sm">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="gpt-4o-transcribe">gpt-4o-transcribe</SelectItem>
-                <SelectItem value="whisper-1">whisper-1</SelectItem>
+                <SelectItem value={SERVER_MODEL}>The server&apos;s model</SelectItem>
+                {transcriptionModels.map((name) => (
+                  <SelectItem key={name} value={name}>
+                    {name}
+                  </SelectItem>
+                ))}
               </SelectContent>
             </Select>
           </Row>
