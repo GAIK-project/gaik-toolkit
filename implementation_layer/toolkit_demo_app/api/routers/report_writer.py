@@ -18,12 +18,22 @@ from fastapi.responses import FileResponse, StreamingResponse
 
 try:
     from utils import get_api_config, sse_event
-    from utils.model_allow_list import chat_models, check_model, transcription_models
+    from utils.model_allow_list import (
+        chat_models,
+        check_model,
+        transcriber_models,
+        transcriber_names,
+    )
     from utils.report_runs import report_writer_limits, require_report_run_grant
     from utils.upload_check import upload_problem, without_image_metadata
 except ImportError:
     from api.utils import get_api_config, sse_event
-    from api.utils.model_allow_list import chat_models, check_model, transcription_models
+    from api.utils.model_allow_list import (
+        chat_models,
+        check_model,
+        transcriber_models,
+        transcriber_names,
+    )
     from api.utils.report_runs import report_writer_limits, require_report_run_grant
     from api.utils.upload_check import upload_problem, without_image_metadata
 
@@ -260,24 +270,33 @@ async def get_example_sample_report():
 
 
 def _check_run_models(run_config: dict) -> None:
-    """The writer, review and transcription models must be ones the demo offers."""
+    """The writer, review and transcription models must be ones the demo offers, and
+    the transcription model one gaik's Transcriber runs, before any upload is read."""
 
-    def named(key: str, field: str):
-        given = run_config.get(key)
-        value = given.get(field) if isinstance(given, dict) else None
-        return value if isinstance(value, str) else None
+    def named(*path: str) -> str | None:
+        value = run_config
+        for key in path:
+            value = value.get(key) if isinstance(value, dict) else None
+        # Anything else would skip the checks below and still be passed on.
+        if value is not None and not isinstance(value, str):
+            raise HTTPException(422, f"{'.'.join(path)} must be a model name.")
+        return value
 
     offered = chat_models()
     check_model(named("writer_options", "model"), offered, "writer model")
     check_model(named("review_options", "model"), offered, "review model")
-    transcriber = run_config.get("transcriber_options")
-    ctor = transcriber.get("ctor") if isinstance(transcriber, dict) else None
-    model = ctor.get("transcription_model") if isinstance(ctor, dict) else None
-    check_model(
-        model if isinstance(model, str) else None,
-        transcription_models(),
-        "transcription model",
-    )
+    transcription = named("transcriber_options", "ctor", "transcription_model")
+    check_model(transcription, transcriber_models(), "transcription model")
+    # On the user's own key too, which check_model does not limit: the Transcriber
+    # refuses another name only when it transcribes, after the sources before it.
+    runnable = transcriber_names()
+    if transcription is not None and transcription not in runnable:
+        raise HTTPException(
+            422,
+            f"The transcription model '{transcription}' does not run in the Report "
+            f"Writer. Leave the field empty for the server's model, or use one of: "
+            f"{', '.join(sorted(runnable))}.",
+        )
 
 
 @router.post("/run", dependencies=[Depends(require_report_run_grant)])

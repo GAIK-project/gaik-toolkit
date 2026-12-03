@@ -78,3 +78,107 @@ def test_a_media_link_goes_only_to_a_request_the_proxy_marked_signed_in(
     assert response.status_code == 200
     assert response.json()["url"] == "https://storage.test/signed"
     assert len(issued) == 1
+
+
+class _Lock:
+    """Counts how deep the store's lock is held."""
+
+    def __init__(self) -> None:
+        self.held = 0
+
+    def __enter__(self):
+        self.held += 1
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self.held -= 1
+
+
+class _Conn:
+    """Records each statement with whether the store's lock was held, and the ends."""
+
+    def __init__(self, lock: _Lock, rows: list[dict], fail: bool = False) -> None:
+        self.lock = lock
+        self.rows = rows
+        self.fail = fail
+        self.events: list[str] = []
+
+    def execute(self, sql: str):
+        self.events.append("execute locked" if self.lock.held else "execute unlocked")
+        if self.fail:
+            raise RuntimeError("relation does not exist")
+        return self
+
+    def fetchall(self) -> list[dict]:
+        return self.rows
+
+    def commit(self) -> None:
+        self.events.append("commit locked" if self.lock.held else "commit unlocked")
+
+
+class _ConnStore:
+    def __init__(self, rows: list[dict], fail: bool = False) -> None:
+        self._lock = _Lock()
+        self.conn = _Conn(self._lock, rows, fail)
+        self.rolled_back = 0
+
+    def _get_conn(self) -> _Conn:
+        return self.conn
+
+    def _rollback_quietly(self) -> None:
+        self.rolled_back += 1
+
+    def count(self) -> int:
+        return 3
+
+
+def test_the_video_list_reads_under_the_store_lock_and_ends_its_transaction(
+    client, monkeypatch
+) -> None:
+    fake = _ConnStore([{"video_id": "v1", "video_title": "Brushing", "segment_count": 3}])
+    monkeypatch.setattr(video_search, "_get_store", lambda: fake)
+
+    response = client.get("/video-search/videos")
+
+    assert response.status_code == 200
+    assert response.json()[0]["video_id"] == "v1"
+    assert fake.conn.events == ["execute locked", "commit locked"]
+    assert fake._lock.held == 0
+
+
+def test_the_status_count_reads_under_the_store_lock_and_ends_its_transaction(
+    client, monkeypatch
+) -> None:
+    fake = _ConnStore([{"cnt": 1}])
+    monkeypatch.setattr(video_search, "_get_store", lambda: fake)
+
+    body = client.get("/video-search/status").json()
+
+    assert body["database_connected"] is True
+    assert body["total_videos"] == 1
+    assert fake.conn.events == ["execute locked", "commit locked"]
+
+
+def test_a_failed_read_rolls_the_store_connection_back(client, monkeypatch) -> None:
+    fake = _ConnStore([], fail=True)
+    monkeypatch.setattr(video_search, "_get_store", lambda: fake)
+
+    assert client.get("/video-search/videos").status_code == 500
+    assert fake.rolled_back == 1
+    assert fake._lock.held == 0
+
+
+def test_a_connection_whose_own_rollback_fails_is_rolled_back_too(client, monkeypatch) -> None:
+    # _get_conn rolls back a failed transaction itself; when that rollback fails, the
+    # connection left behind must be dropped as after a failed read.
+    fake = _ConnStore([])
+
+    def broken_conn():
+        raise RuntimeError("rollback failed")
+
+    fake._get_conn = broken_conn
+    monkeypatch.setattr(video_search, "_get_store", lambda: fake)
+
+    assert client.get("/video-search/videos").status_code == 500
+    assert fake.rolled_back == 1
+    assert fake._lock.held == 0

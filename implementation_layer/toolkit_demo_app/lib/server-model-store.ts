@@ -28,8 +28,11 @@ export interface AittaHelper {
   model: string;
   status: string | null;
 }
-/** The kind of model a report demo's model field names. */
-export type ReportModelKind = "chat" | "transcription";
+/**
+ * The kind of model a report demo's model field names. `transcriber`: the transcription
+ * models gaik's Transcriber runs, which Report Writer v1 takes.
+ */
+export type ReportModelKind = "chat" | "transcription" | "transcriber";
 export interface ServerModels {
   default: string | null;
   models: ServerModel[];

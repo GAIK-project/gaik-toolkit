@@ -186,6 +186,83 @@ async def test_a_report_run_refuses_a_writer_model_the_demo_does_not_offer(serve
     assert "gpt-6.2-astra" not in detail  # team-only names are listed for the team only
 
 
+def _transcribing(model):
+    return {"transcriber_options": {"ctor": {"transcription_model": model}}}
+
+
+@pytest.mark.asyncio
+async def test_a_report_run_refuses_a_transcription_model_its_transcriber_does_not_take(
+    server_env, monkeypatch
+):
+    """gpt-4o-mini-transcribe is on the demo's list, but gaik's Transcriber refuses it,
+    and only when it transcribes: the route refuses it before any upload is read."""
+    # The form parser makes starlette's UploadFile, which FastAPI's only subclasses.
+    from starlette.datastructures import UploadFile
+
+    async def must_not_read(*args, **kwargs):
+        raise AssertionError("no upload may be read for a refused model")
+
+    monkeypatch.setattr(UploadFile, "read", must_not_read)
+    app = _app((report_writer, "/report-writer"))
+    response = await _send(
+        app,
+        "POST",
+        "/report-writer/run",
+        data={"config": json.dumps(_transcribing("gpt-4o-mini-transcribe"))},
+        files={"files": ("notes.txt", b"text")},
+    )
+    assert response.status_code == 422
+    choices = response.json()["detail"].split("use one of:")[1]
+    assert "gpt-4o-transcribe" in choices and "gpt-4o-mini-transcribe" not in choices
+
+
+def test_the_transcriber_check_holds_on_the_users_own_key(server_env, monkeypatch):
+    # check_model does not limit a request on the user's own key; the Transcriber does.
+    monkeypatch.setattr(allow, "request_model_settings", lambda: object())
+    for refused in ("my-whisper-deployment", "whisper_local", "whisper", ""):
+        with pytest.raises(HTTPException) as refusal:
+            report_writer._check_run_models(_transcribing(refused))
+        assert refusal.value.status_code == 422
+    report_writer._check_run_models(_transcribing("whisper-1"))
+    report_writer._check_run_models(_transcribing(None))  # the server's model
+    report_writer._check_run_models({"transcriber_options": {"ctor": {}}})
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("transcriber_options", {"ctor": {"transcription_model": ["whisper-1"]}}),
+        ("transcriber_options", {"ctor": {"transcription_model": 1}}),
+        ("writer_options", {"model": {"name": "gpt-6-luna"}}),
+        ("review_options", {"model": 5}),
+    ],
+)
+def test_a_model_that_is_not_a_name_is_refused(server_env, key, value):
+    # It skipped the checks as "no model named" but was still passed on.
+    with pytest.raises(HTTPException) as refused:
+        report_writer._check_run_models({key: value})
+    assert refused.value.status_code == 422
+    assert "must be a model name" in refused.value.detail
+
+
+def test_the_names_a_report_run_takes_are_ones_gaiks_transcriber_runs(server_env, tmp_path):
+    from gaik.software_components.transcriber import Transcriber
+
+    def resolves(name):
+        transcriber = Transcriber(
+            {"provider": "openai"}, output_dir=tmp_path, transcription_model=name
+        )
+        return transcriber._resolve_transcription_model()
+
+    assert allow.transcriber_models() == ["gpt-4o-transcribe", "whisper-1"]
+    for name in allow.transcriber_models():
+        resolves(name)
+    # whisper is left out as whisper-1's alias; the others gaik refuses.
+    for name in set(allow.transcription_models()) - {*allow.transcriber_models(), "whisper"}:
+        with pytest.raises(ValueError, match="Invalid transcription_model"):
+            resolves(name)
+
+
 @pytest.mark.asyncio
 async def test_the_model_list_names_what_the_report_fields_accept(server_env, monkeypatch):
     """The report demos' model fields offer the names their routes check, so a name
@@ -197,13 +274,21 @@ async def test_the_model_list_names_what_the_report_fields_accept(server_env, mo
     everyone = (await _send(app, "GET", "/model-settings/server")).json()["report_models"]
     team = (await _send(app, "GET", "/model-settings/server", staff=True)).json()["report_models"]
 
-    assert team == {"chat": allow.chat_models(), "transcription": allow.transcription_models()}
+    assert team == {
+        "chat": allow.chat_models(),
+        "transcription": allow.transcription_models(),
+        "transcriber": allow.transcriber_models(),
+    }
     assert everyone["chat"][0] == "gpt-6-luna"
     # A further deployment is for the team, like any model outside the open list.
     assert "extra-deployment" in team["chat"] and "extra-deployment" not in everyone["chat"]
     assert "gpt-6.2-astra" in team["chat"] and "gpt-6.2-astra" not in everyone["chat"]
     assert set(everyone["chat"]) == {m for m in team["chat"] if not allow.is_team_only(m)}
     assert "gpt-4o-transcribe" in everyone["transcription"]
+    # Report Writer v1 offers only the names its Transcriber runs.
+    assert everyone["transcriber"] == ["gpt-4o-transcribe", "whisper-1"]
+    for name in everyone["transcriber"]:
+        report_writer._check_run_models(_transcribing(name))
     for name in everyone["chat"]:
         allow.check_model(name, allow.chat_models())  # accepted outside the team too
 

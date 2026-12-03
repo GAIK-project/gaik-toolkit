@@ -95,6 +95,27 @@ def _get_embedder():
     return _embedder
 
 
+def _read_rows(store, sql: str) -> list[dict]:
+    """Run a read-only query on the store's connection the way its own methods do.
+
+    The store's methods hold its lock for their whole transaction, so a query here
+    must too, or it would run inside another call's transaction. psycopg opens a
+    transaction on the first statement, so the read is committed (or rolled back on
+    failure) to leave the connection idle rather than idle in a transaction. Getting
+    the connection is inside the ``try``: it can roll back a failed transaction itself,
+    and a rollback that fails there leaves a connection to drop.
+    """
+    with store._lock:
+        try:
+            conn = store._get_conn()
+            rows = conn.execute(sql).fetchall()
+            conn.commit()
+        except BaseException:
+            store._rollback_quietly()
+            raise
+        return rows
+
+
 # ---------- Models ----------
 
 
@@ -145,11 +166,10 @@ async def video_search_status():
     try:
         total = store.count()
         # Count distinct video_ids via raw query
-        conn = store._get_conn()
-        row = conn.execute(
-            f"SELECT COUNT(DISTINCT metadata->>'video_id') AS cnt FROM {TABLE_NAME}"
-        ).fetchone()
-        video_count = row["cnt"] if row else 0
+        rows = _read_rows(
+            store, f"SELECT COUNT(DISTINCT metadata->>'video_id') AS cnt FROM {TABLE_NAME}"
+        )
+        video_count = rows[0]["cnt"] if rows else 0
 
         return StatusResponse(
             database_connected=True,
@@ -175,8 +195,9 @@ async def list_videos():
         raise HTTPException(status_code=503, detail="Database not configured")
 
     try:
-        conn = store._get_conn()
-        rows = conn.execute(f"""
+        rows = _read_rows(
+            store,
+            f"""
             SELECT
                 metadata->>'video_id' AS video_id,
                 metadata->>'video_title' AS video_title,
@@ -185,7 +206,8 @@ async def list_videos():
             WHERE metadata->>'video_id' IS NOT NULL
             GROUP BY metadata->>'video_id', metadata->>'video_title'
             ORDER BY video_title
-        """).fetchall()
+        """,
+        )
 
         return [
             VideoInfo(
