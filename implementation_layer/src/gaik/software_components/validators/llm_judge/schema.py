@@ -172,6 +172,9 @@ class CalibrationReport:
     HuggingFace cookbook reports ~0.84 Pearson correlation between a
     well-tuned Likert judge and human raters. ``__str__`` flags whether
     the current judge meets that bar.
+
+    ``n_items`` counts the whole dataset; ``n_unscored`` of them got no judge
+    score and are left out of ``pearson_r`` and the means.
     """
 
     n_items: int
@@ -180,6 +183,7 @@ class CalibrationReport:
     mean_judge_score: float
     mean_human_score: float
     per_item: list[dict]
+    n_unscored: int = 0
 
     def __str__(self) -> str:  # pragma: no cover - human-readable summary
         ref = 0.84
@@ -191,8 +195,9 @@ class CalibrationReport:
             verdict = (
                 " ✓ at HF reference" if self.pearson_r >= ref else f" (HF reference {ref:.2f})"
             )
+        unscored = f", unscored={self.n_unscored}" if self.n_unscored else ""
         return (
-            f"CalibrationReport(n={self.n_items}, "
+            f"CalibrationReport(n={self.n_items}{unscored}, "
             f"pearson_r={pr}{verdict}, "
             f"severity_agreement={self.severity_agreement_rate:.1%}, "
             f"mean_judge={self.mean_judge_score:.2f}, "

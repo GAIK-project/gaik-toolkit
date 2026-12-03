@@ -1238,9 +1238,9 @@
       },
       {
         "name": "voice",
-        "type": "str",
-        "default": "marin",
-        "effect": "TTS voice name (provider-specific). The default 'marin' is a Finnish-optimised voice. Change when a different persona or language accent is required.",
+        "type": "str | None",
+        "default": null,
+        "effect": "TTS voice name (provider-specific). Since the gaik release after 0.12.0, None picks one the model takes: 'marin' (DEFAULT_VOICE, a gpt-4o-mini-tts voice) only where the instructions go (a name that contains 'gpt', or send_instructions=True), and 'alloy', which every speech model takes, for any other model, since the tts-1 family (tts, tts-hd, tts-1, tts-1-hd, or a deployment of it named otherwise) refuses 'marin'. Azure's tts-1 voices are alloy, echo, fable, onyx, nova and shimmer. Change when a different persona or language accent is required.",
         "selection_relevant": true,
         "infer_from": "persona, brand voice, or language accent requirement is stated"
       },
@@ -1942,7 +1942,7 @@
         "name": "chunk_overlap_seconds",
         "type": "float",
         "default": 15.0,
-        "effect": "TranscriptionConfig field. Seconds of audio duplicated between adjacent chunk boundaries so a word or sentence spoken across a cut is not lost. Larger overlap improves boundary accuracy at the cost of slightly more audio processed (and, for GPT4O_DIARIZE, more tokens billed) per chunk.",
+        "effect": "TranscriptionConfig field. Seconds of audio duplicated between adjacent chunk boundaries so a word or sentence spoken across a cut is not lost. Larger overlap improves boundary accuracy at the cost of slightly more audio processed (and, for GPT4O_DIARIZE, more tokens billed) per chunk. 0 or more: since the gaik release after 0.12.0 a negative value raises ValueError.",
         "selection_relevant": false,
         "infer_from": "leave default unless boundary-accuracy issues are observed (raise) or cost is tight and chunks are long (lower)"
       },

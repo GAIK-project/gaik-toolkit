@@ -378,8 +378,8 @@ def write_recordings(use_azure: bool) -> None:
     drops a connection; a config error or a 4xx response raises immediately instead.
     """
     load_dotenv()
-    # "fable" is a classic OpenAI voice that the "tts-hd" deployment accepts; gaik's own
-    # default voice ("marin") is for newer models, and Azure rejects it on this deployment.
+    # "fable" is a classic OpenAI voice that the "tts-hd" deployment accepts; without a
+    # voice gaik picks "alloy" for it ("marin", its default for newer models, is refused).
     tts = TextToSpeech(use_azure=use_azure, language="en", voice="fable")
     for name in RECORDINGS:
         text = (HERE / "recording_scripts" / f"{name}.txt").read_text(encoding="utf-8")

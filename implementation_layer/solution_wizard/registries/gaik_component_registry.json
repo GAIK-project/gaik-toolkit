@@ -2199,7 +2199,7 @@
     },
     "known_limitations": [
       "Supports only 'fi' (Finnish) and 'en' (English) language options",
-      "Voice names are provider-specific; default 'marin' is Finnish-optimised"
+      "Voice names are provider-specific; without one, a model that gets the instructions (a 'gpt' name or send_instructions=True) speaks with 'marin', which the tts-1 family refuses, and any other model with 'alloy'"
     ],
     "best_for": [
       "text_to_audio",

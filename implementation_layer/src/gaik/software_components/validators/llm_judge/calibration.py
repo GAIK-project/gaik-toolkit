@@ -62,8 +62,8 @@ def calibrate_against_human_labels(
         out of them, not counted as 0 on the 1-5 scale. Its ``per_item`` entry
         has ``"scored": False`` (its ``"judge_score"`` stays 0.0, which is no
         score) and, for a reply not read in full, the ``"judge_error"``; such a
-        reply is also left out of the severity agreement. A warning says how
-        many items were left out.
+        reply is also left out of the severity agreement. ``n_unscored`` says
+        how many items were left out, and so does a warning.
     """
     rubric = rubric or ValidationRubric(scoring_mode="likert_1_5")
     if rubric.scoring_mode == "severity":
@@ -140,6 +140,7 @@ def calibrate_against_human_labels(
         mean_judge_score=sum(judge_scores) / len(scored) if scored else 0.0,
         mean_human_score=sum(human_scores) / len(scored) if scored else 0.0,
         per_item=per_item,
+        n_unscored=n - len(scored),
     )
 
 

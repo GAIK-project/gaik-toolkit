@@ -16,12 +16,10 @@ from __future__ import annotations
 
 import logging
 import threading
-import time
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any, Literal
 
-from openai import APIError, APITimeoutError, RateLimitError
 
 try:
     import duckdb
@@ -35,7 +33,7 @@ from gaik.software_components.llm.blocked import checked_openai
 from gaik.software_components.llm.config import get_llm_config
 from gaik.software_components.llm.factory import build_compat_client
 from gaik.software_components.llm.parameters import normalize_chat_kwargs
-from gaik.software_components.llm.retries import is_transient_error
+from gaik.software_components.llm.retries import with_retries
 from gaik.software_components.source_material import (
     SourceMaterial,
     source_material_messages,
@@ -107,19 +105,6 @@ _LANGUAGE_NAMES: dict[str, str] = {
     "no": "Norwegian",
     "da": "Danish",
 }
-
-
-def _with_retries(call: Any, *, tries: int = 4) -> Any:
-    """Retry an LLM call on transient API errors with exponential backoff."""
-    for attempt in range(tries):
-        try:
-            return call()
-        except (RateLimitError, APITimeoutError, APIError) as error:
-            # A refused request (a 400 such as a content filter) is refused again.
-            if attempt == tries - 1 or not is_transient_error(error):
-                raise
-            time.sleep(2**attempt)
-    raise RuntimeError("_with_retries: loop terminated without return or raise")
 
 
 def _format_rows_for_prompt(rows: list[dict]) -> str:
@@ -307,12 +292,12 @@ class TabularAgent:
         """Run one structured-output LLM call, whichever client type is in use."""
         client = self._get_llm_client()
         if isinstance(client, ProviderClient):
-            return _with_retries(
+            return with_retries(
                 lambda: client.chat_parsed(
                     messages=messages, response_format=schema, model=self._model
                 )
             )
-        response = _with_retries(
+        response = with_retries(
             lambda: checked_openai(client).beta.chat.completions.parse(
                 model=self._model,
                 messages=messages,
@@ -547,14 +532,14 @@ class TabularAgent:
         messages = source_material_messages(system_prompt, user_prompt)
 
         if isinstance(client, ProviderClient):
-            response = _with_retries(
+            response = with_retries(
                 lambda: client.chat(
                     messages=messages, model=self._model, **self._temperature_kwargs()
                 )
             )
             return (response.text or "").strip() if response else ""
 
-        response = _with_retries(
+        response = with_retries(
             lambda: checked_openai(client).chat.completions.create(
                 model=self._model, messages=messages, **self._openai_kwargs()
             )

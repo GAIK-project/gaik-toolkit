@@ -2,7 +2,9 @@
 
 Run from the repository: uv run python scripts/release_check.py --live --version 0.8.0
 Configure RELEASE_PROVIDERS and explicit RELEASE_<PROVIDER>_MODEL values, and for the
-providers with an audio API also RELEASE_<PROVIDER>_TRANSCRIPTION_MODEL.
+providers with an audio API also RELEASE_<PROVIDER>_TRANSCRIPTION_MODEL. Their optional
+RELEASE_<PROVIDER>_TTS_MODEL adds a text-to-speech check (Azure: with TTS_ENDPOINT);
+without it the result says that text-to-speech is not configured.
 No missing credential, failed request, incomplete result, or empty matrix is a pass.
 """
 
@@ -53,7 +55,8 @@ MODEL_ENV_FALLBACKS = {
     "anthropic": "ANTHROPIC_MODEL",
     "anthropic_foundry": "ANTHROPIC_MODEL",
 }
-# Providers whose audio API the Transcriber uses, with the model variable gaik reads.
+# Providers whose audio API the Transcriber and TextToSpeech use, with the transcription
+# model variable gaik reads.
 TRANSCRIPTION_ENV_FALLBACKS = {
     "azure": "AZURE_TRANSCRIPTION_MODEL",
     "openai": "OPENAI_TRANSCRIPTION_MODEL",
@@ -102,6 +105,9 @@ def select_targets(providers: str, environ: dict, required: list[str] = ()) -> l
                 )
         elif transcription_model:
             raise ValueError(f"{name} has no audio API; unset {prefix}_TRANSCRIPTION_MODEL")
+        tts_model = environ.get(prefix + "_TTS_MODEL", "").strip()
+        if tts_model and name not in TRANSCRIPTION_ENV_FALLBACKS:
+            raise ValueError(f"{name} has no audio API; unset {prefix}_TTS_MODEL")
         for index, backend in enumerate(backends):
             targets.append(
                 {
@@ -113,6 +119,8 @@ def select_targets(providers: str, environ: dict, required: list[str] = ()) -> l
                     # native config on any backend), so certify it once per provider, on
                     # its first target, even when that target is LiteLLM.
                     "transcription_model": transcription_model if index == 0 else "",
+                    # TextToSpeech has no LiteLLM path either.
+                    "tts_model": tts_model if index == 0 else "",
                 }
             )
     return targets
@@ -123,6 +131,7 @@ def validate_live_result(result: dict, target: dict, returncode: int) -> bool:
         REQUIRED_CHECKS
         | ({"embedder"} if target.get("embedding_model") else set())
         | ({"transcription"} if target.get("transcription_model") else set())
+        | ({"tts"} if target.get("tts_model") else set())
     )
     checks = result.get("checks", {})
     return (
@@ -140,6 +149,7 @@ def validate_live_result(result: dict, target: dict, returncode: int) -> bool:
             not target.get("transcription_model")
             or result.get("transcription_model") == target["transcription_model"]
         )
+        and (not target.get("tts_model") or result.get("tts_model") == target["tts_model"])
         and all(
             isinstance(checks.get(name), dict) and checks[name].get("ok") is True
             for name in required
@@ -370,6 +380,8 @@ def run_gate(args) -> dict:
                     command += ["--embedding-model", target["embedding_model"]]
                 if target["transcription_model"]:
                     command += ["--transcription-model", target["transcription_model"]]
+                if target["tts_model"]:
+                    command += ["--tts-model", target["tts_model"]]
                 try:
                     completed = _run_command(command, timeout=args.provider_timeout)
                     result = json.loads(result_path.read_text(encoding="utf-8"))

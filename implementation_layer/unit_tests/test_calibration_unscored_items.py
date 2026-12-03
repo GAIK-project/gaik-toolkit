@@ -73,6 +73,9 @@ def test_an_item_without_a_score_is_left_out_of_r_and_the_means() -> None:
     assert report.n_items == 4
     assert [p["scored"] for p in report.per_item] == [True, True, True, False]
     assert report.per_item[3]["judge_score"] == 0.0  # as before; "scored" tells it apart
+    # The report itself says how many were left out (#319), not only the warning.
+    assert report.n_unscored == 1
+    assert "n=4, unscored=1," in str(report)
 
 
 def test_an_unreadable_reply_is_not_an_ok_verdict() -> None:
@@ -111,3 +114,13 @@ def test_a_reply_read_only_in_part_is_left_out() -> None:
     assert first["scored"] is False and first["judge_severity"] is None
     assert first["judge_error"] == "1 of 2 flags could not be read"
     assert report.pearson_r == pytest.approx(1.0)
+    assert report.n_unscored == 1
+
+
+def test_a_fully_scored_run_reports_none_left_out() -> None:
+    judge, _ = _judge([_flags(("total", 1)), _flags(("total", 4))])
+
+    report = calibrate_against_human_labels(judge, _calibration_items([1, 4]))
+
+    assert report.n_unscored == 0
+    assert "unscored" not in str(report)
