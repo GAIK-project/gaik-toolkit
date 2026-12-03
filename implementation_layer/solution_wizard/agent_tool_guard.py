@@ -8,9 +8,10 @@ also sees the calls the CLI would approve by itself (``ls``, reading a file):
 
 * files are written only in the output folder, and read only there and in the
   wizard's own files (SKILL.md, references, templates, scripts); nothing is
-  written in a hidden folder there (``.git``, ``.vscode``, ``.claude``, a
-  ``.venv``) or as a ``.git`` file, which programs load settings, hooks or code
-  from, and which the wizard never writes;
+  written in a folder there that programs load settings, hooks or code from (a
+  hidden folder such as ``.git``, ``.vscode``, ``.claude`` or a ``.venv``, a
+  package folder, a Python environment, or a folder such a name links to) or
+  as a ``.git`` file, none of which the wizard writes;
 * ``.env`` files are not read or written, wherever they are: they hold keys
   (``.env.example`` is a template and may be);
 * Bash runs only the wizard's scripts (``scripts/`` and the AI Act screening's
@@ -57,6 +58,8 @@ _HARMLESS_TOOLS = frozenset({"TodoWrite", "ToolSearch"})
 _PATH, _VALUE, _URL, _FLAG = "path", "value", "url", "flag"
 #: Scripts that turn the blueprint into code, so they get its text checked first.
 _SCAFFOLDING_SCRIPTS = frozenset({"scaffold_poc.py"})
+#: Path options that name a folder a script writes under (see ``_written_folders``).
+_WRITTEN_UNDER = frozenset({"--output-dir", "--pack"})
 _PYTHON = frozenset({"python", "python3"})
 #: The two one-liners SKILL.md uses: a syntax check and an import check.
 _ONE_LINERS = (
@@ -290,25 +293,43 @@ def under_any(path: Path, roots: list[Path]) -> bool:
     return False
 
 
-def hidden_part(path: Path, root: Path, *, is_folder: bool) -> str | None:
-    """The first hidden folder in ``path`` below ``root`` (``.git``, ``.vscode``,
-    ``.claude``, a ``.venv``), or a file named ``.git``, which points git to the
-    folder it loads its settings and hooks from. ``path`` is inside ``root``;
-    with ``is_folder`` its last name is a folder too."""
+#: Folders Python and Node load installed packages from, wherever they are.
+PACKAGE_FOLDERS = frozenset({"site-packages", "dist-packages", "node_modules"})
+
+
+def is_environment(folder: Path) -> bool:
+    """A Python environment (a venv or a conda environment)."""
+    return (folder / "pyvenv.cfg").is_file() or (folder / "conda-meta").is_dir()
+
+
+def _reserved_name(name: str) -> bool:
+    return name.startswith(".") or name.casefold() in PACKAGE_FOLDERS
+
+
+def reserved_part(path: Path, root: Path, *, is_folder: bool) -> str | None:
+    """The first folder in ``path`` below ``root`` that programs load settings,
+    hooks or code from: a hidden folder (``.git``, ``.vscode``, ``.claude``, a
+    ``.venv``), a package folder or a Python environment; or a file named
+    ``.git``, which points git to the folder it loads its settings and hooks
+    from. ``path`` is inside ``root``; with ``is_folder`` its last name is a
+    folder too."""
     parts = path.parts[len(root.parts) :]
+    folder = root
     for part in parts if is_folder else parts[:-1]:
-        if part.startswith("."):
+        folder = folder / part
+        if _reserved_name(part) or is_environment(folder):
             return part
     if not is_folder and parts and parts[-1].casefold() == ".git":
         return parts[-1]
     return None
 
 
-def _hidden_reason(part: str) -> str:
+def _reserved_reason(part: str) -> str:
     return (
-        f"Nothing is written in {part}: git, editors, Claude Code and Python load settings, "
-        "hooks or code from hidden folders such as .git, .vscode, .claude or .venv, and the "
-        "wizard writes none. Write in the output folder's own folders (poc/, docs/, schemas/)."
+        f"Nothing is written in {part}: programs load settings, hooks or code from hidden "
+        "folders (.git, .vscode, .claude, .venv), package folders (site-packages, "
+        "node_modules) and Python environments, and the wizard writes in none of them. "
+        "Write in the output folder's own folders (poc/, docs/, schemas/)."
     )
 
 
@@ -477,21 +498,42 @@ class ToolGuard:
             return True
         return not _expands(path) and is_env_file(str(_real(path, self.cwd)))
 
-    def _hidden(self, path: str, *, is_folder: bool) -> str | None:
-        """``hidden_part`` of a writable ``path`` below the output folder, judged by
-        the file it opens and by its names as written: a link named ``.vscode``
-        that leads to an ordinary folder is still loaded as ``.vscode``. The names
-        as written are judged below the first folder on the way that opens in the
-        output folder."""
-        hidden = hidden_part(_real(path, self.cwd), self.output, is_folder=is_folder)
-        if hidden:
-            return hidden
+    def _reserved(self, path: str, *, is_folder: bool) -> str | None:
+        """``reserved_part`` of a writable ``path`` below the output folder.
+
+        A link keeps the name it is loaded under apart from the folder it opens,
+        so ``path`` is judged three ways: by the file it opens; by its names as
+        written, below the first folder on the way that opens in the output
+        folder (a link named ``.vscode`` to an ordinary folder loads as
+        ``.vscode``); and by the links with such a name in the folders on the way,
+        whose target must not hold it (an ordinary folder that ``.vscode`` links to).
+        """
+        real = _real(path, self.cwd)
+        reserved = reserved_part(real, self.output, is_folder=is_folder)
+        if reserved:
+            return reserved
         native = _native(path)
         written = Path(os.path.abspath(native if os.path.isabs(native) else self.cwd / native))
         for i in range(1, len(written.parts) + 1):
             prefix = Path(*written.parts[:i])
             if _inside(str(prefix), [self.output], self.cwd):
-                return hidden_part(written, prefix, is_folder=is_folder)
+                reserved = reserved_part(written, prefix, is_folder=is_folder)
+                if reserved:
+                    return reserved
+                break
+        folders = [self.output]
+        below = real.parts[len(self.output.parts) :]
+        for part in below if is_folder else below[:-1]:
+            folders.append(folders[-1] / part)
+        for folder in folders:
+            try:
+                with os.scandir(folder) as entries:
+                    links = [e.path for e in entries if _reserved_name(e.name) and _is_link(e.path)]
+            except OSError:
+                continue
+            for link in links:
+                if under_any(real, [Path(os.path.realpath(link))]):
+                    return Path(link).name
         return None
 
     def _writable(self, path: str) -> bool:
@@ -511,8 +553,8 @@ class ToolGuard:
                 return "The wizard does not write .env files; write .env.example instead."
             if not path or not self._writable(path):
                 return f"Files can be written only in the output folder {self.output.as_posix()}."
-            hidden = self._hidden(path, is_folder=False)
-            return _hidden_reason(hidden) if hidden else None
+            reserved = self._reserved(path, is_folder=False)
+            return _reserved_reason(reserved) if reserved else None
         if tool in _READ_TOOLS:
             paths = [tool_input.get(_READ_TOOLS[tool]) or str(self.cwd)]
             pattern = tool_input.get("pattern")
@@ -586,8 +628,11 @@ class ToolGuard:
             kind = options[option]
             if kind == _PATH and (self._env_file(value) or not self._writable(value)):
                 return f"{option} must be in the output folder {self.output.as_posix()}. " + allowed
-            if kind == _PATH and (hidden := self._hidden(value, is_folder=True)):
-                return _hidden_reason(hidden) + " " + allowed
+            # Judged by its names as written too; a folder a script writes under
+            # (``_written_folders``) counts with its own name, a file without.
+            folder_option = option in _WRITTEN_UNDER
+            if kind == _PATH and (reserved := self._reserved(value, is_folder=folder_option)):
+                return _reserved_reason(reserved) + " " + allowed
             if kind == _URL and not endpoint_ok(value):
                 return (
                     f"{option} must be a provider's own https endpoint; leave it out to use "
@@ -602,9 +647,9 @@ class ToolGuard:
             )
         written = self._written_folders(name, given)
         for folder in written:
-            hidden = hidden_part(folder, self.output, is_folder=True)
-            if hidden:
-                return _hidden_reason(hidden) + " " + allowed
+            reserved = self._reserved(str(folder), is_folder=True)
+            if reserved:
+                return _reserved_reason(reserved) + " " + allowed
         link = find_link(written)
         if link is not None:
             return (
@@ -703,9 +748,9 @@ class ToolGuard:
                     "The blueprint's package.output_dir is outside the output folder; pass "
                     f"--output-dir {self.output.as_posix()} or fix package.output_dir."
                 )
-            hidden = self._hidden(str(output_dir), is_folder=True) if output_dir else None
-            if hidden:
-                return _hidden_reason(hidden)
+            reserved = self._reserved(str(output_dir), is_folder=True) if output_dir else None
+            if reserved:
+                return _reserved_reason(reserved)
         if self.blueprint_check is not None:
             return self.blueprint_check(blueprint)
         return None

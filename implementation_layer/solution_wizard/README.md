@@ -94,8 +94,9 @@ settings from:
   (`site-packages`, `node_modules`) or a Python environment.
 
 A folder under your home folder, such as `~/projects/my-use-case`, is fine, also when it is a
-git repository or holds the PoC's `.venv`. The agent never writes in a hidden folder inside
-the output folder, such as `.git` or `.vscode`.
+git repository or holds the PoC's virtual environment. Inside the output folder the agent
+never writes in a hidden folder (such as `.git` or `.vscode`), a package folder or a Python
+environment, and the agent's `PATH` keeps only absolute entries.
 
 Requires Azure Foundry credentials in `../.env` (one level up from this directory) or the
 current shell environment. `implementation_layer/toolkit_demo_app/.env.example` lists the required variables

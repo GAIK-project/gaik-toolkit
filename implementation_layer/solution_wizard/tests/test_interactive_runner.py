@@ -940,13 +940,25 @@ def test_a_settings_file_linked_from_elsewhere_keeps_its_folder_out(home, tmp_pa
         runner.resolve_output_dir(str(dotfiles), home)
 
 
-def test_an_environment_on_path_the_agent_may_write_in_is_refused(home, monkeypatch) -> None:
-    """Only an environment in a hidden folder (.venv), which the guard never writes,
-    leaves its project folder a valid output folder."""
+@pytest.mark.parametrize("name", [".venv", "venv"])
+def test_an_environment_on_path_the_agent_never_writes_in_is_accepted(home, monkeypatch, name):
+    """The guard writes in no Python environment, so the PoC's own, activated,
+    leaves its use-case folder valid; a plain folder on PATH there does not."""
     case = home / "work" / "case"
-    venv_bin = case / "venv" / "bin"
+    venv_bin = case / name / "bin"
     venv_bin.mkdir(parents=True)
-    (case / "venv" / "pyvenv.cfg").write_text("home = /usr/bin\n")
+    (case / name / "pyvenv.cfg").write_text("home = /usr/bin\n")
     monkeypatch.setenv("PATH", str(venv_bin))
+    assert runner.resolve_output_dir(str(case), home) == Path(os.path.realpath(case))
+    (case / "tools").mkdir()
+    monkeypatch.setenv("PATH", str(case / "tools"))
     with pytest.raises(ValueError, match="on PATH"):
         runner.resolve_output_dir(str(case), home)
+
+
+def test_the_agent_gets_only_the_absolute_entries_of_path() -> None:
+    """A relative entry is searched from the agent's working folder."""
+    absolute = str(Path(os.path.realpath(os.sep)) / "usr" / "bin")
+    path = os.pathsep.join([absolute, "bin", "", "../out"])
+    env = runner.agent_environment({"PATH": path}, set(), [])
+    assert env["PATH"] == absolute

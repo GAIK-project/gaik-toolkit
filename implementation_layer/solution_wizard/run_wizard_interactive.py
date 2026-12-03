@@ -212,6 +212,12 @@ def agent_environment(
         env = {k: v for k, v in source.items() if k in names}
     for key, value in AGENT_ENV_DEFAULTS.items():
         env.setdefault(key, value)
+    for key in env:
+        if key.upper() == "PATH":
+            # A relative entry is searched from the agent's working folder, where
+            # the output folder's checks do not reach; only absolute ones are kept.
+            entries = env[key].split(os.pathsep)
+            env[key] = os.pathsep.join(e for e in entries if os.path.isabs(e.strip().strip('"')))
     return env
 
 
@@ -472,17 +478,14 @@ def _path_dirs() -> list[Path]:
     """The folders on PATH, where a shell finds the programs it runs by name.
 
     A relative entry is searched from whatever folder the shell is in later, so
-    no choice of output folder keeps it out; it is not judged here."""
+    no choice of output folder keeps it out; it is not judged here, and the
+    agent's environment leaves it out (``agent_environment``)."""
     dirs = []
     for entry in os.environ.get("PATH", "").split(os.pathsep):
         entry = entry.strip().strip('"')
         if entry and os.path.isabs(entry):
             dirs.append(Path(os.path.realpath(entry)))
     return dirs
-
-
-#: Folders Python and Node load packages from, wherever they are.
-_PACKAGE_FOLDERS = frozenset({"site-packages", "dist-packages", "node_modules"})
 
 
 def _loading_folder(path: Path, home: Path) -> str | None:
@@ -497,10 +500,10 @@ def _loading_folder(path: Path, home: Path) -> str | None:
                 f"is in the hidden folder {part}, and programs keep settings, hooks or code "
                 "in hidden folders such as .git, .vscode, .claude or .venv"
             )
-        if part.casefold() in _PACKAGE_FOLDERS:
+        if part.casefold() in agent_tool_guard.PACKAGE_FOLDERS:
             return f"is in {part}, which Python or Node loads packages from"
     for folder in [path, *path.parents]:
-        if (folder / "pyvenv.cfg").is_file() or (folder / "conda-meta").is_dir():
+        if agent_tool_guard.is_environment(folder):
             return f"is in the Python environment {folder.as_posix()}"
     return None
 
@@ -553,9 +556,9 @@ def resolve_output_dir(raw: str, cwd: Path) -> Path:
             "loads code from; choose a folder of its own"
         )
     for folder in _path_dirs():
-        # One in a hidden folder of the output folder, such as the PoC's own
-        # activated .venv, is never written by the agent.
-        if agent_tool_guard.under_any(folder, [path]) and not agent_tool_guard.hidden_part(
+        # One the agent never writes in, such as the PoC's own activated
+        # environment in the output folder, leaves it a folder of its own.
+        if agent_tool_guard.under_any(folder, [path]) and not agent_tool_guard.reserved_part(
             folder, path, is_folder=True
         ):
             raise ValueError(

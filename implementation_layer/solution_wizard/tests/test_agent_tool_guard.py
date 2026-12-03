@@ -952,4 +952,30 @@ def test_a_link_with_a_hidden_name_counts_by_its_name(guard):
     )
     reason = guard.check("Bash", {"command": command})
     assert reason and "Nothing is written in .vscode" in reason
-    assert guard.check("Write", {"file_path": f"{s}/vs/tasks.json"}) is None
+    # The folder it links to holds what loads as .vscode.
+    reason = guard.check("Write", {"file_path": f"{s}/vs/tasks.json"})
+    assert reason and "Nothing is written in .vscode" in reason
+    assert guard.check("Write", {"file_path": f"{s}/poc/tasks.json"}) is None
+
+
+@pytest.mark.parametrize("where", ["app/node_modules/pkg/index.js", "lib/site-packages/x.pth"])
+def test_nothing_is_written_in_a_package_folder_of_the_output_folder(guard, where) -> None:
+    reason = guard.check("Write", {"file_path": (guard.session / where).as_posix()})
+    assert reason and "Nothing is written in" in reason
+
+
+def test_nothing_is_written_in_a_python_environment_of_the_output_folder(guard) -> None:
+    """The PoC's environment, made without a dot, loads code from its own folders."""
+    env = guard.session / "venv"
+    env.mkdir()
+    (env / "pyvenv.cfg").write_text("home = /usr/bin\n")
+    reason = guard.check("Write", {"file_path": (env / "Lib" / "x.pth").as_posix()})
+    assert reason and "Nothing is written in venv" in reason
+
+
+def test_a_hidden_file_a_script_only_reads_is_judged_as_a_file(guard) -> None:
+    bp = _blueprint(guard.session / ".blueprint.json").as_posix()
+    assert (
+        guard.check("Bash", {"command": f"python scripts/validate_blueprint.py --blueprint {bp}"})
+        is None
+    )
