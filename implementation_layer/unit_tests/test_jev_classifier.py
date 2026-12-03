@@ -195,19 +195,20 @@ def test_classify_file_refuses_a_word_97_doc_and_reads_a_docx_saved_as_doc(tmp_p
     document = docx.Document()
     document.add_paragraph("Invoice 4412.")
     document.save(tmp_path / "renamed.doc")
-    (tmp_path / "old.doc").write_bytes(_OLE)
+    old = "Tarjouspyynto_2019_asiakasversio_final.doc"  # A long name keeps the fix too.
+    (tmp_path / old).write_bytes(_OLE)
     (tmp_path / "damaged.doc").write_bytes(b"PK\x03\x04 not a whole archive")
     classifier, fake = make()
 
     with pytest.raises(ValueError, match=r"save it as \.docx"):
-        classifier.classify_file(str(tmp_path / "old.doc"), ["invoice", "receipt"])
+        classifier.classify_file(str(tmp_path / old), ["invoice", "receipt"])
     assert fake.calls == []
 
     results = classifier.classify_file(str(tmp_path), ["invoice", "receipt"])
-    assert list(results) == ["damaged.doc", "old.doc", "renamed.doc"]
+    assert set(results) == {old, "damaged.doc", "renamed.doc"}
     assert results["renamed.doc"]["class"] == "invoice"
-    assert results["old.doc"]["class"] == "unknown"
-    assert "save it as .docx" in results["old.doc"]["error"]
+    assert results[old]["class"] == "unknown"
+    assert results[old]["error"].endswith("save it as .docx.")
     assert results["damaged.doc"]["class"] == "unknown"
 
 

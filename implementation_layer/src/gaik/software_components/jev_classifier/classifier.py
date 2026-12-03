@@ -336,7 +336,8 @@ class JevClassifier:
                     "probabilities": {},
                     "predicted": UNKNOWN,
                     "model": self.model,
-                    "error": str(e)[:200],
+                    # Room for a long file name and the parser's fix ("save it as .docx").
+                    "error": str(e)[:500],
                 }
         return results
 
