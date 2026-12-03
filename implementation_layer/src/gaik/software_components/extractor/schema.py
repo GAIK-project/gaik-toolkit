@@ -17,12 +17,14 @@ Main Interface:
 
 from __future__ import annotations
 
+import bisect
 import copy
 import math
 import re
 import time
 import types
 import unicodedata
+import warnings
 from collections.abc import Callable
 from dataclasses import dataclass
 from dataclasses import field as _dc_field
@@ -310,23 +312,42 @@ def _fold_letters(text: str) -> str:
 def _split_camel_case(name: str) -> str:
     """Put an underscore where a camelCase word starts: ``dueDate`` -> ``due_Date``.
 
-    A single lowercase letter that starts a word is a prefix, not a word, so
-    ``iPhone`` and ``pH`` stay one word. An acronym ends before a capitalized
-    word: ``HTTPStatus`` -> ``HTTP_Status``, ``pHValue`` -> ``pH_Value``.
+    A word starts at a capital after a lowercase letter, and an acronym ends
+    before a capitalized word: ``HTTPStatus`` -> ``HTTP_Status``, ``pHValue`` ->
+    ``pH_Value``. No split leaves a one-letter piece, so a one-letter prefix or
+    suffix stays in its word: ``iPhone``, ``pH``, ``MHz``, ``MWh`` and ``GmbH``
+    are one word each, and ``USt-IdNr.`` is ``USt-Id_Nr.``.
     """
+
+    def starts_word(index: int) -> bool:
+        before, char = name[index - 1], name[index]
+        after = name[index + 1 : index + 2]
+        return char.isupper() and (before.islower() or (before.isupper() and after.islower()))
+
+    # Where a word could start after each position.
+    next_start = [len(name)] * len(name)
+    upcoming = len(name)
+    for index in range(len(name) - 1, -1, -1):
+        next_start[index] = upcoming
+        if index and starts_word(index):
+            upcoming = index
     out: list[str] = []
+    # The piece before a split runs from the last split, or from the last
+    # character that is not a letter or digit; the piece after it to the next
+    # place a word could start.
+    piece_start = 0
     for index, char in enumerate(name):
-        if index and char.isupper():
-            before = name[index - 1]
-            after = name[index + 1] if index + 1 < len(name) else ""
-            if before.islower():
-                run_start = index - 1
-                while run_start and name[run_start - 1].islower():
-                    run_start -= 1
-                if index - run_start >= 2 or (run_start and name[run_start - 1].isalpha()):
-                    out.append("_")
-            elif before.isupper() and after.islower():
-                out.append("_")
+        if not char.isalnum():
+            piece_start = index + 1
+        elif (
+            index
+            and starts_word(index)
+            and index - piece_start >= 2
+            and next_start[index] - index >= 2
+            and name[index + 1].isalnum()
+        ):
+            out.append("_")
+            piece_start = index
         out.append(char)
     return "".join(out)
 
@@ -724,7 +745,14 @@ def _create_parent_with_nested_list_model(
     *,
     parent_requirements: ExtractionRequirements,
     children: list[ChildRequirements],
+    replace_clashing_values: bool = False,
 ) -> type[BaseModel]:
+    """The parent's model with one list field per repeated collection.
+
+    A parent single value with a collection's key is refused, unless
+    ``replace_clashing_values`` (a schema saved by an older release, rebuilt as
+    that release built it): then the collection replaces it, with a warning.
+    """
     ParentFieldsModel = create_extraction_model(parent_requirements)  # noqa: N806
 
     combined_fields = {
@@ -742,10 +770,19 @@ def _create_parent_with_nested_list_model(
                 (f for f in parent_requirements.fields if f.field_name == child.container_name),
                 None,
             )
-            if parent_field is None or not parent_field.field_type.startswith("list"):
+            is_list = parent_field is not None and parent_field.field_type.startswith("list")
+            if not is_list and not replace_clashing_values:
                 raise ValueError(
                     f"Parent field and repeated collection get the same key "
                     f"{child.container_name!r} (see field_key); rename one of them"
+                )
+            if not is_list:
+                warnings.warn(
+                    f"Parent field {child.container_name!r} has the key of a repeated "
+                    "collection; the collection replaces it, as in the release that saved "
+                    "this schema",
+                    UserWarning,
+                    stacklevel=2,
                 )
             print(
                 f"  Parent field '{child.container_name}' has the key of a repeated "
@@ -1821,8 +1858,10 @@ def _field_specific_contexts(
         lines.append((position, position + len(stripped)))
         position += len(raw)
 
+    line_starts = [start for start, _ in lines]
+
     def line_of(offset: int) -> int:
-        return next(i for i, (start, end) in enumerate(lines) if start <= offset <= end)
+        return bisect.bisect_right(line_starts, offset) - 1
 
     def line_text(index: int) -> str:
         start, end = lines[index]
@@ -1951,22 +1990,26 @@ def _field_specific_contexts(
             mention.field_name, in_name=True
         )
 
-    # A format in brackets right after a name is that field's alone: "Order
-    # date, delivery date (DD/MM/YYYY)".
-    def for_all_joined(mention: _Mention) -> str:
+    # A format in brackets right after a name joined by a comma alone is that
+    # field's: "Order date, delivery date (DD/MM/YYYY)" lists two fields. Joined
+    # by "and", the bracket is for both: "Order date and delivery date
+    # (DD/MM/YYYY)".
+    def for_all_joined(mention: _Mention, joined_by_word: bool) -> str:
         after = text[mention.end : mention.end + 40].lstrip(" `*_\"'")
-        return "" if after.startswith("(") else clauses[mention]
+        return "" if after.startswith("(") and not joined_by_word else clauses[mention]
 
     shared: dict[_Mention, str] = {}
     prose = sorted(clauses, key=lambda m: m.start)
     for mention, following in reversed(list(zip(prose, prose[1:]))):
+        joint = text[mention.end : following.start]
         if (
             mention.field_name != following.field_name
             and is_date(mention)
             and is_date(following)
-            and _COORDINATED_RE.fullmatch(text[mention.end : following.start])
+            and _COORDINATED_RE.fullmatch(joint)
         ):
-            piece = for_all_joined(following) + shared.get(following, "")
+            joined_by_word = bool(re.search(r"\b(?:and|or|ja|seka|tai)\b|&", joint, re.I))
+            piece = for_all_joined(following, joined_by_word) + shared.get(following, "")
             if piece.strip():
                 shared[mention] = piece
                 rest[mention.field_name].append(piece)
@@ -1993,12 +2036,33 @@ def _requests_text_representation(text: str) -> bool:
 
 
 # A task-level rule to keep dates as written (#96). It is read from words, so it is
-# kept narrow: the dates must be the object of the as-written phrase.
+# kept narrow: the dates must be the object of the as-written phrase, and the rule
+# must be an instruction. Where a sentence is unclear, there is no rule.
 _KEEP_SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+|\n")
 _KEEP_CLAUSE_SPLIT_RE = re.compile("[;:]|\\s[-–—]\\s")
 _ISO_RE = re.compile(r"\biso(?:[\s-]*8601)?\b|\brfc[\s-]*3339\b")
+# ISO 8601 named in words: a conversion wherever it is asked for.
+_ISO_8601_RE = re.compile(r"\biso[\s-]*8601\b|\brfc[\s-]*3339\b")
+# Dates in general, not one named date: "dates", "date fields", "päivämäärät".
+_GENERAL_DATES_RE = re.compile(
+    r"\bdates\b|\bdate\s+(?:values|fields|strings|entries|formats?|formatting|notation)\b"
+    r"|\bpaivamaar(?:at|ia|ien)\b|\bpaivayk(?:set|sia)\b|\bpaivaysten\b"
+)
 _ALL_DATES_WORDS = frozenset(
-    {"all", "the", "any", "every", "each", "both", "their", "its", "other", "original", "such"}
+    {
+        "all",
+        "the",
+        "any",
+        "every",
+        "each",
+        "both",
+        "their",
+        "its",
+        "other",
+        "original",
+        "such",
+        "following",
+    }
 )
 _DET = r"(?:(?:all|any|every|each|both)\s+)?(?:(?:the|their|its|these|those)\s+)?"
 _QUAL = r"(?:(?P<qual>[a-z]+)\s+)?"
@@ -2021,6 +2085,11 @@ _AS_WRITTEN = (
     r"the\s+(?:document|source|original|text|input)\b"
     r"|as\s+(?:plain\s+)?(?:text|strings?)\b"
 )
+_FI_AS_WRITTEN = (
+    r"(?:sellaisinaan|sellaisenaan|alkuperaisessa\s+muodossa(?:an)?|alkuperaisina"
+    r"|muuttamattomina|muuttamatta|tekstina|merkkijonoina|kirjoitetussa\s+muodossa"
+    r"|kuten\s+ne\s+on\s+kirjoitettu)\b"
+)
 _KEEP_VERBS = (
     r"(?:preserve|keep|retain|leave|maintain|return|extract|output|write|give|copy|record"
     r"|report|transcribe|reproduce|capture)"
@@ -2033,26 +2102,35 @@ _KEEP_DATES_RES = (
     # "Keep all dates as written", "Return the revision dates verbatim".
     re.compile(rf"\b{_KEEP_VERBS}\s+{_DET}{_QUAL}{_DATES}\s+(?:{_AS_WRITTEN})"),
     # "Dates must be kept as written", "Dates should remain unchanged". Without a
-    # modal it would describe the document ("Dates are written as text there").
+    # modal it would describe the document ("Dates are written as text there",
+    # "Dates remain as written in older scans").
     re.compile(
-        rf"(?:^|\s){_DET}{_QUAL}{_DATES}\s+(?:(?:must|should|shall|need\s+to|have\s+to"
-        rf"|are\s+to)\s+(?:be\s+)?{_KEPT_VERBS}|(?:(?:must|should|shall|will)\s+)?"
-        rf"(?:stay|remain))\s+(?:{_AS_WRITTEN})"
+        rf"(?:^|\s){_DET}{_QUAL}{_DATES}\s+(?:must|should|shall|need\s+to|have\s+to|are\s+to)"
+        rf"\s+(?:be\s+)?{_KEPT_VERBS}\s+(?:{_AS_WRITTEN})"
     ),
     # "Keep the original date format", "Preserve the original format of all dates".
     re.compile(
         rf"\b{_KEEP_VERBS}\s+(?:the\s+)?original\s+(?:date\s+(?:format|formatting|notation)s?\b"
         rf"|(?:format|formatting|notation|form|spelling)s?\s+of\s+{_DET}{_QUAL}{_DATES})"
     ),
-    # Finnish, with letters in ASCII: "Säilytä päivämäärät sellaisinaan",
-    # "Päivämäärät kirjataan alkuperäisessä muodossa".
+    # Finnish, with letters in ASCII, as an imperative: "Säilytä päivämäärät
+    # sellaisinaan", "Kirjaa päivämäärät kuten ne on kirjoitettu". A word between
+    # the verb and the dates ("Säilytä muistiinpanojen päivämäärät") is a scope.
     re.compile(
-        r"\b(?:kaikki\s+)?(?:paivamaarat|paivamaaria|paivaykset|paivayksia)\s+"
-        r"(?:(?:on|tulee|pitaa|taytyy|sailyt\w*|pid\w*|jat\w*|kirja\w*|merki\w*|palaut\w*"
-        r"|ilmoit\w*|anna\w*|annet\w*|tallenn\w*|kirjoit\w*|kopio\w*)\s+){0,2}"
-        r"(?:sellaisinaan|sellaisenaan|alkuperaisessa\s+muodossa(?:an)?|alkuperaisina"
-        r"|muuttamattomina|muuttamatta|tekstina|merkkijonoina|kirjoitetussa\s+muodossa"
-        r"|kuten\s+ne\s+on\s+kirjoitettu)\b"
+        r"\b(?:sailyta|sailyttakaa|pida|pitakaa|jata|jattakaa|kirjaa|kirjatkaa|merkitse"
+        r"|merkitkaa|palauta|palauttakaa|ilmoita|ilmoittakaa|anna|antakaa|tallenna|tallentakaa"
+        r"|kirjoita|kirjoittakaa|kopioi|kopioikaa|poimi|poimikaa)\s+(?:kaikki\s+)?"
+        rf"(?:paivamaarat|paivaykset)\s+(?:aina\s+)?{_FI_AS_WRITTEN}"
+    ),
+    # Finnish with a modal or as an instruction in the passive: "Päivämäärät on
+    # säilytettävä muuttamattomina", "Päivämäärät tulee säilyttää sellaisinaan",
+    # "Päivämäärät kirjataan alkuperäisessä muodossa". Not "on" with a past
+    # participle, which describes the document ("Päivämäärät on kirjoitettu
+    # tekstinä").
+    re.compile(
+        r"(?:^|\s)(?:kaikki\s+)?(?:paivamaarat|paivaykset)\s+(?:(?:tulee|pitaa|taytyy)\s+\w+"
+        r"|on\s+\w+tava|(?:sailyt|pid|jat|kirja|merki|palaut|ilmoit|anne|tallenn|kirjoit"
+        rf"|kopioi|poim)\w*(?:taan|daan))\s+(?:aina\s+)?{_FI_AS_WRITTEN}"
     ),
 )
 # A negated conversion keeps dates as written: "Do not convert dates", "Never
@@ -2061,13 +2139,34 @@ _NO_DATE_CONVERSION_RES = (
     re.compile(
         rf"\b(?:do\s+not|don't|never)\s+(?:convert|reformat|normali[sz]e|change|alter|rewrite"
         rf"|standardi[sz]e|modify|transform)\s+(?:the\s+format\s+of\s+)?{_DET}{_QUAL}{_DATES}\b"
-        r"(?!\s+(?:to|into)\s+(?:plain\s+)?(?:text|strings?))"
+        # Not a rule against one conversion: "Do not convert dates to text",
+        # "Don't normalize dates to a different timezone".
+        r"(?!\s+(?:to|into)\b)"
     ),
+    # An imperative or "must not", not a description ("Järjestelmä ei muuta
+    # päivämääriä").
     re.compile(
-        r"\b(?:ala|ei)\s+(?:muuta|muunna|muotoile|normalisoi)\s+(?:kaikkia\s+)?"
+        r"\b(?:ala|alkaa|ei\s+saa|ei\s+tule|ei\s+pida)\s+(?:muuta|muunna|muotoile|normalisoi"
+        r"|muuttaa|muuntaa|muotoilla|normalisoida)\s+(?:kaikkia\s+)?"
         r"(?:paivamaaria|paivayksia|paivamaarien\s+muotoa|paivaysten\s+muotoa)\b"
     ),
 )
+# "Preserve original wording, dimensions, dates, and labels".
+_KEEP_ORIGINAL_RE = re.compile(rf"\b{_KEEP_VERBS}\s+(?:the\s+)?original\s+")
+_LIST_ITEM_SPLIT_RE = re.compile(r"\(|,|\band\b|\bor\b")
+# What may come before the verb that gives a rule, in its part of the clause:
+# nothing but a list marker, or polite, modal and joining words ("Please keep",
+# "You must keep", "Always keep"). Anything else makes the sentence describe the
+# source: "Suppliers write dates as text", "Scanned forms keep dates as written by
+# hand", "Suppliers never reformat dates".
+_RULE_LEAD_RE = re.compile(
+    r"[\s\-*+>#`\"'\d.)]*(?:(?:please|kindly|always|also|just|simply|instead|otherwise|you|we|must"
+    r"|should|shall|will|need|needs|have|has|are|is|to|make|sure|be|remember|aina|myos"
+    r"|lisaksi)\s+)*"
+)
+# The lead starts after a comma, a bracket or a joining word: "If no format is
+# given, keep dates as written", "Extract the totals and keep dates as written".
+_RULE_LEAD_SPLIT_RE = re.compile(r"[,(]|\b(?:and|but|then|so|or|ja|mutta|seka|tai|niin)\b")
 # A negated keep is no rule: "You don't have to keep the dates as written",
 # "There is no need to keep dates as written", "It is not required to keep ...".
 _KEEP_NEGATION_RE = re.compile(
@@ -2075,13 +2174,17 @@ _KEEP_NEGATION_RE = re.compile(
     r"|shouldn't|mustn't|ei|ala|eika|eivat)\b|n't\b"
 )
 _CONDITION_START_RE = re.compile(r"^\s*(?:if|when|unless|where|whenever|wherever|jos|kun|mikali)\b")
-# A sentence that asks to convert dates is no rule to keep them, whatever else it
-# says: "Keep dates as written, but normalize them".
+# A task that asks anywhere to convert dates has no rule to keep them, whatever
+# else it says: "Keep dates as written, but normalize them", "Keep dates as
+# written if the day is missing. Otherwise normalize dates to ISO 8601."
 _CONVERT_DATES_RE = re.compile(
     r"\b(?:convert|normali[sz]e|reformat|standardi[sz]e|transform|muunna|muuta|muutetaan"
     r"|muunnetaan|muotoile|muotoillaan|normalisoi)\b(?:\s+[a-z]+){0,3}?\s+"
-    r"(?:dates?|them|it|these|those|paivamaarat|paivamaaria|paivaykset|ne)\b"
+    r"(?:(?P<dates>dates?|paivamaarat|paivamaaria|paivaykset)|them|it|these|those|ne)\b"
 )
+# A condition that names dates makes the rule about those dates: "If the notes
+# mention dates, keep those dates as written".
+_DATE_WORD_RE = re.compile(r"\bdates?\b|paivamaar|paivay")
 
 
 # A rule scoped to part of the document ("For shipments only, keep dates as
@@ -2092,10 +2195,77 @@ _KEEP_SCOPE_RE = re.compile(
     r"(?!(?:(?:this|these|the|all|every|each|any|both)\s+)?(?:tasks?|documents?|extractions?"
     r"|files?|outputs?|reports?|drawings?|sources?|texts?|fields?|values?|dates?|cases?)\b)"
     r"[^,]{1,60},"
-    r"|\bonly\s+(?:for|in|within)\b"
+    r"|\bonly\s+(?:for|in|within|when|if|where|on)\b"
     r"|\b(?:for|in|within)\s+(?:the\s+)?\w+(?:\s+\w+)?\s+only\b"
     r"|\bin\s+(?:the\s+)?\w+(?:\s+\w+)?\s+(?:section|table|list|collection|rows?)\b"
+    # Finnish "only": "Kirjaa päivämäärät sellaisinaan vain huomautuksiin".
+    r"|\b(?:vain|ainoastaan)\b"
 )
+# After the rule, a place other than the whole source is a scope: "Keep dates as
+# written in the notes", "Never alter dates in free-text fields". "In the
+# document", "in the source" and "in their original format" are no scope.
+_PLACE_AFTER_RE = re.compile(r"\b(?:in|inside|within)\s")
+_PLACE_WORDS_RE = re.compile(r"[a-z0-9'\- ]{1,60}")
+_PLACE_STOP_RE = re.compile(
+    r"\b(?:and|or|but|if|when|unless|where|while|as|so|that|which|because|even|with|without"
+    r"|to|for|of|from|on|by|at|than|is|are|be)\b"
+)
+_NO_PLACE_WORDS = frozenset(
+    {
+        # Determiners.
+        "a",
+        "an",
+        "the",
+        "all",
+        "any",
+        "each",
+        "every",
+        "its",
+        "their",
+        "this",
+        "these",
+        "those",
+        # The whole source or output, and the dates' form.
+        "case",
+        "cases",
+        "data",
+        "document",
+        "documents",
+        "extracted",
+        "extraction",
+        "file",
+        "files",
+        "form",
+        "format",
+        "formats",
+        "formatting",
+        "given",
+        "input",
+        "json",
+        "notation",
+        "original",
+        "output",
+        "pdf",
+        "result",
+        "results",
+        "same",
+        "source",
+        "sources",
+        "spelling",
+        "text",
+        "way",
+        "wording",
+    }
+)
+# Finnish places: a word in a place case (-ssa, -sta, -lla, -lta, -lle, -iin,
+# -hin) after the rule, other than the document or its form.
+_FI_PLACE_RE = re.compile(
+    r"\b(?!(?:asiakirj|dokument|lahtee|lahde|tiedosto|muodo))\w+"
+    r"(?:ssa|sta|lla|lta|lle|iin|hin)\b"
+)
+# The Finnish words after a rule are read up to a punctuation mark or a joining
+# word: "..., jos muotoa ei voi päätellä" is a condition, not a place.
+_FI_PLACE_STOP_RE = re.compile(r"[,.;:!?]|\b(?:jos|kun|mutta|ja|eli|koska|vaikka|kunhan|ellei)\b")
 # A negation before a colon that introduces the rule governs it: "Do not do the
 # following: keep dates as written". One before any other colon does not: "Do
 # not guess: keep dates as written".
@@ -2105,11 +2275,26 @@ _INTRODUCES_RE = re.compile(r"\b(?:following|these|this|below)(?:\s+\w+)?\s*:$")
 
 # A section heading: "## Line items", or a line that is only a label and a colon
 # ("Line items:", "**Rules:**"). A list item ending in a colon ("- Delivery
-# date:") is a field, not a section.
-_MARKDOWN_HEADING_RE = re.compile(r"^\s*#{1,6}\s+(.+?)\s*#*\s*$")
-_LABEL_HEADING_RE = re.compile(
-    r"^(?:\*\*|__)?([^\s:\-*+#][^:]{0,58}?)(?:\*\*|__)?\s*:\s*(?:\*\*|__)?\s*$"
-)
+# date:") is a field, not a section. Spaces and closing marks are stripped in
+# Python, not matched by the patterns: a pattern with spaces on both sides of an
+# optional part backtracks on a long line of spaces.
+_MARKDOWN_HEADING_RE = re.compile(r"^\s*(#{1,6})\s(.+)$")
+_EMPHASIS_MARKS = ("**", "__")
+
+
+def _label_heading(line: str) -> str | None:
+    """The label of a line that is only a label and a colon, else ``None``."""
+    head, colon, rest = line.partition(":")
+    if not colon or rest.strip() not in ("", *_EMPHASIS_MARKS):
+        return None
+    head = next((head[2:] for mark in _EMPHASIS_MARKS if head.startswith(mark)), head)
+    label = head.rstrip()
+    label = next((label[:-2] for mark in _EMPHASIS_MARKS if label.endswith(mark)), label)
+    if not label or label[0].isspace() or label[0] in ":-*+#" or len(label) > 59:
+        return None
+    return label
+
+
 # Headings of a section about the whole task, letters in ASCII.
 _WHOLE_TASK_SECTION_WORDS = frozenset(
     {
@@ -2123,6 +2308,8 @@ _WHOLE_TASK_SECTION_WORDS = frozenset(
         "format",
         "formats",
         "formatting",
+        # "Extract the following from the invoice:" introduces the task's list.
+        "following",
         "general",
         "global",
         "guidelines",
@@ -2148,12 +2335,22 @@ _WHOLE_TASK_SECTION_WORDS = frozenset(
         "ohje",
         "ohjeet",
         "saannot",
+        "seuraavat",
         "tehtava",
         "vaatimukset",
         "yleiset",
         "yleista",
     }
 )
+# A heading that starts with a date word is about the dates of the whole task
+# ("Dates:", "## Date handling", "Päivämäärät:"); "Shipment dates:" is about
+# one part.
+_DATE_HEADING_WORDS = frozenset(
+    {"date", "dates", "paivamaara", "paivamaarat", "paivays", "paivaykset"}
+)
+# A heading about each item of something is about one part, whatever else it
+# says: "Extract the following from each line item:".
+_ONE_PART_HEADING_WORDS = frozenset({"each", "every", "per", "kunkin", "jokaisen", "jokaisesta"})
 
 
 def _sentences_for_every_date(text: str) -> list[str]:
@@ -2162,13 +2359,19 @@ def _sentences_for_every_date(text: str) -> list[str]:
     A rule under "## Line items" or "Shipments:" is about that collection, and
     the parent's parse reads the whole task, so it is no rule for every date. A
     section about the whole task ("Rules:", "## Output format") is, unless it
-    sits inside one about a part ("### Rules" under "## Shipments"). A label
-    heading ends at a blank line; a Markdown heading at the next heading of its
-    level or above.
+    sits inside one about a part ("### Rules" under "## Shipments"). So is one
+    that starts with a date word ("Dates:", "## Date handling"). A label heading
+    ends at a blank line; a Markdown heading at the next heading of its level or
+    above.
     """
 
     def about_one_part(heading: str) -> bool:
-        return not set(re.findall(r"[a-z]+", heading)) & _WHOLE_TASK_SECTION_WORDS
+        words = re.findall(r"[a-z]+", heading)
+        if set(words) & _ONE_PART_HEADING_WORDS:
+            return True
+        if words and words[0] in _DATE_HEADING_WORDS:
+            return False
+        return not set(words) & _WHOLE_TASK_SECTION_WORDS
 
     sentences: list[str] = []
     # The open Markdown sections, as (level, whether it or one it is in is
@@ -2178,17 +2381,17 @@ def _sentences_for_every_date(text: str) -> list[str]:
     for line in text.splitlines():
         markdown = _MARKDOWN_HEADING_RE.match(line)
         if markdown:
-            level = len(line.lstrip()) - len(line.lstrip().lstrip("#"))
+            level = len(markdown.group(1))
             while sections and sections[-1][0] >= level:
                 sections.pop()
             inside_part = bool(sections) and sections[-1][1]
-            sections.append((level, inside_part or about_one_part(markdown.group(1))))
+            sections.append((level, inside_part or about_one_part(markdown.group(2))))
             label_scoped = None
             continue
         in_part = bool(sections) and sections[-1][1]
-        label = _LABEL_HEADING_RE.match(line)
-        if label:
-            label_scoped = in_part or about_one_part(label.group(1))
+        label = _label_heading(line)
+        if label is not None:
+            label_scoped = in_part or about_one_part(label)
             continue
         if not line.strip():
             label_scoped = None
@@ -2202,16 +2405,94 @@ def _sentences_for_every_date(text: str) -> list[str]:
 _ONE_NAMED_DATE_RE = re.compile(
     r"\b(?:the|its|their)\s+(?!(?:" + "|".join(sorted(_ALL_DATES_WORDS)) + r")\b)[a-z]+\s+dates?\b"
 )
+# A date in a list: "invoice date" in "invoice date, due date".
+_LISTED_DATE_RE = re.compile(r"\b([a-z]+)\s+dates?\b")
 
 
-def _negated_before(clause: str, position: int) -> bool:
-    """Whether a negation governs the words at ``position`` of ``clause``."""
-    segments = clause[:position].split(",")
-    return any(
-        _KEEP_NEGATION_RE.search(segment)
-        for segment in segments
-        if not _CONDITION_START_RE.match(segment)
-    )
+def _first_negation_end(clause: str) -> float:
+    """Where the first negation of ``clause`` ends (``inf`` without one).
+
+    A negation governs every word after it ("You don't have to keep the dates as
+    written"), except in a comma-separated part that starts with a condition
+    ("If no format is given, ...").
+    """
+    position = 0
+    for segment in clause.split(","):
+        if not _CONDITION_START_RE.match(segment):
+            found = _KEEP_NEGATION_RE.search(segment)
+            if found:
+                return position + found.end()
+        position += len(segment) + 1
+    return math.inf
+
+
+def _asks_to_convert_dates(text: str) -> bool:
+    """Whether the task (folded and lowercase) asks anywhere for dates in a format.
+
+    That is a conversion ("normalize dates", "convert them" beside dates), ISO 8601
+    named in words anywhere, or a format or ISO beside dates in general ("Keep
+    dates as written; output them as DD/MM/YYYY"). A format for one named date
+    ("use DD/MM/YYYY for the revision date") is that date's, and a negated
+    conversion ("Do not convert dates") is none.
+    """
+    if _ISO_8601_RE.search(text):
+        return True
+    for sentence in _KEEP_SENTENCE_SPLIT_RE.split(text):
+        names_dates = bool(_DATE_WORD_RE.search(sentence))
+        negation = _first_negation_end(sentence)
+        for match in _CONVERT_DATES_RE.finditer(sentence):
+            if (match.group("dates") or names_dates) and match.start() < negation:
+                return True
+        if not _GENERAL_DATES_RE.search(sentence):
+            continue
+        for clause in _KEEP_CLAUSE_SPLIT_RE.split(sentence):
+            if not _ONE_NAMED_DATE_RE.search(clause) and (
+                _detect_date_format(clause) or _ISO_RE.search(clause)
+            ):
+                return True
+    return False
+
+
+# How far the words before a rule's verb, and a Finnish place after it, are read.
+# Longer than any lead of polite and modal words.
+_RULE_LEAD_LIMIT = 120
+_FI_PLACE_WINDOW = 200
+
+
+def _rule_check(clause: str) -> Callable[[int, int], bool]:
+    """A check of whether the words at ``clause[start:end]`` give a rule.
+
+    They do when they are an instruction (the verb starts its part of the clause
+    or follows polite or modal words), are not negated, and are not put in one
+    place after them ("in the notes", Finnish "muistiinpanoissa"). What the check
+    needs from the clause is read once, so a clause with many matches is read
+    in linear time.
+    """
+    negation = _first_negation_end(clause)
+    lead_starts = [0, *(found.end() for found in _RULE_LEAD_SPLIT_RE.finditer(clause))]
+    places = []
+    for found in _PLACE_AFTER_RE.finditer(clause):
+        phrase = _PLACE_WORDS_RE.match(clause, found.end())
+        words = _PLACE_STOP_RE.split(phrase.group())[0].split() if phrase else []
+        if set(words) - _NO_PLACE_WORDS:
+            places.append(found.start())
+
+    def is_rule(start: int, end: int) -> bool:
+        if negation <= start:
+            return False
+        lead_start = lead_starts[bisect.bisect_right(lead_starts, start) - 1]
+        if start - lead_start > _RULE_LEAD_LIMIT or not _RULE_LEAD_RE.fullmatch(
+            clause, lead_start, start
+        ):
+            return False
+        if places and places[-1] >= end:
+            return False
+        if "paiva" in clause[start:end]:
+            window = clause[end : end + _FI_PLACE_WINDOW]
+            return not _FI_PLACE_RE.search(_FI_PLACE_STOP_RE.split(window)[0])
+        return True
+
+    return is_rule
 
 
 def _keep_dates_rule(text: str) -> frozenset[str]:
@@ -2221,27 +2502,38 @@ def _keep_dates_rule(text: str) -> frozenset[str]:
     ``{"revision"}``: date fields with that word in their name), ``{"*"}`` for
     every date field, or an empty set when the task has no such rule.
 
-    A rule names the dates as the object of an as-written phrase: "Keep all dates
-    as written", "Preserve dates exactly if the required format cannot be
-    inferred", "Dates must remain unchanged", "Preserve original wording,
-    dimensions, dates, and labels", "Keep the original date format", "Do not
-    convert dates", "Säilytä päivämäärät sellaisinaan". Not a rule:
+    A rule is an instruction that names the dates as the object of an
+    as-written phrase: "Keep all dates as written", "Preserve dates exactly if
+    the required format cannot be inferred", "Dates must remain unchanged",
+    "Preserve original wording, dimensions, dates, and labels", "Keep the
+    original date format", "Do not convert dates", "Säilytä päivämäärät
+    sellaisinaan", "Päivämäärät on säilytettävä muuttamattomina". Where a
+    sentence is unclear, there is no rule, and dates are handled as without one
+    (normalized, and an unparseable one returned as written). Not a rule:
 
+    - a description of the source ("Suppliers write dates as text", "Older
+      scans give dates as text", "Päivämäärät on kirjoitettu tekstinä");
     - a negated one ("You don't have to keep the dates as written", "Do not do
       the following: keep dates as written");
-    - one scoped to part of the document ("For shipments only, keep dates as
-      written"), which would also reach the parent's dates;
+    - one scoped to part of the document, before it ("For shipments only, keep
+      dates as written", "Muistiinpanoissa päivämäärät säilytetään
+      sellaisinaan"), after it ("Keep dates as written in the notes", "Never
+      alter dates in free-text fields"), by "only"/"vain", by a condition that
+      names dates ("If the notes mention dates, keep those dates as written"),
+      or by a section heading about one part ("## Line items", "Shipments:"),
+      since the parent's parse reads the whole task;
     - one where the as-written phrase is about something else ("Keep all dates
       and quote the remarks exactly as written", "Preserve the chronological
       order of dates", "Leave dates empty if they are missing");
-    - a sentence that names a date format or ISO, or asks to convert dates
-      ("Keep dates as written, but convert them to ISO").
+    - any rule in a task that asks anywhere for dates in a format: a conversion
+      ("Otherwise normalize dates to ISO 8601"), ISO 8601 by name, or a format
+      beside dates in general (see :func:`_asks_to_convert_dates`).
 
     Known limits: a singular "date" ("Keep the date as written") and dates
     joined to other words ("Keep dates and amounts as written") are no rule;
-    and a rule scoped to one part of the document, in the sentence or by its
-    section heading ("## Line items", "Shipments:"), is no rule for that part
-    either, since the parent's parse reads the whole task.
+    a rule scoped to one part of the document is no rule for that part either;
+    and a scope given in other words after the rule ("when you copy the notes")
+    is not seen.
     """
     covered: set[str] = set()
 
@@ -2249,18 +2541,12 @@ def _keep_dates_rule(text: str) -> frozenset[str]:
         covered.add("*" if not qualifier or qualifier in _ALL_DATES_WORDS else qualifier)
 
     folded = _fold_letters(text).lower().replace("’", "'")
+    if _asks_to_convert_dates(folded):
+        return frozenset()
     for sentence in _sentences_for_every_date(folded):
-        clauses = _KEEP_CLAUSE_SPLIT_RE.split(sentence)
-        formatted = [
-            clause for clause in clauses if _detect_date_format(clause) or _ISO_RE.search(clause)
-        ]
-        # A format beside the rule is about the dates unless its clause gives it
-        # to one named date: "Keep all dates as written; use DD/MM/YYYY for the
-        # revision date" keeps the rule, "Keep dates as written; output them as
-        # DD/MM/YYYY" does not.
-        if any(not _ONE_NAMED_DATE_RE.search(clause) for clause in formatted):
-            continue
         if _KEEP_SCOPE_RE.search(sentence):
+            continue
+        if _CONDITION_START_RE.match(sentence) and _DATE_WORD_RE.search(sentence.split(",")[0]):
             continue
         intro = _NEGATED_INTRO_RE.match(sentence)
         if (
@@ -2269,27 +2555,30 @@ def _keep_dates_rule(text: str) -> frozenset[str]:
             and _KEEP_NEGATION_RE.search(intro.group())
         ):
             continue
-        if any(
-            not _negated_before(sentence, match.start())
-            for match in _CONVERT_DATES_RE.finditer(sentence)
-        ):
-            continue
-        for clause in clauses:
-            if clause in formatted:
+        # "Keep the following dates as written: invoice date, due date" covers
+        # the dates the line lists, or every date when it lists none.
+        listed = (
+            _LISTED_DATE_RE.findall(sentence.partition(":")[2]) if "following" in sentence else []
+        )
+        for clause in _KEEP_CLAUSE_SPLIT_RE.split(sentence):
+            # A format here is for one named date (any other gives no rule).
+            if _detect_date_format(clause) or _ISO_RE.search(clause):
                 continue
-            for pattern in _KEEP_DATES_RES:
+            is_rule = _rule_check(clause)
+            for pattern in (*_KEEP_DATES_RES, *_NO_DATE_CONVERSION_RES):
                 for match in pattern.finditer(clause):
-                    if not _negated_before(clause, match.start()):
-                        cover(match.groupdict().get("qual"))
-            for pattern in _NO_DATE_CONVERSION_RES:
-                for match in pattern.finditer(clause):
-                    cover(match.groupdict().get("qual"))
+                    if not is_rule(match.start(), match.end()):
+                        continue
+                    qualifier = match.groupdict().get("qual")
+                    for word in (qualifier == "following" and listed) or [qualifier]:
+                        cover(word)
             # "Preserve original wording, dimensions, dates, and labels": dates
-            # in the list of things to keep in their original form.
-            for match in re.finditer(rf"\b{_KEEP_VERBS}\s+(?:the\s+)?original\s+", clause):
-                if _negated_before(clause, match.start()):
+            # in the list of things to keep in their original form, read up to
+            # an item longer than three words.
+            for match in _KEEP_ORIGINAL_RE.finditer(clause):
+                if not is_rule(match.start(), match.end()):
                     continue
-                listed = re.split(r"\(|,|\band\b|\bor\b", clause[match.end() :])
+                listed = _LIST_ITEM_SPLIT_RE.split(clause[match.end() : match.end() + 300])
                 for item in listed:
                     words = re.sub(r"[^\w\s'-]", " ", item).split()
                     if len(words) > 3:
@@ -2489,9 +2778,11 @@ def _apply_type_overrides(requirements: ExtractionRequirements, original_text: s
             # rule to keep dates as written (#96). The parsed description is
             # the last fallback: the parser is told to keep a field's own
             # format there, but what it writes must not override the task.
+            # ISO in the field's own clause asks for a date as well.
             own_format = next(filter(None, map(_detect_date_format, pieces)), None)
             if (
                 not own_format
+                and not any(_ISO_RE.search(piece.lower()) for piece in pieces)
                 and not global_date_format
                 and _keep_rule_covers(keep_dates_rule, field.field_name)
             ):

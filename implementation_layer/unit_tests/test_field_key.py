@@ -33,6 +33,15 @@ from gaik.software_components.extractor.schema import _sanitize_field_name
         ("iPhone", "iphone"),
         ("pH", "ph"),
         ("my_iPhone_model", "my_iphone_model"),
+        # Nor is a one-letter suffix, or a capital that ends a word.
+        ("MHz", "mhz"),
+        ("GmbH", "gmbh"),
+        ("MWh", "mwh"),
+        ("USt-IdNr.", "ust_id_nr"),
+        ("macOS", "mac_os"),
+        ("invoiceNumber", "invoice_number"),
+        ("HTTPServer", "http_server"),
+        ("kWhPrice", "kwh_price"),
         # Digits, symbols and letters without an ASCII form, as before.
         ("Line2Total", "line2total"),
         ("area_m²", "area_m"),
@@ -49,6 +58,17 @@ def test_a_field_name_becomes_a_readable_ascii_key(name, key):
 def test_a_snake_case_ascii_name_is_its_own_key(name):
     assert field_key(name) == name
     assert FieldSpec(field_name=name, field_type="str", description="x").field_name == name
+
+
+def test_every_short_snake_case_ascii_name_is_its_own_key():
+    import itertools
+
+    letters = "abz09_"
+    for size in range(1, 6):
+        for chars in itertools.product(letters, repeat=size):
+            name = "".join(chars)
+            if name[0].isalpha() and name[-1] != "_" and "__" not in name:
+                assert field_key(name) == name, name
 
 
 def test_a_key_is_its_own_key_for_every_character():
@@ -177,6 +197,38 @@ def _parent_with(field_type: str):
 def test_a_parent_value_and_a_collection_with_one_key_are_refused():
     with pytest.raises(ValueError, match="same key 'masse'"):
         _parent_with("str")
+
+
+def test_a_saved_schema_whose_parent_value_has_a_collections_key_still_loads():
+    # A folder saved by an older release, where the collection replaced the value.
+    from gaik.software_components.extractor.saved_schema import rebuild_from_requirements
+    from gaik.software_components.extractor.schema import (
+        ChildRequirements,
+        CompositeExtractionRequirements,
+    )
+
+    def fields(name: str, field_type: str) -> ExtractionRequirements:
+        return ExtractionRequirements(
+            use_case_name=name,
+            fields=[FieldSpec(field_name=name, field_type=field_type, description="x")],
+        )
+
+    requirements = CompositeExtractionRequirements(
+        parent_requirements=fields("lines", "str"),
+        children=[
+            ChildRequirements(
+                container_name="lines",
+                container_description="rows",
+                requirements=fields("width", "str"),
+            )
+        ],
+    )
+
+    with pytest.warns(UserWarning, match="'lines' has the key of a repeated collection"):
+        model = rebuild_from_requirements("lines_Extraction", requirements)
+    assert model is not None and list(model.model_fields) == ["lines"]
+    (row_model,) = model.model_fields["lines"].annotation.__args__
+    assert list(row_model.model_fields) == ["width"]
 
 
 def test_a_parent_list_with_a_collections_key_is_that_collection():

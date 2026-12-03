@@ -1,5 +1,7 @@
 """Deterministic guards for LLM-generated field metadata."""
 
+import time
+
 import pytest
 from gaik.software_components.extractor.schema import (
     ExtractionRequirements,
@@ -625,6 +627,26 @@ def test_a_model_typed_date_is_a_date_whatever_its_name():
         "Säilytä päivämäärät ja kirjoita huomautukset sellaisinaan.",
         "Säilytä päivämäärät, mutta muunna ne ISO-muotoon.",
         "Päivämäärät voivat olla eri muodoissa; säilytä summat sellaisinaan.",
+        # A rule for the dates inside another field (from the review of PR #398).
+        "Keep dates as written in the notes.",
+        "Do not reformat dates in the comments.",
+        "Dates must remain unchanged in the notes.",
+        "Never alter dates in free-text fields.",
+        "Preserve the original format of dates in the free-text description.",
+        "If the notes mention dates, keep those dates as written.",
+        "Säilytä muistiinpanojen päivämäärät sellaisinaan.",
+        "Muistiinpanoissa päivämäärät säilytetään sellaisinaan.",
+        "Kirjaa päivämäärät sellaisinaan vain huomautuksiin.",
+        # A description of the source, and a rule a conversion overrides.
+        "Suppliers write dates as text, e.g. 'March 5'.",
+        "Older scans give dates as text.",
+        "Scanned forms keep dates as written by hand.",
+        "Suppliers never reformat dates.",
+        "Päivämäärät on kirjoitettu tekstinä.",
+        "Lomakkeella päivämäärät on kirjattu sellaisinaan, mutta tarvitsemme ne normaalimuodossa.",
+        "Keep dates as written if the day is missing. Otherwise normalize dates to ISO 8601.",
+        "Keep dates as written. Return the invoice date in ISO 8601.",
+        "Don't normalize dates to a different timezone.",
     ],
 )
 def test_a_sentence_that_is_no_rule_to_keep_dates_as_written_leaves_them_dates(rule):
@@ -769,9 +791,12 @@ def test_the_medical_rule_keeps_only_the_dates_without_a_format_of_their_own():
         "Keep the dates as they are.",
         "Don't normalise dates; the customer wants them exactly as printed.",
         "Säilytä päivämäärät sellaisinaan.",
+        "Säilytä kaikki päivämäärät sellaisinaan.",
+        "Päivämäärät tulee säilyttää sellaisinaan.",
         "Päivämäärät kirjataan alkuperäisessä muodossa.",
         "Päivämäärät on säilytettävä muuttamattomina.",
         "Älä muunna päivämääriä.",
+        "Keep the following dates as written: invoice date, due date.",
     ],
 )
 def test_a_rule_to_keep_dates_as_written_makes_every_date_field_text(rule):
@@ -1034,6 +1059,17 @@ def test_a_format_before_the_name_of_a_field_typed_date_is_its_format():
         ("Shipments:\n- Carrier\n\nKeep dates as written.\n", True),
         ("Rules:\n- Keep dates as written.\n", True),
         ("## Output format\nKeep dates as written.\n", True),
+        # A section about the dates, or about the whole document, is for every date.
+        ("Dates:\n- Keep all dates as written.\n", True),
+        ("## Dates\nKeep all dates as written.\n", True),
+        ("Date handling:\n- Keep all dates as written.\n", True),
+        ("Päivämäärät:\n- Säilytä päivämäärät sellaisinaan.\n", True),
+        (
+            "Extract the following from the invoice:\n- Invoice date\n- Keep dates as written\n",
+            True,
+        ),
+        ("Shipment dates:\n- Keep dates as written.\n", False),
+        ("Extract the following from each line item:\n- Keep dates as written.\n", False),
     ],
 )
 def test_a_rule_under_a_section_about_one_part_is_no_rule_for_every_date(task, kept):
@@ -1075,17 +1111,49 @@ def test_a_format_for_the_dates_beside_the_rule_is_no_rule(task):
     assert _overridden(task, issue_date="date") == {"issue_date": ("date", None)}
 
 
+def test_a_rule_for_the_following_dates_covers_the_dates_it_lists():
+    task = "Keep the following dates as written: invoice date."
+
+    assert _overridden(task, invoice_date="date", due_date="date") == {
+        "invoice_date": ("str", None),
+        "due_date": ("date", None),
+    }
+
+
+def test_iso_for_one_named_date_beside_the_rule_keeps_that_date_a_date():
+    task = "Keep dates as written; return the invoice date in ISO format."
+
+    assert _overridden(task, invoice_date="date", due_date="date") == {
+        "invoice_date": ("date", None),
+        "due_date": ("str", None),
+    }
+
+
 @pytest.mark.parametrize(
-    "task",
+    ("task", "shared"),
     [
-        "Return the order date and delivery date as DD/MM/YYYY",
-        "Return the order date, the delivery date and the due date as DD/MM/YYYY",
+        ("Return the order date and delivery date as DD/MM/YYYY", 2),
+        ("Return the order date, the delivery date and the due date as DD/MM/YYYY", 3),
+        ("- Order date and delivery date (DD/MM/YYYY)", 2),
+        ("Extract the order date and delivery date (DD/MM/YYYY).", 2),
     ],
 )
-def test_date_fields_joined_by_and_share_the_format_after_them(task):
+def test_date_fields_joined_by_and_share_the_format_after_them(task, shared):
     result = _overridden(task, order_date="date", delivery_date="date", due_date="date")
 
-    assert result["order_date"] == result["delivery_date"] == ("date", "%d/%m/%Y")
+    formats = [("date", "%d/%m/%Y")] * shared + [("date", None)] * (3 - shared)
+    assert list(result.values()) == formats
+
+
+def test_a_long_task_line_is_read_quickly():
+    padding = " " * 3000
+    task = f"- Order date\n# Notes{padding}x\nRules:{padding * 10}x\nKeep all dates as written.\n"
+
+    start = time.perf_counter()
+    result = _overridden(task, order_date="date")
+
+    assert time.perf_counter() - start < 1
+    assert result == {"order_date": ("str", None)}
 
 
 def test_a_format_marked_as_the_output_wins_over_the_source_format():
