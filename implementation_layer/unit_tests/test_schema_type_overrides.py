@@ -1156,6 +1156,16 @@ def test_a_long_task_line_is_read_quickly():
     assert result == {"order_date": ("str", None)}
 
 
+def test_a_long_text_with_many_formats_is_read_quickly():
+    from gaik.software_components.extractor.schema import _detect_date_format
+
+    start = time.perf_counter()
+    found = _detect_date_format("Order date: DD/MM/YYYY (or) " * 15_000)
+
+    assert time.perf_counter() - start < 1
+    assert found == "%d/%m/%Y"
+
+
 def test_a_format_marked_as_the_output_wins_over_the_source_format():
     task = "- Order date: YYYY-MM-DD in the source; output DD/MM/YYYY"
 

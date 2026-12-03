@@ -1632,16 +1632,26 @@ def _detect_date_format(text: str) -> str | None:
     for candidate in sorted(found):
         if not candidates or candidate[0] >= candidates[-1][0] - candidates[-1][1]:
             candidates.append(candidate)
+
+    def lead_end(position: int) -> int:
+        # Where the words before a format end, before its brackets and quotes. The
+        # text is not sliced, so many formats in a long text are read in linear time.
+        while position and text_lower[position - 1] in "(`'\"*":
+            position -= 1
+        return position
+
     if len(candidates) > 1:
-        # "...; output DD/MM/YYYY": a format marked as the output wins.
+        # "...; output DD/MM/YYYY": a format marked as the output wins. The lead
+        # is at most 13 characters ("outputformat:").
         for position, _, strftime_fmt in candidates:
-            if _OUTPUT_FORMAT_LEAD_RE.search(text_lower[:position].rstrip("(`'\"*")):
+            lead = lead_end(position)
+            if _OUTPUT_FORMAT_LEAD_RE.search(text_lower, max(0, lead - 16), lead):
                 return strftime_fmt
     for (position, length, strftime_fmt), following in zip(candidates, candidates[1:]):
         end = position - length
         converted = _CONVERTED_TO_RE.match(text_lower, end)
         if (
-            text_lower[:position].rstrip("(`'\"*").endswith(_SOURCE_FORMAT_LEADS)
+            text_lower.endswith(_SOURCE_FORMAT_LEADS, 0, lead_end(position))
             or (converted and converted.end() == following[0])
             or _IN_THE_SOURCE_RE.match(text_lower, end)
         ):
