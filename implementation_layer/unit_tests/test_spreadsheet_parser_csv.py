@@ -127,6 +127,32 @@ def test_csv_neither_utf8_nor_cp1252_is_refused_with_the_fix(tmp_path):
         SpreadsheetParser().parse_spreadsheet(path)
 
 
+def test_a_utf8_csv_with_a_letter_cp1252_lacks_keeps_its_names_when_a_character_is_cut(
+    tmp_path, caplog
+):
+    # One real letter short of three for each U+FFFD, but "ā" is C4 81 in UTF-8 and
+    # cp1252 has no 81: the file stays UTF-8 rather than being refused.
+    path = tmp_path / "cities.csv"
+    path.write_bytes("name;city\nKrāslava;Pärnu ".encode() + b"\xe2\x82" + b"\n")
+
+    with caplog.at_level("WARNING"):
+        table = SpreadsheetParser().parse_spreadsheet(path)
+
+    assert table.splitlines()[2] == "| 2 | Krāslava | Pärnu \ufffd |"
+    assert table.count("\ufffd") == 1
+    assert "mostly UTF-8" in caplog.text
+
+
+def test_cp1250_csv_whose_letter_cp1252_lacks_stands_alone_is_refused(tmp_path):
+    # "É™" (C9 99) is a valid UTF-8 pair by chance, but "Ť" is 8D on its own, inside no
+    # UTF-8 character: the file is neither UTF-8 nor cp1252, so it is refused.
+    path = tmp_path / "prices.csv"
+    path.write_bytes("name;price\nCAFÉ™;4\nROSÉ™;9\nŤapka;5\n".encode("cp1250"))
+
+    with pytest.raises(ValueError, match="neither UTF-8 nor Windows-1252.*csv_encoding"):
+        SpreadsheetParser().parse_spreadsheet(path)
+
+
 def test_a_utf8_csv_with_a_stray_byte_stays_utf8_without_its_byte_order_mark(tmp_path, caplog):
     # The mark says UTF-8: one bad byte must not turn the file into cp1252 mojibake.
     path = tmp_path / "places.csv"
@@ -139,6 +165,44 @@ def test_a_utf8_csv_with_a_stray_byte_stays_utf8_without_its_byte_order_mark(tmp
     assert lines[2] == "| 2 | Ada | Hämeenlinna |"
     assert lines[3] == "| 3 | Bo | caf\ufffd |"
     assert "byte order mark" in caplog.text
+
+
+@pytest.mark.parametrize(
+    "damage",
+    [b"\xff", b"\xe2\x82", b"\x80"],  # a stray byte, a truncated "€", a pasted cp1252 "€"
+)
+def test_a_utf8_csv_with_a_damaged_byte_stays_utf8_without_a_byte_order_mark(
+    tmp_path, caplog, damage
+):
+    path = tmp_path / "places.csv"
+    path.write_bytes("name;city\nAda;Hämeenlinna\nBo;Pääkaupunkiseutu ".encode() + damage + b"\n")
+
+    with caplog.at_level("WARNING"):
+        lines = SpreadsheetParser().parse_spreadsheet(path).splitlines()
+
+    assert lines[2] == "| 2 | Ada | Hämeenlinna |"
+    assert lines[3].startswith("| 3 | Bo | Pääkaupunkiseutu \ufffd")
+    assert "mostly UTF-8" in caplog.text
+
+
+def test_finnish_cp1252_csv_with_quotes_and_dashes_is_read_as_cp1252(tmp_path):
+    path = tmp_path / "places.csv"
+    text = "name;note\nÅke;“Hinta” – 4,90 €, café\n"
+    path.write_bytes(text.encode("cp1252"))
+
+    lines = SpreadsheetParser().parse_spreadsheet(path).splitlines()
+
+    assert lines[2] == "| 2 | Åke | “Hinta” – 4,90 €, café |"
+
+
+def test_cp1252_csv_whose_accent_and_symbol_form_a_utf8_pair_stays_cp1252(tmp_path):
+    # "É™" is C9 99 in cp1252, a valid UTF-8 pair ("ə"); the "€" (80) is no UTF-8.
+    path = tmp_path / "wines.csv"
+    path.write_bytes("name;price\nCAFÉ™;4\nROSÉ™;9 €\n".encode("cp1252"))
+
+    lines = SpreadsheetParser().parse_spreadsheet(path).splitlines()
+
+    assert lines[2:] == ["| 2 | CAFÉ™ | 4 |", "| 3 | ROSÉ™ | 9 € |"]
 
 
 def test_binary_content_with_nul_bytes_after_the_first_8_kib_is_refused(tmp_path):

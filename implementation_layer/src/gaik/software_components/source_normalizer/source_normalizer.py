@@ -164,8 +164,14 @@ class SourceNormalizer:
 
                 text = SpreadsheetParser(limits=self.limits).parse_spreadsheet(path)
             elif source_type == "text":
+                from gaik.software_components.parsers._text import decode_text
+
                 self.limits.check_file_size(path)
-                text = path.read_text(encoding="utf-8-sig")
+                # UTF-8, UTF-16 and Windows-1252 ("ANSI" from Notepad or Excel). Strict:
+                # UTF-8 with a damaged byte raises, since the text is evidence for a report.
+                text = decode_text(path.read_bytes(), path, strict=True)
+                # Line ends become "\n", as read_text() makes them, so save() writes no "\r\r\n".
+                text = text.replace("\r\n", "\n").replace("\r", "\n")
             elif source_type == "audio":
                 from gaik.software_components.transcriber.transcriber import Transcriber
 
