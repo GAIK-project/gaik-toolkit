@@ -173,3 +173,55 @@ def test_classify_file_rejects_unsupported_and_missing(tmp_path):
         classifier.classify_file(str(tmp_path / "missing.pdf"), ["a", "b"])
     with pytest.raises(ValueError, match="No supported files"):
         classifier.classify_file(str(tmp_path), ["a", "b"])
+
+
+# The start of an OLE compound file: a Word 97-2003 document.
+_OLE = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"\x00" * 504
+
+
+def test_classify_file_does_not_advertise_a_word_97_doc(tmp_path):
+    classifier, _ = make()
+    image = tmp_path / "scan.png"
+    image.write_bytes(b"x")
+    supported = r"Supported: \.pdf, \.docx \(and a DOCX saved as \.doc\)$"
+    with pytest.raises(ValueError, match=supported):
+        classifier.classify_file(str(image), ["a", "b"])
+    with pytest.raises(ValueError, match=supported):
+        classifier.classify_file(str(tmp_path), ["a", "b"])
+
+
+def test_classify_file_refuses_a_word_97_doc_and_reads_a_docx_saved_as_doc(tmp_path):
+    docx = pytest.importorskip("docx")
+    document = docx.Document()
+    document.add_paragraph("Invoice 4412.")
+    document.save(tmp_path / "renamed.doc")
+    (tmp_path / "old.doc").write_bytes(_OLE)
+    (tmp_path / "damaged.doc").write_bytes(b"PK\x03\x04 not a whole archive")
+    classifier, fake = make()
+
+    with pytest.raises(ValueError, match=r"save it as \.docx"):
+        classifier.classify_file(str(tmp_path / "old.doc"), ["invoice", "receipt"])
+    assert fake.calls == []
+
+    results = classifier.classify_file(str(tmp_path), ["invoice", "receipt"])
+    assert list(results) == ["damaged.doc", "old.doc", "renamed.doc"]
+    assert results["renamed.doc"]["class"] == "invoice"
+    assert results["old.doc"]["class"] == "unknown"
+    assert "save it as .docx" in results["old.doc"]["error"]
+    assert results["damaged.doc"]["class"] == "unknown"
+
+
+def test_classify_file_checks_a_doc_against_the_size_limit_first(tmp_path):
+    from gaik.software_components.input_limits import InputLimitError, InputLimits
+
+    path = tmp_path / "old.doc"
+    path.write_bytes(_OLE)
+    classifier = JevClassifier(
+        api_key="", client=FakeClient(), limits=InputLimits(max_file_bytes=100)
+    )
+
+    with pytest.raises(InputLimitError, match="max_file_bytes"):
+        classifier.classify_file(str(path), ["invoice", "receipt"])
+    assert (
+        "max_file_bytes" in classifier.classify_file(str(tmp_path), ["a", "b"])["old.doc"]["error"]
+    )
