@@ -306,6 +306,27 @@ def test_a_context_copied_in_another_run_s_stream_chunk_names_neither_run(spans)
     assert call.parent.span_id == _runs(spans)[0].context.span_id  # RAGWorkflow.ask
 
 
+def test_a_context_copied_in_a_run_s_callback_inside_another_run_s_chunk_keeps_the_run(spans):
+    # The second run reads the first run's stream, whose chunk calls back into
+    # the second run: a context copied there has the second run's span current.
+    kept = []
+
+    def answer():
+        callback()
+        yield "Asiakas "
+
+    with module_span("RAGWorkflow", "ask") as first:
+        stream = first.stream(answer())
+    with module_span("ReportWriter") as second:
+        callback = second.bind(lambda: kept.append(contextvars.copy_context()))
+        next(stream)
+        kept[0].run(_call, "DataExtractor")
+
+    (call,) = _calls(spans)
+    assert call.attributes["gaik.module.name"] == "ReportWriter"
+    assert call.parent.span_id == _runs(spans)[1].context.span_id  # ReportWriter.run
+
+
 def test_work_bound_to_the_run_in_a_copied_context_keeps_it_after_the_run_s_block(spans):
     # asyncio.to_thread copies the context, so the bound work starts with the run's
     # block in it, and outlives that block.

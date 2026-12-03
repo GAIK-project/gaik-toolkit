@@ -121,7 +121,7 @@ _current_call: ContextVar[LLMCallSpan | None] = ContextVar("gaik_llm_call", defa
 
 #: The module run open in this thread or task, as the ``ModuleRun.active`` block that
 #: made it current; its calls carry the module's name while that block, or a block
-#: of the same run it was opened in, is open.
+#: of the same run it was opened in, is open (see ``_Activation``).
 _current_run: ContextVar[_Activation | None] = ContextVar("gaik_module_run", default=None)
 
 #: The component the calls of this thread or task are made for, where a call does not say.
@@ -646,8 +646,7 @@ class ModuleRun:
         the run's span, also after that span has ended. The block's exception
         passes through unchanged and unrecorded; ``fail`` records it.
         """
-        current = _current_run.get()
-        activation = _Activation(self, current if current and current.run is self else None)
+        activation = _Activation(self, _current_run.get())
         token = _current_run.set(activation)
         scope = _current(self._span)
         try:
@@ -718,11 +717,12 @@ class _Activation:
     """One ``ModuleRun.active`` block: the run is current where this is, while it is open.
 
     A context copied inside the block keeps it after the block has ended, closed:
-    the run stays current there while a block of the same run that it was opened
-    in (``outer``) is open, and not once those are closed, although another block
-    of the run (a stream's chunk produced in another thread, say) may be open now.
-    Another run's block it was opened in does not count: the copy's current span
-    is still this run's, so its calls would name one run and nest in another.
+    the run stays current there while a block of the same run that this one was
+    opened in, directly or through other runs' blocks (``outer``), is open, and
+    not once those are closed, although another block of the run (a stream's
+    chunk produced in another thread, say) may be open now. An open block of
+    another run does not count: the copy's current span is still this run's, so
+    its calls would name one run and nest in another.
     """
 
     __slots__ = ("run", "open", "outer")
@@ -736,9 +736,12 @@ class _Activation:
 def _open_run() -> ModuleRun | None:
     """The run current in this thread or task, or ``None`` outside an open run's block."""
     activation = _current_run.get()
-    while activation is not None and not activation.open:
+    run = None if activation is None else activation.run
+    while activation is not None:
+        if activation.open and activation.run is run:
+            return run
         activation = activation.outer
-    return None if activation is None else activation.run
+    return None
 
 
 class _Relay(Generator):  # type: ignore[type-arg]
