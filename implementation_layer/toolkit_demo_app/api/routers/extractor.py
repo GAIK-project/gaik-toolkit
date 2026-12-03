@@ -331,10 +331,13 @@ async def extract_data(request: ExtractRequest):
 
         if request.fields:
             # Two names with one key ("unit-price" and "unit_price", "sää" and "saa")
-            # would write one value: say which, instead of guessing.
+            # would write one value: say which, instead of guessing. A name with no
+            # usable key ("名前") is named below as one that cannot be used.
             by_key: dict[str, list[str]] = {}
             for name in request.fields:
-                by_key.setdefault(field_key(name), []).append(name)
+                key = field_key(name)
+                if key:
+                    by_key.setdefault(key, []).append(name)
             clashes = [names for names in by_key.values() if len(names) > 1]
             if clashes:
                 listed = "; ".join(" and ".join(f'"{n}"' for n in names) for names in clashes)

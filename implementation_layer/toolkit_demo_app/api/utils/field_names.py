@@ -16,9 +16,13 @@ from pydantic import BaseModel
 
 try:
     from gaik.software_components.extractor import field_key as _gaik_field_key
-    from gaik.software_components.extractor.schema import _split_camel_case
 except ImportError:  # a gaik release without field_key
     _gaik_field_key = None
+# A private helper: without it the keys still come from field_key, and a restored
+# label keeps a camelCase word whole.
+try:
+    from gaik.software_components.extractor.schema import _split_camel_case
+except ImportError:
     _split_camel_case = None
 
 MAX_PHRASE_WORDS = 8

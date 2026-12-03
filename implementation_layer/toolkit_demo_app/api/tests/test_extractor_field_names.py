@@ -63,3 +63,10 @@ def test_a_name_that_cannot_be_a_key_is_a_bad_request(monkeypatch, name):
         _extract(monkeypatch, {name: "A field", "total": "Total"})
     assert caught.value.status_code == 400
     assert f'"{name}"' in caught.value.detail
+
+
+def test_two_names_without_a_key_are_each_a_name_that_cannot_be_used(monkeypatch):
+    with pytest.raises(HTTPException) as caught:
+        _extract(monkeypatch, {"名前": "Name", "名称": "Title"})
+    assert caught.value.status_code == 400
+    assert 'Field "名前" cannot be used' in caught.value.detail
