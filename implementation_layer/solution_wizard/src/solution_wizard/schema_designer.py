@@ -426,7 +426,7 @@ def _enum_names(
 ) -> dict[str, str]:
     """The Enum class name per field with allowed values, each name used once.
 
-    Two fields can give the same name ("a_b" and "a__b" both give ABEnum); the
+    Two fields can give the same name ("a1_b" and "a1b" both give A1BEnum); the
     later one gets a number, so neither Enum replaces the other. ``taken`` holds
     the module's other class names, and gets these added; ``prefix`` is a row
     model's name, so its Enums say whose they are.
