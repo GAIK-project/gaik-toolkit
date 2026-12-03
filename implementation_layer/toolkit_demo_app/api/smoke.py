@@ -249,25 +249,35 @@ def check_extract(client) -> str:
     return "3 values, requested date format kept"
 
 
+def _stream_result(response, where: str) -> dict:
+    """The ``result`` event of a streamed route; an ``error`` event fails the check."""
+    _expect(response.status_code == 200, f"{where} returned HTTP {response.status_code}")
+    events = _sse_events(response.text)
+    errors = [data.get("message", "") for kind, data in events if kind == "error"]
+    _expect(not errors, f"{where} streamed an error: {errors[:1]}"[:160])
+    results = [data for kind, data in events if kind == "result"]
+    _expect(len(results) == 1, f"{where} streamed {len(results)} results, expected 1")
+    return results[0]
+
+
 def check_pipeline_text(client) -> str:
-    """Pipeline: the text pipeline extracts the order number and writes its PDF report."""
-    body = _json(
+    """Pipeline: the page's text pipeline extracts the order number and writes its PDF."""
+    result = _stream_result(
         client.post(
-            "/pipeline/text",
+            "/pipeline/text/stream",
             data={
                 "text": PURCHASE_ORDER,
                 "user_requirements": PO_NUMBER_TASK,
                 "generate_pdf": "true",
             },
         ),
-        "POST /pipeline/text",
+        "POST /pipeline/text/stream",
     )
-    _expect(not body.get("error"), f"the pipeline failed: {body.get('error')}"[:160])
-    rows = body.get("extracted_data") or []
+    rows = result.get("extracted_data") or []
     _expect(len(rows) == 1, f"expected one extracted item, got {len(rows)}")
     po_number = _value(rows[0], "po")
     _expect(po_number == "PO-7741", f"po_number is {po_number!r}")
-    _expect(body["pdf_available"] is True, "no PDF report was written")
+    _expect(result["pdf_available"] is True, "no PDF report was written")
     return "order number extracted, PDF written"
 
 
@@ -447,7 +457,7 @@ def check_vision_extract(client) -> str:
 
 
 def check_rag(client) -> str:
-    """RAG: two short documents indexed, answered from the right one, the collection deleted."""
+    """RAG: two documents indexed, the answer cites the right one, the collection deleted."""
     files = [
         ("files", (name, _pdf(text), "application/pdf")) for name, text in RAG_DOCUMENTS.items()
     ]
@@ -456,24 +466,35 @@ def check_rag(client) -> str:
     )
     collection_id = index["collection_id"]
     try:
-        _expect(index["status"] == "success", f"indexing failed: {index.get('error')}"[:160])
-        _expect(index["document_count"] == 2, f"{index['document_count']} documents indexed, not 2")
-        answer = _json(
+        indexed = {
+            document["filename"]
+            for document in index["documents"]
+            if document["status"] == "indexed" and document["chunk_count"] > 0
+        }
+        _expect(
+            indexed == set(RAG_DOCUMENTS),
+            f"indexed {sorted(indexed)}, not both documents: {index.get('error')}"[:160],
+        )
+        # The page asks through the stream, whose result cites only the sources used.
+        result = _stream_result(
             client.post(
-                "/rag/query",
+                "/rag/query/stream",
                 data={"question": RAG_QUESTION, "collection_id": collection_id, "top_k": "3"},
             ),
-            "POST /rag/query",
+            "POST /rag/query/stream",
         )
-        _expect("36" in answer["answer"], "the answer does not give the 36-month warranty")
-        names = {source["document_name"] for source in answer["sources"]}
+        _expect("36" in result["answer"], "the answer does not give the 36-month warranty")
+        cited = sorted({source["document_name"].lower() for source in result["sources"]})
         _expect(
-            any("northwind" in name.lower() for name in names),
-            f"no source is the warranty document: {sorted(names)}",
+            bool(cited) and all("northwind" in name for name in cited),
+            f"the answer cites {cited}, not only the warranty document",
         )
     finally:
-        client.delete(f"/rag/clear/{collection_id}")
-    return "answered from the warranty document, collection deleted"
+        cleared = client.delete(f"/rag/clear/{collection_id}")
+    _expect(
+        cleared.status_code == 200, f"the collection was not deleted: HTTP {cleared.status_code}"
+    )
+    return "answer cites the warranty document, collection deleted"
 
 
 def check_postgres_agent(client) -> str:
@@ -491,9 +512,24 @@ def check_postgres_agent(client) -> str:
     _expect(answer["succeeded"] is True, f"the question failed: {answer.get('error')}"[:160])
     sql = (answer.get("sql") or "").lstrip().lower()
     _expect(sql.startswith(("select", "with")), "the agent's SQL is not a query")
-    evidence = (json.dumps(answer["rows"]) + " " + answer["answer"]).replace(",", "")
-    _expect("1891.4" in evidence, "the answer does not contain the total, 1891.40")
+    # The query's result and the answer the page shows must each give the total.
+    values = [value for row in answer["rows"] for value in row.values()]
+    _expect(
+        any(_number(value) == 1891.4 for value in values),
+        f"the query returned {len(values)} values, none the total 1891.40",
+    )
+    _expect(
+        "1891.4" in answer["answer"].replace(",", "").replace(" ", ""),
+        "the answer does not give the total, 1891.40",
+    )
     return "total of the demo orders 1891.40"
+
+
+def _number(value) -> float | None:
+    try:
+        return round(float(value), 2)
+    except (TypeError, ValueError):
+        return None
 
 
 def check_web_scraper(client) -> str:
@@ -523,7 +559,7 @@ def check_web_scraper(client) -> str:
 
 
 def check_video_search(client) -> str:
-    """Video Search: the indexed example video is found by a search for its own title."""
+    """Video Search: a search for an indexed video's title finds segments of that video."""
     status = _json(client.get("/video-search/status"), "GET /video-search/status")
     if not status["database_connected"]:
         raise Skip("no video database (DATABASE_URL is not set or not reachable)")
@@ -531,13 +567,17 @@ def check_video_search(client) -> str:
         raise Skip("no video is indexed")
     videos = _json(client.get("/video-search/videos"), "GET /video-search/videos")
     _expect(bool(videos), "the status counts segments but no video is listed")
-    title = videos[0]["video_title"]
+    video = videos[0]
     body = _json(
-        client.post("/video-search/search", data={"query": title, "top_k": "3"}),
+        client.post(
+            "/video-search/search",
+            data={"query": video["video_title"], "top_k": "3", "video_id": video["video_id"]},
+        ),
         "POST /video-search/search",
     )
-    _expect(body["total_results"] >= 1, f"a search for {title!r} found nothing")
-    return f"{status['total_videos']} videos, search found {body['total_results']} segments"
+    hits = [result for result in body["results"] if result["video_id"] == video["video_id"]]
+    _expect(bool(hits), f"a search for {video['video_title']!r} found none of its segments")
+    return f"{status['total_videos']} videos, search found {len(hits)} segments"
 
 
 CHECKS: dict[str, Callable] = {
@@ -682,12 +722,13 @@ def format_report(report: list[dict]) -> str:
     return "\n".join(lines)
 
 
-def report_to_ops(report: list[dict]) -> bool:
+def report_to_ops(report: list[dict], message: str | None = None) -> bool:
     """Send the result to GAIK ops: an ``error`` event when a check failed, else a ``log``.
 
     Synchronous and best effort: the start-up run ends right after it. Returns whether
-    GAIK ops took the event. Only check names, timings and the checks' own short
-    reasons go out, as in the printed report.
+    GAIK ops took the event. Only check names, status, attempts and timings go out, and
+    a skip's reason, which is the check's own text: a failure's reason can quote a model
+    answer, so it stays in the pod log.
     """
     url = os.getenv("OPS_URL", "").rstrip("/")
     key = os.getenv("OPS_INGEST_KEY", "")
@@ -697,7 +738,10 @@ def report_to_ops(report: list[dict]) -> bool:
     commit = os.getenv("OPENSHIFT_BUILD_COMMIT", "")[:12]
     data: dict = {
         "smoke": [
-            {k: entry[k] for k in ("check", "ok", "skipped", "attempts", "seconds", "detail")}
+            {
+                **{k: entry[k] for k in ("check", "ok", "skipped", "attempts", "seconds")},
+                **({"reason": entry["detail"]} if entry["skipped"] else {}),
+            }
             for entry in report
         ]
     }
@@ -713,7 +757,7 @@ def report_to_ops(report: list[dict]) -> bool:
                 "app": "gaik-demo-api",
                 "kind": "error" if failed else "log",
                 "level": "error" if failed else "info",
-                "message": f"Smoke test after start: {summary(report)}",
+                "message": message or f"Smoke test after start: {summary(report)}",
                 "data": data,
             },
             timeout=10,
@@ -809,10 +853,18 @@ def main(argv: list[str] | None = None) -> int:
     names = _names(args.only) or list(CHECKS)
     leave_out = _names(args.leave_out)
     unknown = [name for name in [*names, *leave_out] if name not in CHECKS]
-    if unknown:
-        print(f"Unknown checks: {', '.join(unknown)}. Known: {', '.join(CHECKS)}")
-        return 2
     names = [name for name in names if name not in leave_out]
+    if unknown or not names:
+        problem = f"Unknown checks: {', '.join(unknown)}" if unknown else "No check selected"
+        print(f"{problem}. Known: {', '.join(CHECKS)}")
+        if args.on_start:
+            # A typo in DEMO_SMOKE_EXCEPT must not pass for a healthy rollout.
+            entry = {"check": "selection", "ok": False, "skipped": False, "attempts": 1}
+            report_to_ops(
+                [{**entry, "seconds": 0.0, "detail": problem}],
+                message=f"Smoke test after start did not run: {problem[:200]}",
+            )
+        return 2
 
     report = _run(args, names)
     print(format_report(report), flush=True)

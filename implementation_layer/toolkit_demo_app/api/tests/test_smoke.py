@@ -216,20 +216,23 @@ def test_postgres_agent_is_skipped_without_a_database_and_asks_nothing():
 
 
 @pytest.mark.parametrize(
-    ("sql", "total", "passes"),
+    ("sql", "rows", "answer", "passes"),
     [
-        ("SELECT SUM(amount) FROM orders", "1891.40", True),
-        ("SELECT SUM(amount) FROM orders", "1,891.40", True),
-        ("SELECT SUM(amount) FROM orders", "1789.00", False),
-        ("DELETE FROM orders", "1891.40", False),
+        ("SELECT SUM(amount) FROM orders", [{"sum": "1891.40"}], "The total is 1891.40.", True),
+        ("SELECT SUM(amount) FROM orders", [{"sum": 1891.4}], "The total is 1,891.40 EUR.", True),
+        ("SELECT SUM(amount) FROM orders", [{"sum": 1789.0}], "The total is 1789.00.", False),
+        # The rows and the answer each have to give the total; one cannot stand in.
+        ("SELECT SUM(amount) FROM orders", [], "The total is 1891.40.", False),
+        ("SELECT SUM(amount) FROM orders", [{"sum": 1891.4}], "I could not tell.", False),
+        ("DELETE FROM orders", [{"sum": 1891.4}], "The total is 1891.40.", False),
     ],
 )
-def test_postgres_agent_wants_a_query_and_the_total_of_the_demo_orders(sql, total, passes):
+def test_postgres_agent_wants_a_query_and_the_total_of_the_demo_orders(sql, rows, answer, passes):
     client = FakeClient(
         {
             ("GET", "/postgres-agent/status"): FakeResponse({"database_configured": True}),
             ("POST", "/postgres-agent/ask"): FakeResponse(
-                {"succeeded": True, "sql": sql, "rows": [], "answer": f"The total is {total}."}
+                {"succeeded": True, "sql": sql, "rows": rows, "answer": answer}
             ),
         }
     )
@@ -307,40 +310,108 @@ def test_web_scraper_fails_on_an_error_event():
         smoke.check_web_scraper(client)
 
 
-def _rag_routes(answer, deleted):
+def _indexed(*names):
+    return [{"filename": name, "status": "indexed", "chunk_count": 1} for name in names]
+
+
+def _rag_routes(result, deleted, documents=None, clear_status=200):
     def clear(**kwargs):
         deleted.append(True)
-        return FakeResponse({"status": "success"})
+        return FakeResponse({"status": "success"}, status_code=clear_status)
 
     return {
         ("POST", "/rag/index"): FakeResponse(
-            {"collection_id": "c1", "status": "success", "document_count": 2, "chunk_count": 2}
+            {
+                "collection_id": "c1",
+                "status": "success",
+                "documents": documents or _indexed(*smoke.RAG_DOCUMENTS),
+            }
         ),
-        ("POST", "/rag/query"): FakeResponse(answer),
+        ("POST", "/rag/query/stream"): FakeResponse(
+            text=_sse(("answer_chunk", {"chunk": "x"}), ("result", result))
+        ),
         ("DELETE", "/rag/clear/c1"): clear,
     }
 
 
-def test_rag_answers_from_the_warranty_document_and_deletes_the_collection():
+WARRANTY_ANSWER = {
+    "answer": "The warranty is 36 months [1].",
+    "sources": [{"document_name": "northwind_warranty.pdf"}],
+}
+
+
+def test_rag_answer_cites_the_warranty_document_and_the_collection_is_deleted():
     deleted = []
-    answer = {
-        "answer": "The warranty is 36 months [1].",
-        "sources": [{"document_name": "northwind_warranty.pdf"}],
-    }
-    client = FakeClient(_rag_routes(answer, deleted))
+    client = FakeClient(_rag_routes(WARRANTY_ANSWER, deleted))
 
     assert "collection deleted" in smoke.check_rag(client)
     assert deleted == [True]
 
 
-def test_rag_deletes_the_collection_also_when_the_answer_is_wrong():
+@pytest.mark.parametrize(
+    ("result", "documents", "reason"),
+    [
+        ({"answer": "I could not find this.", "sources": []}, None, "36-month"),
+        (
+            {
+                "answer": "The warranty is 36 months [1][2].",
+                "sources": [
+                    {"document_name": "northwind_warranty.pdf"},
+                    {"document_name": "contoso_support.pdf"},
+                ],
+            },
+            None,
+            "not only the warranty document",
+        ),
+        (
+            WARRANTY_ANSWER,
+            _indexed("northwind_warranty.pdf")
+            + [{"filename": "contoso_support.pdf", "status": "error", "chunk_count": 0}],
+            "not both documents",
+        ),
+    ],
+)
+def test_rag_fails_and_still_deletes_the_collection(result, documents, reason):
     deleted = []
-    answer = {"answer": "I could not find this.", "sources": []}
-    client = FakeClient(_rag_routes(answer, deleted))
+    client = FakeClient(_rag_routes(result, deleted, documents))
 
-    with pytest.raises(AssertionError, match="36-month"):
+    with pytest.raises(AssertionError, match=reason):
         smoke.check_rag(client)
     assert deleted == [True]
+
+
+def test_rag_fails_when_the_collection_is_not_deleted():
+    client = FakeClient(_rag_routes(WARRANTY_ANSWER, [], clear_status=500))
+
+    with pytest.raises(AssertionError, match="not deleted"):
+        smoke.check_rag(client)
+
+
+def test_pipeline_check_reads_the_streamed_result_and_fails_on_an_error_event():
+    ok = FakeClient(
+        {
+            ("POST", "/pipeline/text/stream"): FakeResponse(
+                text=_sse(
+                    ("steps", {"steps": []}),
+                    (
+                        "result",
+                        {"extracted_data": [{"po_number": "PO-7741"}], "pdf_available": True},
+                    ),
+                )
+            )
+        }
+    )
+    broken = FakeClient(
+        {
+            ("POST", "/pipeline/text/stream"): FakeResponse(
+                text=_sse(("error", {"message": "Extraction failed"}))
+            )
+        }
+    )
+
+    assert "PDF written" in smoke.check_pipeline_text(ok)
+    with pytest.raises(AssertionError, match="Extraction failed"):
+        smoke.check_pipeline_text(broken)
 
 
 def _speech_routes(tts_calls):
@@ -447,6 +518,34 @@ def test_video_search_is_skipped_without_its_index(status, reason):
         smoke.check_video_search(client)
 
 
+@pytest.mark.parametrize(("hit_video", "passes"), [("v1", True), ("v2", False)])
+def test_video_search_wants_segments_of_the_video_it_searched(hit_video, passes):
+    sent = {}
+
+    def search(data):
+        sent.update(data)
+        return FakeResponse({"results": [{"video_id": hit_video}], "total_results": 1})
+
+    client = FakeClient(
+        {
+            ("GET", "/video-search/status"): FakeResponse(
+                {"database_connected": True, "total_segments": 40, "total_videos": 1}
+            ),
+            ("GET", "/video-search/videos"): FakeResponse(
+                [{"video_id": "v1", "video_title": "Example", "segment_count": 40}]
+            ),
+            ("POST", "/video-search/search"): search,
+        }
+    )
+
+    if passes:
+        assert "1 segments" in smoke.check_video_search(client)
+    else:
+        with pytest.raises(AssertionError, match="none of its segments"):
+            smoke.check_video_search(client)
+    assert sent["video_id"] == "v1"
+
+
 # ---------- The start-up run and GAIK ops ----------
 
 
@@ -543,7 +642,7 @@ def test_ops_reporting_failure_does_not_raise(monkeypatch):
     assert smoke.report_to_ops([]) is False
 
 
-def test_on_start_reports_a_server_that_never_answers(monkeypatch):
+def test_on_start_reports_a_server_that_never_answers(monkeypatch, capsys):
     monkeypatch.setenv("OPS_URL", "https://ops.invalid")
     monkeypatch.setenv("OPS_INGEST_KEY", "key")
     monkeypatch.setattr(smoke, "_wait_for_health", lambda client, seconds: False)
@@ -551,4 +650,43 @@ def test_on_start_reports_a_server_that_never_answers(monkeypatch):
     monkeypatch.setattr(httpx, "post", lambda url, **kwargs: posted.append(kwargs["json"]))
 
     assert smoke.main(["--on-start"]) == 1
-    assert "did not answer /health" in json.dumps(posted[0]["data"])
+    assert "did not answer /health" in capsys.readouterr().out
+    assert "failed: health" in posted[0]["message"]
+
+
+def test_ops_gets_no_failure_reason_since_it_can_quote_a_model_answer(monkeypatch):
+    monkeypatch.setenv("OPS_URL", "https://ops.invalid")
+    monkeypatch.setenv("OPS_INGEST_KEY", "key")
+    posted = []
+    monkeypatch.setattr(
+        httpx, "post", lambda url, **kwargs: posted.append(kwargs["json"]) or FakeResponse({})
+    )
+
+    def wrong(client):
+        raise AssertionError("po_number is 'what the model said'")
+
+    monkeypatch.setattr(smoke, "CHECKS", {"wrong": wrong, "db": _skipping})
+    smoke.report_to_ops(smoke.run_checks(None, ["wrong", "db"]))
+
+    event = json.dumps(posted[0])
+    assert "what the model said" not in event
+    assert posted[0]["data"]["smoke"][1]["reason"] == "skipped: no demo database"
+
+
+@pytest.mark.parametrize(
+    ("leave_out", "problem"), [("web_scrapr", "Unknown"), ("health", "No check")]
+)
+def test_a_bad_start_up_selection_is_reported_to_ops(monkeypatch, leave_out, problem):
+    monkeypatch.setenv("OPS_URL", "https://ops.invalid")
+    monkeypatch.setenv("OPS_INGEST_KEY", "key")
+    monkeypatch.setenv("DEMO_SMOKE_EXCEPT", leave_out)
+    monkeypatch.setattr(smoke, "CHECKS", {"health": lambda client: "ok"})
+    monkeypatch.setattr(smoke, "_run", lambda *a: pytest.fail("must not run"))
+    posted = []
+    monkeypatch.setattr(
+        httpx, "post", lambda url, **kwargs: posted.append(kwargs["json"]) or FakeResponse({})
+    )
+
+    assert smoke.main(["--on-start"]) == 2
+    assert posted[0]["kind"] == "error"
+    assert problem in posted[0]["message"]
