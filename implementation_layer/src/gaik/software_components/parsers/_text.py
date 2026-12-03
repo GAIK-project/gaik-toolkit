@@ -9,10 +9,10 @@ that is neither, or that holds NUL bytes and is no UTF-8 (binary data), raises
 
 A file with a UTF-8 byte order mark is UTF-8 whatever follows, and so is one without the
 mark whose other non-ASCII characters are mostly valid UTF-8 (three for each damaged
-byte, or more valid than damaged when the content is no cp1252 either): a byte in it
-that is no UTF-8 (a truncated last character, a pasted cp1252 "€") is read as U+FFFD,
-with a warning, rather than the whole file as cp1252. With ``strict=True`` it raises
-instead.
+byte, or more valid than damaged when the content is no cp1252 only because of bytes
+inside valid UTF-8 characters): a byte in it that is no UTF-8 (a truncated last
+character, a pasted cp1252 "€") is read as U+FFFD, with a warning, rather than the whole
+file as cp1252. With ``strict=True`` it raises instead.
 """
 
 from __future__ import annotations
@@ -27,6 +27,9 @@ from ..file_type import _utf16_codec
 logger = logging.getLogger(__name__)
 
 FALLBACK_ENCODING = "cp1252"
+# The bytes cp1252 has no character for, as UTF-8 with "surrogateescape" reads them
+# when they are not inside a UTF-8 character.
+_UNDEFINED_ESCAPED = tuple(chr(0xDC00 + byte) for byte in (0x81, 0x8D, 0x8F, 0x90, 0x9D))
 
 
 def decode_text(
@@ -98,8 +101,9 @@ def decode_text(
             except UnicodeDecodeError:
                 # Windows-1252 leaves five bytes undefined and a UTF-8 letter such as "ā"
                 # (C4 81) holds one, so content that is no Windows-1252 either stays UTF-8
-                # while its real characters outnumber the U+FFFD.
-                if real <= replaced:
+                # while its real characters outnumber the U+FFFD and each of those bytes
+                # is inside one: one on its own is another code page's letter.
+                if real <= replaced or not _undefined_in_fallback_are_utf8(data):
                     raise ValueError(
                         f"{name}: the content is neither UTF-8 nor Windows-1252 text; {advice}"
                     ) from None
@@ -114,6 +118,21 @@ def decode_text(
     why = "it has a UTF-8 byte order mark" if marked else "it is mostly UTF-8"
     logger.warning("%s: %s; bytes in it that are no UTF-8 are read as U+FFFD", file_tag(path), why)
     return data.decode("utf-8-sig", "replace")
+
+
+def _undefined_in_fallback_are_utf8(data: bytes) -> bool:
+    """Whether every byte cp1252 has no character for is inside an intact UTF-8 character.
+
+    Decoded in 1 MiB steps, as in ``_utf8_counts``.
+    """
+    decoder = codecs.getincrementaldecoder("utf-8")("surrogateescape")
+    step = 1 << 20
+    view = memoryview(data)
+    for start in range(0, len(data), step):
+        chunk = decoder.decode(view[start : start + step], final=start + step >= len(data))
+        if any(escaped in chunk for escaped in _UNDEFINED_ESCAPED):
+            return False
+    return True
 
 
 def _utf8_counts(data: bytes) -> tuple[int, int]:

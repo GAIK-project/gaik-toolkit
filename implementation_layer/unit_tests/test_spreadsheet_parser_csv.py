@@ -143,6 +143,16 @@ def test_a_utf8_csv_with_a_letter_cp1252_lacks_keeps_its_names_when_a_character_
     assert "mostly UTF-8" in caplog.text
 
 
+def test_cp1250_csv_whose_letter_cp1252_lacks_stands_alone_is_refused(tmp_path):
+    # "É™" (C9 99) is a valid UTF-8 pair by chance, but "Ť" is 8D on its own, inside no
+    # UTF-8 character: the file is neither UTF-8 nor cp1252, so it is refused.
+    path = tmp_path / "prices.csv"
+    path.write_bytes("name;price\nCAFÉ™;4\nROSÉ™;9\nŤapka;5\n".encode("cp1250"))
+
+    with pytest.raises(ValueError, match="neither UTF-8 nor Windows-1252.*csv_encoding"):
+        SpreadsheetParser().parse_spreadsheet(path)
+
+
 def test_a_utf8_csv_with_a_stray_byte_stays_utf8_without_its_byte_order_mark(tmp_path, caplog):
     # The mark says UTF-8: one bad byte must not turn the file into cp1252 mojibake.
     path = tmp_path / "places.csv"
