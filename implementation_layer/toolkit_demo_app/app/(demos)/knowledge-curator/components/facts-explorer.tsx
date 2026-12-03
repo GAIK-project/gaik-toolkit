@@ -240,7 +240,11 @@ export function FactsExplorer({
   const conflicts = sections.flatMap((section) =>
     section.conflicts
       .filter(() => topic === null || section.section_id === topic)
-      .map((conflict) => ({ ...conflict, sectionId: section.section_id })),
+      .map((conflict) => ({
+        ...conflict,
+        sectionId: section.section_id,
+        readAs: readStatus(conflict),
+      })),
   );
   const missingCount = missing.reduce((sum, s) => sum + s.missing.length, 0);
   const filtering =
@@ -454,11 +458,11 @@ export function FactsExplorer({
                       variant="outline"
                       className={cn(
                         "text-[10px]",
-                        readStatus(conflict) === "unresolved" &&
+                        conflict.readAs === "unresolved" &&
                           "border-amber-500 text-amber-700",
                       )}
                     >
-                      {readStatus(conflict)}
+                      {conflict.readAs}
                     </Badge>
                     {resolvedByText(conflict) && (
                       <span className="text-muted-foreground text-xs">

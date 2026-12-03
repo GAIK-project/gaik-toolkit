@@ -22,16 +22,31 @@ export function namesSides(conflict: KnowledgeConflict): boolean {
 }
 
 /**
+ * The conflict's facts (`unit_ids`). Empty where a hand-edited file holds something
+ * other than a list there, which gaik refuses, so that no view or edit fails on it.
+ */
+export function unitIdsOf(conflict: KnowledgeConflict): string[] {
+  return Array.isArray(conflict.unit_ids) ? conflict.unit_ids : [];
+}
+
+/** The facts the conflict names as followed (`preferred_unit_ids`), as `unitIdsOf`. */
+function preferredIdsOf(conflict: KnowledgeConflict): string[] {
+  return Array.isArray(conflict.preferred_unit_ids)
+    ? conflict.preferred_unit_ids
+    : [];
+}
+
+/**
  * The conflicts as gaik reads them when it names sides (`apiNamesSides`, the API's
  * `supports.source_precedence`, which came in the same release): one without
  * `preferred_unit_ids`, as after a hand edit that deleted it, gets the empty list gaik's
  * Conflict defaults to, so a resolved one names no side and reads as unresolved. Without
  * `apiNamesSides` (an older API, or not known yet) the conflicts stay as they are.
  */
-export function withSidesNamed(
-  conflicts: KnowledgeConflict[],
+export function withSidesNamed<C extends KnowledgeConflict>(
+  conflicts: C[],
   apiNamesSides: boolean,
-): KnowledgeConflict[] {
+): C[] {
   if (!apiNamesSides) return conflicts;
   return conflicts.map((conflict) =>
     namesSides(conflict) ? conflict : { ...conflict, preferred_unit_ids: [] },
@@ -47,7 +62,7 @@ export function sideProblem(
   preferred: string[],
 ): string | null {
   if (!namesSides(conflict)) return null;
-  const ids = conflict.unit_ids ?? [];
+  const ids = unitIdsOf(conflict);
   if (preferred.length === 0) return "Choose the fact the report should follow.";
   if (preferred.some((id) => !ids.includes(id)))
     return "Choose only facts of this conflict.";
@@ -64,7 +79,7 @@ export function stillChosen(
   conflict: KnowledgeConflict,
   preferred: string[],
 ): string[] {
-  const ids = conflict.unit_ids ?? [];
+  const ids = unitIdsOf(conflict);
   return preferred.filter((id) => ids.includes(id));
 }
 
@@ -77,10 +92,8 @@ export function stillChosen(
  */
 export function followedIds(conflict: KnowledgeConflict): string[] {
   if (conflict.status !== "resolved") return [];
-  const ids = Array.isArray(conflict.unit_ids) ? conflict.unit_ids : [];
-  const preferred = Array.isArray(conflict.preferred_unit_ids)
-    ? conflict.preferred_unit_ids
-    : [];
+  const ids = unitIdsOf(conflict);
+  const preferred = preferredIdsOf(conflict);
   if (
     preferred.some((id) => !ids.includes(id)) ||
     ids.every((id) => preferred.includes(id))
@@ -144,17 +157,16 @@ export function withoutFact(
 ): KnowledgeConflict[] {
   const kept: KnowledgeConflict[] = [];
   for (const conflict of conflicts) {
-    if (!conflict.unit_ids?.includes(unitId)) {
+    const ids = unitIdsOf(conflict);
+    if (!ids.includes(unitId)) {
       kept.push(conflict);
       continue;
     }
-    const unitIds = conflict.unit_ids.filter((id) => id !== unitId);
+    const unitIds = ids.filter((id) => id !== unitId);
     if (unitIds.length < 2) continue;
     const next: KnowledgeConflict = { ...conflict, unit_ids: unitIds };
     if (namesSides(conflict)) {
-      const preferred = (conflict.preferred_unit_ids ?? []).filter(
-        (id) => id !== unitId,
-      );
+      const preferred = preferredIdsOf(conflict).filter((id) => id !== unitId);
       next.preferred_unit_ids = preferred;
       if (conflict.status === "resolved") {
         if (unitIds.every((id) => preferred.includes(id))) continue;

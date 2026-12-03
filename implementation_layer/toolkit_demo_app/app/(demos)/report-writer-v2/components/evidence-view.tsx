@@ -14,6 +14,7 @@ import {
   resolvedByText,
   sideProblem,
   stillChosen,
+  unitIdsOf,
   withoutFact,
   withSidesNamed,
 } from "@/lib/report-writer/conflicts";
@@ -205,7 +206,8 @@ function ConflictCard({
   // As gaik reads it: a hand-edited "resolved" that follows no side is unresolved.
   const status = readStatus(conflict);
   const unresolved = status === "unresolved";
-  const facts = units.filter((unit) => conflict.unit_ids?.includes(unit.id));
+  const ids = unitIdsOf(conflict);
+  const facts = units.filter((unit) => ids.includes(unit.id));
   const followed = followedIds(conflict);
   const by = resolvedByText(conflict);
   return (
