@@ -253,23 +253,33 @@ def test_azure_synthesize_posts_to_tts_endpoint(monkeypatch):
 
 
 @pytest.mark.parametrize(
-    ("model", "voice"),
+    ("model", "options", "voice"),
     [
-        ("tts-hd", "alloy"),  # the default model: Azure's tts-hd refuses marin
-        ("tts", "alloy"),
-        ("tts-1-hd-1106", "alloy"),
-        ("gpt-4o-mini-tts", "marin"),
-        ("speech-fi", "marin"),
+        ("tts-hd", {}, "alloy"),  # the default model: Azure's tts-hd refuses marin
+        ("tts", {}, "alloy"),
+        ("tts-1-hd-1106", {}, "alloy"),
+        ("tts-hd", {"send_instructions": True}, "alloy"),
+        ("gpt-4o-mini-tts", {}, "marin"),
+        ("gpt-4o-mini-tts", {"send_instructions": False}, "alloy"),
+        # A tts-hd deployment under another name: it gets no instructions, and no marin.
+        ("speech-fi", {}, "alloy"),
+        # The caller says it is a gpt-4o-mini-tts deployment, in either place.
+        ("speech-fi", {"send_instructions": True}, "marin"),
+        ("speech-fi", {"api_config": {"tts_instructions": True}}, "marin"),
     ],
 )
-def test_without_a_voice_the_model_gets_one_it_takes(monkeypatch, model, voice):
+def test_without_a_voice_the_model_gets_one_it_takes(monkeypatch, model, options, voice):
     """#319: the default voice marin went to tts-hd, which Azure refuses with a 400."""
     payloads = _capture_azure_posts(monkeypatch)
-    tts = TextToSpeech(api_config={"use_azure": True, "api_key": "k"}, model=model)
+    options = {"api_config": {}, **options}
+    config = {"use_azure": True, "api_key": "k", **options.pop("api_config")}
+    tts = TextToSpeech(api_config=config, model=model, **options)
 
     result = tts.synthesize("Hei")
 
     assert payloads[0]["voice"] == voice == result.voice == tts.voice
+    # marin goes only where the instructions go.
+    assert ("instructions" in payloads[0]) == (voice == "marin")
 
 
 def test_a_named_voice_is_sent_as_it_is(monkeypatch):

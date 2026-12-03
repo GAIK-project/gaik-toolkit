@@ -98,10 +98,12 @@ with such a name and no switch logs one warning that the instructions are not se
 `result.instructions` holds what was sent, or `None`. `speed` always goes to a model without
 instructions, and to one with them only when it is not the default 1.0.
 
-Without `voice=`, the `tts-1` family (`tts`, `tts-hd`, `tts-1`, `tts-1-hd`) speaks with
-`alloy` and any other model with `marin` (`DEFAULT_VOICE`, a `gpt-4o-mini-tts` voice that
-the `tts-1` family refuses). Azure's `tts-1` voices are `alloy`, `echo`, `fable`, `onyx`,
-`nova` and `shimmer`; a voice you name is sent as it is.
+Without `voice=`, a model that gets the instructions (a name with `gpt`, or
+`send_instructions=True`) speaks with `marin` (`DEFAULT_VOICE`, a `gpt-4o-mini-tts` voice
+that the `tts-1` family refuses), and any other model with `alloy`, which every speech
+model takes. So a `tts-hd` deployment named `speech-fi` gets `alloy`. Azure's `tts-1`
+voices are `alloy`, `echo`, `fable`, `onyx`, `nova` and `shimmer`; a voice you name is
+sent as it is.
 
 ## OpenAI Configuration
 
