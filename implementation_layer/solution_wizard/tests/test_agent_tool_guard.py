@@ -973,7 +973,7 @@ def test_nothing_is_written_in_a_python_environment_of_the_output_folder(guard) 
     assert reason and "Nothing is written in venv" in reason
 
 
-def test_a_hidden_file_a_script_only_reads_is_judged_as_a_file(guard) -> None:
+def test_a_blueprint_with_a_hidden_name_can_be_validated(guard) -> None:
     bp = _blueprint(guard.session / ".blueprint.json").as_posix()
     assert (
         guard.check("Bash", {"command": f"python scripts/validate_blueprint.py --blueprint {bp}"})

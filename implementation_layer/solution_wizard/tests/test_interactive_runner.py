@@ -910,7 +910,15 @@ def test_a_folder_programs_load_settings_hooks_or_code_from_is_refused(
             ["Documents", "Documents/PowerShell/case", "Documents/WindowsPowerShell"],
             ["Documents/case"],
         ),
-        ("darwin", ["Library/LaunchAgents", "Library"], ["work/case"]),
+        (
+            "darwin",
+            ["Library/LaunchAgents/x", "Library"],
+            [
+                "work/case",
+                "Library/CloudStorage/OneDrive-Personal/case",
+                "Library/Mobile Documents/com~apple~CloudDocs/case",
+            ],
+        ),
     ],
 )
 def test_the_folders_a_shell_or_the_desktop_loads_at_start_are_refused(
@@ -926,6 +934,22 @@ def test_the_folders_a_shell_or_the_desktop_loads_at_start_are_refused(
         assert runner.resolve_output_dir(str(home / folder), home) == Path(
             os.path.realpath(home / folder)
         )
+
+
+def test_on_macos_the_home_folder_that_holds_library_is_refused(home, monkeypatch) -> None:
+    monkeypatch.setenv("PATH", "")
+    monkeypatch.setattr(runner.sys, "platform", "darwin")
+    with pytest.raises(ValueError, match="home folder"):
+        runner.resolve_output_dir(str(home), home)
+
+
+def test_a_quoted_path_entry_counts_without_its_quotes(home, tmp_path, monkeypatch) -> None:
+    """cmd.exe and Git Bash search a quoted entry as the folder inside the quotes."""
+    tools = tmp_path / "tools"
+    tools.mkdir()
+    monkeypatch.setenv("PATH", f'"{tools}"')
+    with pytest.raises(ValueError, match="on PATH"):
+        runner.resolve_output_dir(str(tools), home)
 
 
 def test_a_settings_file_linked_from_elsewhere_keeps_its_folder_out(home, tmp_path) -> None:

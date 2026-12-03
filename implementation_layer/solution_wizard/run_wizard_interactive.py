@@ -450,12 +450,14 @@ def _documents_dir(home: Path) -> Path:
 def _start_up_dirs(home: Path) -> list[Path]:
     """Folders outside the hidden ones that a program loads settings or scripts
     from when it starts: PowerShell's profile folders in Documents on Windows,
-    and ~/Library (login items, application settings) on macOS."""
+    and ~/Library/LaunchAgents (login items) on macOS. The folders holding one
+    are refused too (``resolve_output_dir``), so ~/Library itself is, but not
+    the cloud-drive folders in it (CloudStorage, Mobile Documents)."""
     if sys.platform == "win32":
         documents = _documents_dir(home)
         return [documents / "PowerShell", documents / "WindowsPowerShell"]
     if sys.platform == "darwin":
-        return [home / "Library"]
+        return [home / "Library" / "LaunchAgents"]
     return []
 
 
@@ -474,27 +476,29 @@ def _config_dirs(home: Path) -> list[Path]:
     return [Path(os.path.realpath(d)) for d in dirs]
 
 
+def _is_absolute_entry(entry: str) -> bool:
+    """A PATH entry that names one folder wherever a shell starts: absolute, and
+    on Windows with a drive or a server (a rooted path such as ``/tools`` is on
+    the current drive)."""
+    return os.path.isabs(entry) and (os.name != "nt" or bool(os.path.splitdrive(entry)[0]))
+
+
 def _absolute_entries(value: str) -> list[str]:
-    """The entries of a PATH value that name one folder wherever a shell starts:
-    absolute, and on Windows with a drive or a server (a rooted path such as
-    ``/tools`` is on the current drive). Taken as written, so a space or quote
-    in one is not dropped here and read differently by the shell."""
-    return [
-        entry
-        for entry in value.split(os.pathsep)
-        if os.path.isabs(entry) and (os.name != "nt" or os.path.splitdrive(entry)[0])
-    ]
+    """The entries of a PATH value that ``_is_absolute_entry`` accepts, taken as
+    written, so a space or quote in one is not dropped here and read
+    differently by the shell."""
+    return [entry for entry in value.split(os.pathsep) if _is_absolute_entry(entry)]
 
 
 def _path_dirs() -> list[Path]:
     """The folders on PATH, where a shell finds the programs it runs by name.
 
+    A quoted entry counts without its quotes, as cmd.exe and Git Bash search it.
     Another entry is searched from whatever folder the shell is in later, so no
     choice of output folder keeps it out; it is not judged here, and the
     agent's environment leaves it out (``agent_environment``)."""
-    return [
-        Path(os.path.realpath(entry)) for entry in _absolute_entries(os.environ.get("PATH", ""))
-    ]
+    entries = (entry.strip('"') for entry in os.environ.get("PATH", "").split(os.pathsep))
+    return [Path(os.path.realpath(entry)) for entry in entries if _is_absolute_entry(entry)]
 
 
 def _loading_folder(path: Path, home: Path) -> str | None:

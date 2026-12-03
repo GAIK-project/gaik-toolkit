@@ -640,11 +640,10 @@ class ToolGuard:
                 f"{name} has no entry under 'writes' in scripts/agent_scripts.json, so the "
                 "wizard cannot check the folders it writes into; it is not run."
             )
-        written = self._written_folders(name, given)
+        written, source = self._written_folders(name, given)
         # Where the script writes, by the folders it opens and by the option's
         # names as written; a path it only reads is not judged here.
-        source = self._written_source(name, given) if written else None
-        reserved = self._reserved(source[0], is_folder=source[1]) if source else None
+        reserved = self._reserved(source[0], is_folder=source[1]) if written and source else None
         for folder in written:
             reserved = reserved or self._reserved(str(folder), is_folder=True)
         if reserved:
@@ -659,43 +658,33 @@ class ToolGuard:
             return self._check_blueprint(given)
         return None
 
-    def _written_source(self, script: str, given: dict[str, str]) -> tuple[str, bool] | None:
-        """The path, as written, that ``_written_folders`` takes its folder from,
-        and whether it names that folder (rather than a file in it)."""
-        if "--output-dir" in given:
-            return given["--output-dir"], True
-        if "--blueprint" in given:
-            if script in _SCAFFOLDING_SCRIPTS:
-                package = (self._read_blueprint(given["--blueprint"]) or {}).get("package")
-                output_dir = package.get("output_dir") if isinstance(package, dict) else None
-                if isinstance(output_dir, str) and output_dir and self._writable(output_dir):
-                    return output_dir, True
-            return given["--blueprint"], False
-        if "--pack" in given:
-            return given["--pack"], True
-        return None
-
-    def _written_folders(self, script: str, given: dict[str, str]) -> list[Path]:
+    def _written_folders(
+        self, script: str, given: dict[str, str]
+    ) -> tuple[list[Path], tuple[str, bool] | None]:
         """The folders ``script`` writes into with these options (``writes`` in
         agent_scripts.json): under its --output-dir, or without one where it
         writes instead, the --blueprint's folder or, for the scaffolder, the
-        blueprint's package.output_dir; for the AI Act screening scripts, the --pack."""
-        subfolders = self.writes[script]
+        blueprint's package.output_dir; for the AI Act screening scripts, the --pack.
+
+        Also the path, as written, that the folders are taken from, and whether
+        it names that folder (rather than a file in it)."""
         if "--output-dir" in given:
-            base = _real(given["--output-dir"], self.cwd)
+            source = (given["--output-dir"], True)
         elif "--blueprint" in given:
-            base = _real(given["--blueprint"], self.cwd).parent
+            source = (given["--blueprint"], False)
             if script in _SCAFFOLDING_SCRIPTS:
                 package = (self._read_blueprint(given["--blueprint"]) or {}).get("package")
                 output_dir = package.get("output_dir") if isinstance(package, dict) else None
                 # One outside the output folder is refused by _check_blueprint.
                 if isinstance(output_dir, str) and output_dir and self._writable(output_dir):
-                    base = _real(output_dir, self.cwd)
+                    source = (output_dir, True)
         elif "--pack" in given:
-            base = _real(given["--pack"], self.cwd)
+            source = (given["--pack"], True)
         else:
-            return []  # the script stops without them
-        return [base if sub == "." else base / sub for sub in subfolders]
+            return [], None  # the script stops without them
+        path, is_folder = source
+        base = _real(path, self.cwd) if is_folder else _real(path, self.cwd).parent
+        return [base if sub == "." else base / sub for sub in self.writes[script]], source
 
     def _read_blueprint(self, path: str) -> dict[str, Any] | None:
         """The blueprint at ``path`` as JSON, or None when it cannot be read."""
