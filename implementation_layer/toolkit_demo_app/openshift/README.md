@@ -45,7 +45,9 @@ A GitHub webhook starts the two BuildConfigs in `buildconfigs.yaml`, which build
 and frontend images in Rahti and push them to the `gaik-demo-api` and `gaik-demo`
 ImageStreams. The deployments carry image triggers, so they roll out when a build
 finishes. Follow a release with `oc get builds -n gaik -w`; roll back with
-`oc rollout undo deployment/<name> -n gaik`.
+`oc rollout undo deployment/<name> -n gaik`. The new API pod then runs the smoke test
+(`api/smoke.py --on-start`) and reports the result to GAIK ops; a failed or skipped check
+shows there as an error of `gaik-demo-api`, and the pod log has the full report.
 
 One-time setup, already done for namespace `gaik`: create the `gaik-demo-webhook` secret
 (a random `WebHookSecretKey`), `oc apply -f buildconfigs.yaml`, set the triggers with

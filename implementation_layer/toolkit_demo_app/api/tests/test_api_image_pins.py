@@ -3,7 +3,8 @@
 Base images are pinned by digest, and the API image installs every Python
 package from api/requirements.lock, pinned with its hashes. The lock is made
 from api/requirements.txt by scripts/lock_api_requirements.sh; these tests fail
-when the two drift apart, for example after a gaik bump without a new lock.
+when the two drift apart, for example after a gaik bump without a new lock,
+and when the gaik pin is older than the release the Solution Wizard is validated for.
 Dockerfile.pnpm, the alternative front-end build, is not covered.
 """
 
@@ -15,6 +16,7 @@ DEMO = Path(__file__).resolve().parents[2]
 DOCKERFILES = [DEMO / "Dockerfile", DEMO / "api" / "Dockerfile"]
 REQUIREMENTS = DEMO / "api" / "requirements.txt"
 LOCK = DEMO / "api" / "requirements.lock"
+WIZARD_VALIDATED = DEMO.parent / "solution_wizard" / "gaik_validated_version.txt"
 
 DIGEST = re.compile(r"@sha256:[0-9a-f]{64}$")
 
@@ -109,3 +111,21 @@ def test_the_lock_holds_every_requirement_and_the_same_gaik_pin():
     gaik = re.search(r"==(\S+)$", requirements["gaik"])
     assert gaik, "requirements.txt pins gaik to one release"
     assert entries["gaik"][0] == gaik.group(1)
+
+
+def _version(text: str) -> tuple[int, ...]:
+    return tuple(int(part) for part in text.split("."))
+
+
+def test_the_demo_pins_no_older_gaik_than_the_wizard_is_validated_for():
+    """A release sets the Solution Wizard's validated version; the demo follows once the
+    release is on PyPI (bump the pin in requirements.txt, then run
+    scripts/lock_api_requirements.sh). Until then this fails, so the demo's API cannot
+    stay on the older gaik unnoticed."""
+    pin = re.search(r"==(\S+)$", _requirements()["gaik"])
+    assert pin, "requirements.txt pins gaik to one release"
+    validated = WIZARD_VALIDATED.read_text(encoding="utf-8").strip()
+    assert _version(pin.group(1)) >= _version(validated), (
+        f"the demo API pins gaik {pin.group(1)}, the Solution Wizard is validated for "
+        f"{validated}: bump api/requirements.txt and rewrite api/requirements.lock"
+    )
