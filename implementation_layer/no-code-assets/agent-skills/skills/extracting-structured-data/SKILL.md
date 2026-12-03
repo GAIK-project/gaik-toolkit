@@ -63,9 +63,12 @@ use a hand-built Pydantic schema and `ExtractionRequirements` when you already k
 schema. A repeated collection is a `ChildRequirements` in `CompositeExtractionRequirements`;
 since gaik 0.12.0 it has `nullable` (default `False`), and a collection
 the task lets be null is `list[Row] | None` instead of a list that is empty when there
-are no rows. `LLMJudge(config=config)` also accepts the shared config; visual judging requires
-images, while `judge_text_pair(...)` only needs a chat model. Keep credentials in runtime
-configuration or environment variables, not generated source code.
+are no rows. In gaik after 0.12.0 a field's key in the schema and the data is
+`field_key(name)`: ASCII with accents folded and camelCase split (`dueDate` is
+`due_date`), and two names with one key are refused. `LLMJudge(config=config)` also
+accepts the shared config; visual judging requires images, while `judge_text_pair(...)`
+only needs a chat model. Keep credentials in runtime configuration or environment
+variables, not generated source code.
 
 ## Choose providers separately for audio, vision and extraction
 

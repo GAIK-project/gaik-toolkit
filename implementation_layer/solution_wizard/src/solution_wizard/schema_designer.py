@@ -354,6 +354,7 @@ def _model_plan(target_output_spec: dict[str, Any], name: str) -> list[dict[str,
         _source_name(model_name, "class name")
         for field in fields:
             _source_name(field, "field name")
+            _key_name(field)
         nested = _nested_specs(spec)
         # A container is a list of rows: allowed values on it name no Enum.
         enums = _enum_names(
@@ -450,6 +451,25 @@ def _source_name(value: Any, what: str) -> str:
     if not (isinstance(value, str) and value.isidentifier() and not keyword.iskeyword(value)):
         raise ValueError(f"the output schema's {what} {value!r} is not a valid Python name")
     return value
+
+
+def _gaik_key(name: str) -> str:
+    """The key gaik stores a field name under (``field_key``; before it, lowercase
+    with every other character run an underscore)."""
+    try:
+        from gaik.software_components.extractor import field_key
+    except ImportError:
+        return re.sub(r"[^a-zA-Z0-9]+", "_", name).strip("_").lower()
+    return field_key(name)
+
+
+def _key_name(field: str) -> None:
+    """Refuse a field name gaik would store under another key: the requirements
+    file would name ``due_date`` where the model has ``dueDate``."""
+    key = _gaik_key(field)
+    if key != field:
+        better = f"; name it {key!r}" if key else ""
+        raise ValueError(f"the output schema's field name {field!r} is not its gaik key{better}")
 
 
 def _model_source(plan: dict[str, Any]) -> tuple[list[str], bool]:
