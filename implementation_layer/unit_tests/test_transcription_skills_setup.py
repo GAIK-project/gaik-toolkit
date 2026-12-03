@@ -393,6 +393,28 @@ def test_setup_refuses_a_drive_its_current_folder_or_the_home_folder(
     assert not (start / "recordings").exists()
 
 
+def test_setup_drops_every_quote_from_a_windows_folder_answer(
+    server, tmp_path, monkeypatch, setup_home
+):
+    # A quote is never part of a Windows path; cmd users put them around any part of one.
+    monkeypatch.setattr(server, "_WINDOWS", True)
+    config = _write(server, tmp_path, monkeypatch, f'{tmp_path}{os.sep}"My Folder"')
+    folder = tmp_path / "My Folder"
+    assert folder.is_dir()
+    assert config["mcpServers"]["gaik-transcriber"]["args"][-1] == str(folder.resolve())
+
+
+def test_setup_says_a_drive_mounted_as_a_folder_is_a_whole_drive(
+    server, tmp_path, monkeypatch, setup_home, capsys
+):
+    mounted = tmp_path / "mounted"
+    mounted.mkdir()
+    monkeypatch.setattr(server, "_WINDOWS", True)
+    monkeypatch.setattr(server.os.path, "ismount", lambda path: Path(path) == mounted.resolve())
+    assert _write(server, tmp_path, monkeypatch, str(mounted)) is None
+    assert "also a drive mounted as a folder" in capsys.readouterr().out
+
+
 def test_setup_writes_the_azure_settings_and_the_file_server(
     server, tmp_path, monkeypatch, setup_home
 ):

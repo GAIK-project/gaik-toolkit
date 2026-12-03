@@ -166,6 +166,11 @@ def _local_path(file_path: str) -> Path:
     return Path(path)
 
 
+def _drive_relative(text: str) -> bool:
+    """Whether ``text`` names a folder relative to a drive's current folder (C:, C:folder)."""
+    return re.match(r"^[A-Za-z]:(?![\\/])", text) is not None
+
+
 def _same_folder(first: Path, second: Path) -> bool:
     """Whether two paths name the same folder, however each is written."""
     try:
@@ -227,7 +232,7 @@ def approved_folders(
         text = text.strip().strip('"')
         if not text:
             continue
-        if re.match(r"^[A-Za-z]:(?![\\/])", text):
+        if _drive_relative(text):
             # "C:" or "C:folder" means the current folder on that drive, which depends on
             # where the process starts; a stray quote after "C:\" also ends up here.
             logger.warning(
@@ -442,8 +447,12 @@ def write_config(target: str, provider: str, file_server: str = "") -> bool:
     code page the console uses. An empty answer means Documents\\GAIK in the home folder.
     """
     default = Path.home() / "Documents" / "GAIK"
-    answer = os.environ.get(SETUP_FOLDER_ENV, "").strip().strip('"').strip() or str(default)
-    if re.match(r"^[A-Za-z]:(?![\\/])", answer):
+    answer = os.environ.get(SETUP_FOLDER_ENV, "")
+    # A quote is never part of a Windows path, so every one goes, wherever it was typed:
+    # C:\Users\Me\"My Folder" names C:\Users\Me\My Folder.
+    answer = answer.replace('"', "") if _WINDOWS else answer.strip().strip('"')
+    answer = answer.strip() or str(default)
+    if _drive_relative(answer):
         print(f'[ERROR] "{answer}" is not a full path. Name the folder with its full path,')
         print(f"        for example {default}.")
         return False
@@ -456,8 +465,8 @@ def write_config(target: str, provider: str, file_server: str = "") -> bool:
     approved = work_folder(str(folder))
     if approved is None:
         print(f'[ERROR] "{folder}" is not a folder Claude can be limited to.')
-        print("        It must not be a whole drive or your whole user folder, hold this")
-        print("        setup folder or lie inside it.")
+        print("        It must not be a whole drive (also a drive mounted as a folder) or")
+        print("        your whole user folder, hold this setup folder or lie inside it.")
         print(f"        Choose a folder of its own, for example {default}.")
         return False
     config = desktop_config(approved, provider, file_server)
