@@ -912,7 +912,7 @@ def test_a_folder_programs_load_settings_hooks_or_code_from_is_refused(
         ),
         (
             "darwin",
-            ["Library/LaunchAgents/x", "Library"],
+            ["Library/LaunchAgents/x", "Library", "Library/Application Support/Code/User"],
             [
                 "work/case",
                 "Library/CloudStorage/OneDrive-Personal/case",
@@ -943,13 +943,24 @@ def test_on_macos_the_home_folder_that_holds_library_is_refused(home, monkeypatc
         runner.resolve_output_dir(str(home), home)
 
 
-def test_a_quoted_path_entry_counts_without_its_quotes(home, tmp_path, monkeypatch) -> None:
-    """cmd.exe and Git Bash search a quoted entry as the folder inside the quotes."""
+@pytest.mark.skipif(sys.platform != "win32", reason="cmd.exe and Git Bash take quotes off")
+def test_a_quoted_windows_path_entry_counts_without_its_quotes(home, tmp_path, shell_env):
+    """As main runs it: the agent's environment first, then the output folder."""
     tools = tmp_path / "tools"
     tools.mkdir()
-    monkeypatch.setenv("PATH", f'"{tools}"')
+    runner.use_agent_environment(runner.agent_environment({"PATH": f'"{tools}"'}, set(), []))
+    assert os.environ["PATH"] == str(tools)
     with pytest.raises(ValueError, match="on PATH"):
         runner.resolve_output_dir(str(tools), home)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="a quote is part of a POSIX name")
+def test_a_quote_in_a_posix_path_entry_is_part_of_its_name(home, tmp_path, shell_env):
+    tools = tmp_path / "tools"
+    tools.mkdir()
+    runner.use_agent_environment(runner.agent_environment({"PATH": f'{tools}"'}, set(), []))
+    assert os.environ["PATH"] == f'{tools}"'
+    assert runner.resolve_output_dir(str(tools), home) == Path(os.path.realpath(tools))
 
 
 def test_a_settings_file_linked_from_elsewhere_keeps_its_folder_out(home, tmp_path) -> None:

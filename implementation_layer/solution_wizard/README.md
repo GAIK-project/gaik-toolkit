@@ -87,8 +87,8 @@ settings from:
 - not a settings folder programs load at start, or one holding such a folder: a hidden
   folder in your home folder (such as `.config`), the folders `APPDATA`, `LOCALAPPDATA`,
   `XDG_CONFIG_HOME` and the like name, PowerShell's profile folders in Documents on
-  Windows, and `~/Library/LaunchAgents` on macOS (so `~/Library` itself too, but not the
-  cloud-drive folders in it);
+  Windows, and `~/Library` on macOS, less its cloud-drive folders (`CloudStorage`,
+  `Mobile Documents`);
 - not a folder the wizard's Python loads code from (its install, virtual environment or
   site-packages), and not a folder on `PATH`, or one holding either;
 - not inside a hidden folder (such as a project's `.git` or `.vscode`), a package folder

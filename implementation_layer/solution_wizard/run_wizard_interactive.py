@@ -217,7 +217,7 @@ def agent_environment(
             # A relative entry is searched from the agent's working folder, where
             # the output folder's checks do not reach: only the entries
             # _path_dirs judges are kept.
-            env[key] = os.pathsep.join(_absolute_entries(env[key]))
+            env[key] = os.pathsep.join(_path_entries(env[key]))
     return env
 
 
@@ -450,15 +450,23 @@ def _documents_dir(home: Path) -> Path:
 def _start_up_dirs(home: Path) -> list[Path]:
     """Folders outside the hidden ones that a program loads settings or scripts
     from when it starts: PowerShell's profile folders in Documents on Windows,
-    and ~/Library/LaunchAgents (login items) on macOS. The folders holding one
-    are refused too (``resolve_output_dir``), so ~/Library itself is, but not
-    the cloud-drive folders in it (CloudStorage, Mobile Documents)."""
+    and ~/Library (login items, application settings) on macOS, less its
+    cloud-drive folders (``_cloud_drive_dirs``)."""
     if sys.platform == "win32":
         documents = _documents_dir(home)
         return [documents / "PowerShell", documents / "WindowsPowerShell"]
     if sys.platform == "darwin":
-        return [home / "Library" / "LaunchAgents"]
+        return [home / "Library"]
     return []
+
+
+def _cloud_drive_dirs(home: Path) -> list[Path]:
+    """The folders in ~/Library on macOS where OneDrive, Dropbox, Google Drive
+    (CloudStorage) and iCloud Drive (Mobile Documents) keep a user's files."""
+    if sys.platform != "darwin":
+        return []
+    library = Path(os.path.realpath(home / "Library"))
+    return [library / "CloudStorage", library / "Mobile Documents"]
 
 
 def _config_dirs(home: Path) -> list[Path]:
@@ -476,29 +484,30 @@ def _config_dirs(home: Path) -> list[Path]:
     return [Path(os.path.realpath(d)) for d in dirs]
 
 
-def _is_absolute_entry(entry: str) -> bool:
-    """A PATH entry that names one folder wherever a shell starts: absolute, and
-    on Windows with a drive or a server (a rooted path such as ``/tools`` is on
-    the current drive)."""
-    return os.path.isabs(entry) and (os.name != "nt" or bool(os.path.splitdrive(entry)[0]))
-
-
-def _absolute_entries(value: str) -> list[str]:
-    """The entries of a PATH value that ``_is_absolute_entry`` accepts, taken as
-    written, so a space or quote in one is not dropped here and read
-    differently by the shell."""
-    return [entry for entry in value.split(os.pathsep) if _is_absolute_entry(entry)]
+def _path_entries(value: str) -> list[str]:
+    """The entries of a PATH value that name one folder wherever a shell starts,
+    as the shell reads them: absolute, and on Windows with a drive or a server
+    (a rooted path such as ``/tools`` is on the current drive) and without the
+    quotes cmd.exe and Git Bash take off there. Elsewhere a quote or a space is
+    part of the name, so an entry is taken as written."""
+    entries = value.split(os.pathsep)
+    if os.name == "nt":
+        entries = [entry.strip('"') for entry in entries]
+    return [
+        entry
+        for entry in entries
+        if os.path.isabs(entry) and (os.name != "nt" or os.path.splitdrive(entry)[0])
+    ]
 
 
 def _path_dirs() -> list[Path]:
     """The folders on PATH, where a shell finds the programs it runs by name.
 
-    A quoted entry counts without its quotes, as cmd.exe and Git Bash search it.
     Another entry is searched from whatever folder the shell is in later, so no
     choice of output folder keeps it out; it is not judged here, and the
-    agent's environment leaves it out (``agent_environment``)."""
-    entries = (entry.strip('"') for entry in os.environ.get("PATH", "").split(os.pathsep))
-    return [Path(os.path.realpath(entry)) for entry in entries if _is_absolute_entry(entry)]
+    agent's environment leaves it out (``agent_environment``), so the PATH the
+    runner narrowed to before this check holds the same entries."""
+    return [Path(os.path.realpath(entry)) for entry in _path_entries(os.environ.get("PATH", ""))]
 
 
 def _loading_folder(path: Path, home: Path) -> str | None:
@@ -556,8 +565,10 @@ def resolve_output_dir(raw: str, cwd: Path) -> Path:
             f"the output folder {path.as_posix()} is your home folder or holds it; "
             "choose a folder of its own inside it"
         )
+    in_cloud_drive = agent_tool_guard.under_any(path, _cloud_drive_dirs(home))
     for folder in _config_dirs(home):
-        if agent_tool_guard.under_any(path, [folder]) or agent_tool_guard.under_any(folder, [path]):
+        inside = agent_tool_guard.under_any(path, [folder]) and not in_cloud_drive
+        if inside or agent_tool_guard.under_any(folder, [path]):
             raise ValueError(
                 f"the output folder {path.as_posix()} is, holds or is in {folder.as_posix()}, "
                 "a settings folder that programs load files from; choose an ordinary folder"
