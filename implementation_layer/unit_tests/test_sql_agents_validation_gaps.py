@@ -393,6 +393,11 @@ def test_postgres_keeps_arguments_sqlglot_rewrites(sqlglot_build, sql):
             "SELECT time_bucket(INTERVAL '1 day', ts, \"määrä\") FROM orders",
             "TIME_BUCKET(INTERVAL '1' DAY, ts, MÄÄRÄ)",
         ),
+        # A bare END is a syntax error, though sqlglot reads it as a column.
+        (
+            "SELECT time_bucket(INTERVAL '1 day', ts, \"end\") FROM orders",
+            "TIME_BUCKET(INTERVAL '1' DAY, ts, END)",
+        ),
     ],
 )
 def test_duckdb_refuses_an_argument_the_render_loses(sqlglot_build, sql, runs_as):
@@ -429,6 +434,11 @@ def test_duckdb_refuses_an_argument_the_render_loses(sqlglot_build, sql, runs_as
         (
             "SELECT date_bin('15 minutes', ts, \"määrä\") FROM orders",
             "DATE_BIN('15 minutes', ts, MÄÄRÄ)",
+        ),
+        # A bare END is a syntax error, though sqlglot reads it as a column.
+        (
+            "SELECT date_bin('15 minutes', ts, \"end\") FROM orders",
+            "DATE_BIN('15 minutes', ts, END)",
         ),
         (
             "SELECT region, sum(round(amount, 1, 2)) OVER (PARTITION BY region) FROM orders",
