@@ -8,7 +8,11 @@ import type {
   QuoteFailure,
   SectionKnowledge,
 } from "@/lib/knowledge-curator/workspace";
-import { followedIds, resolvedByText } from "@/lib/report-writer/conflicts";
+import {
+  followedIds,
+  readStatus,
+  resolvedByText,
+} from "@/lib/report-writer/conflicts";
 import { cn } from "@/lib/utils";
 import {
   AlertTriangle,
@@ -450,11 +454,11 @@ export function FactsExplorer({
                       variant="outline"
                       className={cn(
                         "text-[10px]",
-                        conflict.status.toLowerCase() === "unresolved" &&
+                        readStatus(conflict) === "unresolved" &&
                           "border-amber-500 text-amber-700",
                       )}
                     >
-                      {conflict.status}
+                      {readStatus(conflict)}
                     </Badge>
                     {resolvedByText(conflict) && (
                       <span className="text-muted-foreground text-xs">

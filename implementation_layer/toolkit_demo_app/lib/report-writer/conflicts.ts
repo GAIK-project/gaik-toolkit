@@ -22,6 +22,23 @@ export function namesSides(conflict: KnowledgeConflict): boolean {
 }
 
 /**
+ * The conflicts as gaik reads them when it names sides (`apiNamesSides`, the API's
+ * `supports.source_precedence`, which came in the same release): one without
+ * `preferred_unit_ids`, as after a hand edit that deleted it, gets the empty list gaik's
+ * Conflict defaults to, so a resolved one names no side and reads as unresolved. Without
+ * `apiNamesSides` (an older API, or not known yet) the conflicts stay as they are.
+ */
+export function withSidesNamed(
+  conflicts: KnowledgeConflict[],
+  apiNamesSides: boolean,
+): KnowledgeConflict[] {
+  if (!apiNamesSides) return conflicts;
+  return conflicts.map((conflict) =>
+    namesSides(conflict) ? conflict : { ...conflict, preferred_unit_ids: [] },
+  );
+}
+
+/**
  * The reason the chosen side cannot settle the conflict, or null when it can: it must name
  * at least one of the conflict's units and not all of them.
  */
@@ -55,18 +72,36 @@ export function stillChosen(
  * The facts a resolved conflict follows: its `preferred_unit_ids`. Empty for an
  * unresolved conflict, for a file from a gaik that names no sides, and where gaik reads
  * the side as none chosen (`Conflict._side_named`): it names a fact that is not one of
- * the conflict's, or every one of them. gaik then reads the conflict as unresolved.
+ * the conflict's, or every one of them. gaik then reads the conflict as unresolved. A
+ * hand-edited file whose ids are not lists (which gaik refuses) follows nothing either.
  */
 export function followedIds(conflict: KnowledgeConflict): string[] {
   if (conflict.status !== "resolved") return [];
-  const ids = conflict.unit_ids ?? [];
-  const preferred = conflict.preferred_unit_ids ?? [];
+  const ids = Array.isArray(conflict.unit_ids) ? conflict.unit_ids : [];
+  const preferred = Array.isArray(conflict.preferred_unit_ids)
+    ? conflict.preferred_unit_ids
+    : [];
   if (
     preferred.some((id) => !ids.includes(id)) ||
     ids.every((id) => preferred.includes(id))
   )
     return [];
   return [...preferred];
+}
+
+/**
+ * The status gaik reads the conflict with, which is what the report follows. Where the
+ * knowledge names sides, a conflict marked resolved is resolved only if it follows a side
+ * (`followedIds`, gaik's `Conflict._side_named`); a hand-edited one that names none, a
+ * fact outside it or every fact is unresolved, and the report gives both sides. A file
+ * from a gaik that names no sides keeps the status it states.
+ */
+export function readStatus(
+  conflict: KnowledgeConflict,
+): "resolved" | "unresolved" {
+  if (conflict.status !== "resolved") return "unresolved";
+  if (!namesSides(conflict)) return "resolved";
+  return followedIds(conflict).length > 0 ? "resolved" : "unresolved";
 }
 
 /**

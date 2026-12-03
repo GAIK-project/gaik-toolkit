@@ -72,6 +72,7 @@ export function ReportResults({
             disabled={rw.busy}
             onSave={rw.saveArtifact}
             outOfDate={reportOutOfDate(rw.stale, rw.artifacts, rw.running)}
+            apiNamesSides={rw.apiNamesSides}
             onDropRequirement={(sectionId, item) =>
               rw.setSections(
                 rw.sections.map((section) =>

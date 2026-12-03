@@ -5,7 +5,11 @@ import type {
   QuoteFailure,
   SectionKnowledge,
 } from "@/lib/knowledge-curator/workspace";
-import { followedIds, resolvedByText } from "@/lib/report-writer/conflicts";
+import {
+  followedIds,
+  readStatus,
+  resolvedByText,
+} from "@/lib/report-writer/conflicts";
 import { cn } from "@/lib/utils";
 
 /**
@@ -42,7 +46,7 @@ export function SectionView({
               <li key={i} className="rounded border px-2 py-1">
                 <span className="font-medium">{c.topic}</span>{" "}
                 <Badge variant="outline" className="text-[10px]">
-                  {c.status}
+                  {readStatus(c)}
                 </Badge>
                 {resolvedByText(c) && (
                   <span className="text-muted-foreground">
