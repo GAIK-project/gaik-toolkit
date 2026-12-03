@@ -243,9 +243,11 @@ def _xlsx_blocks(path: Path, limits: InputLimits) -> list[str]:
             for row, formula_cells in zip(counted, sheet_rows(formula_sheet)):
                 rows.append([cell.value for cell in row])
                 number_formats.append([cell.number_format for cell in row])
+                # A formula without a stored result can lie past the values row, which
+                # ends at its last cell with a value (see sheet_rows).
                 results += [
-                    cell.value
-                    for cell, formula in zip(row, formula_cells)
+                    row[index].value if index < len(row) else None
+                    for index, formula in enumerate(formula_cells)
                     if formula.data_type == "f"
                 ]
             if table := _table(rows, number_formats):

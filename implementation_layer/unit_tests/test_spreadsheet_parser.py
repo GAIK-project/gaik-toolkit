@@ -286,3 +286,12 @@ def test_xlsx_reads_a_row_whose_cells_are_stored_out_of_column_order(tmp_path, r
         "| 2 | Item 1 | 1 |",
         "| 3 | Item 2 | 2 |",
     ]
+
+
+def test_a_formula_without_a_result_stored_out_of_column_order_raises(tmp_path):
+    source = _xlsx(tmp_path / "source.xlsx", {"Budget": [["Item", "Total"], ["Tax", "=1+1"]]})
+    path = tmp_path / "budget.xlsx"
+    rewrite_sheet1(source, path, reverse_row=2)  # B2, the formula, is stored before A2
+
+    with pytest.raises(ValueError, match="budget.xlsx: its formulas have no stored results"):
+        SpreadsheetParser().parse_spreadsheet(path)
