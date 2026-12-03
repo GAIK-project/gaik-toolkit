@@ -65,8 +65,8 @@ def test_lists_only_providers_with_credentials_default_first(server_env, monkeyp
     monkeypatch.setenv("GOOGLE_SERVICE_ACCOUNT_JSON", "{}")
     monkeypatch.setenv("GOOGLE_PROJECT_ID", "p")
     models = {m.id: m for m in settings.server_models()}
-    assert models["vertex:gemini-3.8-flash"].label == "Gemini 3.8 Flash"
-    assert models["vertex:gemini-3.8-flash"].staff
+    # Vertex AI's `eu` refused nearly every call to Gemini 3.8 Flash (2026-12-02).
+    assert "vertex:gemini-3.8-flash" not in models
     assert models["vertex:gemini-4-argon"].staff
     assert models["vertex:gemini-4-carbon"].staff
     assert models["vertex:gemini-4-carbon"].label == "Gemini 4 Carbon"

@@ -91,7 +91,7 @@ def test_provider_model_allowlists(monkeypatch) -> None:
             "gpt-6.2-sol",
         ),
         "claude": ("claude-sonnet-5-5", "claude-haiku-5-5"),
-        "google": ("gemini-3.8-flash", "gemini-4-argon", "gemini-4-carbon"),
+        "google": ("gemini-4-argon", "gemini-4-carbon"),
     }
 
     monkeypatch.setenv("AZURE_API_KEY", "test-key")
@@ -112,14 +112,10 @@ def test_google_is_offered_only_with_credentials(monkeypatch) -> None:
         monkeypatch.delenv(name, raising=False)
     assert route._offered_models("google") == ()
     with pytest.raises(HTTPException, match="not available"):
-        route._provider_settings("google", "gemini-3.8-flash")
+        route._provider_settings("google", "gemini-4-argon")
 
     monkeypatch.setenv("GOOGLE_PROJECT_ID", "test-project")
-    assert route._offered_models("google") == (
-        "gemini-3.8-flash",
-        "gemini-4-argon",
-        "gemini-4-carbon",
-    )
+    assert route._offered_models("google") == ("gemini-4-argon", "gemini-4-carbon")
 
 
 def test_gemini_models_are_offered_to_the_team_only(monkeypatch) -> None:
@@ -128,7 +124,7 @@ def test_gemini_models_are_offered_to_the_team_only(monkeypatch) -> None:
     monkeypatch.delenv("DEMO_OPEN_MODELS", raising=False)
     monkeypatch.setattr(model_allow_list, "request_is_staff", lambda: False)
     assert model_allow_list.offered_to(route._offered_models("google")) == []
-    for model in ("gemini-3.8-flash", "gemini-4-carbon"):
+    for model in ("gemini-4-argon", "gemini-4-carbon"):
         with pytest.raises(HTTPException, match="GAIK project team"):
             model_allow_list.check_team_tier(model)
 

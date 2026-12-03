@@ -30,6 +30,11 @@ import {
 } from "@/lib/model-tier";
 import { verifyAdminSessionValue } from "@/lib/admin/session";
 import { isAnalyticsPath } from "@/lib/analytics-path";
+import {
+  BackendTimeout,
+  fetchBackend,
+  noAnswerMessage,
+} from "@/lib/backend-fetch";
 import { backendTarget, isApiPath } from "@/lib/backend-target";
 import { routedPath } from "@/lib/request-path";
 import { clientIp } from "@/lib/client-ip";
@@ -375,7 +380,9 @@ async function route(request: NextRequest): Promise<NextResponse> {
         headers.set("content-length", body.byteLength.toString());
       }
 
-      const response = await fetch(targetUrl, {
+      // A run on a slow model can take minutes before it answers at all
+      // (lib/backend-fetch.ts says how long the proxy waits).
+      const response = await fetchBackend(targetUrl, {
         method: request.method,
         headers,
         body,
@@ -428,6 +435,22 @@ async function route(request: NextRequest): Promise<NextResponse> {
         }),
       );
     } catch (error) {
+      if (error instanceof BackendTimeout) {
+        // The API may still finish the run; the page is told to stop waiting.
+        console.warn(
+          `[proxy] 504 ${request.method} ${pathname}: no answer after ${Math.round(error.waitedMs / 1000)} s`,
+        );
+        const message = noAnswerMessage(
+          headers.get(SERVER_MODEL_HEADER),
+          error.waitedMs,
+        );
+        return reply(
+          NextResponse.json(
+            { error: message, detail: message },
+            { status: 504 },
+          ),
+        );
+      }
       // The reason names the backend's address; it goes to the log, not the page.
       const id = crypto.randomUUID().slice(0, 12);
       console.error(`[proxy] error id ${id}: backend request failed:`, error);

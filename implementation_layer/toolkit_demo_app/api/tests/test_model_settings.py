@@ -310,13 +310,16 @@ async def test_classifier_result_error_does_not_bypass_sanitizer(monkeypatch):
     monkeypatch.setattr(component, "DocumentClassifier", FakeClassifier)
     token = settings._settings.set(settings.parse_model_settings(header()))
     try:
-        result = await classifier.classify_document(
-            file=UploadFile(filename="sample.pdf", file=io.BytesIO(b"%PDF-test")),
-            classes="invoice,receipt",
-            parser="auto",
-        )
-        assert "test-secret" not in result["reasoning"]
-        assert "Model request failed" in result["reasoning"]
+        # The failed call is an error, not a result (test_provider_busy.py).
+        with pytest.raises(HTTPException) as raised:
+            await classifier.classify_document(
+                file=UploadFile(filename="sample.pdf", file=io.BytesIO(b"%PDF-test")),
+                classes="invoice,receipt",
+                parser="auto",
+            )
+        assert raised.value.status_code == 500
+        assert "test-secret" not in raised.value.detail
+        assert "Model request failed" in raised.value.detail
     finally:
         settings._settings.reset(token)
 

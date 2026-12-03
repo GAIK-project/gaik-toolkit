@@ -107,12 +107,10 @@ PROVIDER_MODELS: dict[str, tuple[str, ...]] = {
     ),
     # Gemini 4 Argon and Carbon are team-only (utils/model_settings.py). Of the
     # Gemini 4 models, Neon and Hydrogen left line prices empty on test receipts
-    # (2026-11-19, docs/MODEL_REQUIREMENTS.md) and are not offered.
-    "google": tuple(
-        os.getenv("DEMO_GOOGLE_MODELS", "gemini-3.8-flash,gemini-4-argon,gemini-4-carbon").split(
-            ","
-        )
-    ),
+    # (2026-11-19, docs/MODEL_REQUIREMENTS.md) and are not offered. Gemini 3.8 Flash
+    # is not either: in Vertex AI's `eu`, where the demo runs Gemini, it answered
+    # nearly every call with 429 on 2026-12-02.
+    "google": tuple(os.getenv("DEMO_GOOGLE_MODELS", "gemini-4-argon,gemini-4-carbon").split(",")),
 }
 
 AITTA_REFUSAL = (

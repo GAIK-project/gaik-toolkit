@@ -20,7 +20,7 @@ import httpx
 from fastapi import HTTPException
 from starlette.responses import JSONResponse
 
-from .errors import UNREADABLE_PDF, is_unreadable_pdf, public_error
+from .errors import UNREADABLE_PDF, is_provider_busy, is_unreadable_pdf, public_error
 
 HEADER = b"x-gaik-model-settings"
 _AZURE_HOST = re.compile(
@@ -129,7 +129,10 @@ _DEFAULT_MODELS = (
     ("claude", "claude-haiku-5-5"),
     ("claude", "claude-sonnet-5-5"),
     ("claude", "claude-opus-5-5"),
-    ("gemini", "gemini-3.8-flash"),
+    # Gemini runs in Vertex AI's `eu` multi-region only: the data stays in the EU, and
+    # no single EU region serves these models. Gemini 3.8 Flash is left out: there it
+    # answered nearly every call with 429 RESOURCE_EXHAUSTED on 2026-12-02
+    # (docs/MODEL_REQUIREMENTS.md).
     ("gemini", "gemini-4-argon"),
     # Read every test receipt right on 2026-11-19, but takes 25 s to 3 min a page.
     # Gemini 4 Neon and Hydrogen answer too, but left line prices empty
@@ -624,12 +627,32 @@ def unsupported_option_detail(exc: BaseException) -> str | None:
     )
 
 
+def busy_model_detail() -> str:
+    """The message for a provider that refused a request as over its rate limit or out
+    of capacity (``errors.is_provider_busy``), naming the server model it ran on."""
+    if _settings.get() is not None:
+        return (
+            "Your model provider refused the request: it is over a rate limit or out of "
+            "capacity. Wait a moment and try again, or check the quota of your key or "
+            "deployment."
+        )
+    chosen = _server_model.get()
+    default = None if chosen is not None else _server_default()
+    name = chosen.label if chosen is not None else _label(default[1]) if default else "The model"
+    return (
+        f"{name} is over its provider's request limit or out of capacity right now, so "
+        "the provider refused the request. Try again in a few minutes, or pick another "
+        "model in the model menu."
+    )
+
+
 def provider_error_detail(exc: Exception, what: str = "The request") -> str:
     """A message for a failed request that never carries the exception's own text.
 
     A request on the user's credential gets a hint about their settings; one on the
     server's credentials gets an error id, with the exception logged under it
-    (utils/errors.py). An HTTPException raised on purpose keeps its detail.
+    (utils/errors.py). An HTTPException raised on purpose keeps its detail. A provider
+    that refused the request as busy is named as such (``busy_model_detail``).
     """
     if (detail := unsupported_option_detail(exc)) is not None:
         return detail
@@ -644,6 +667,8 @@ def provider_error_detail(exc: Exception, what: str = "The request") -> str:
             "Try a smaller file or fewer pages, or pick another model."
         )
     if _settings.get() is not None:
+        if is_provider_busy(exc):
+            return busy_model_detail()
         return (
             "Model request failed. Check your credentials, model or deployment, "
             "and the operation supported by that model."
@@ -741,7 +766,8 @@ class ModelSettingsMiddleware:
             logging.getLogger(__name__).warning("Model request failed (%s)", type(exc).__name__)
             if response_started:
                 raise RuntimeError("Model request failed while streaming.") from None
-            await JSONResponse({"detail": provider_error_detail(exc)}, status_code=502)(
+            status = 503 if is_provider_busy(exc) else 502
+            await JSONResponse({"detail": provider_error_detail(exc)}, status_code=status)(
                 scope, receive, private_send
             )
         finally:
