@@ -40,7 +40,7 @@ Before setting up, please install:
 1. **Claude Desktop** — Download from [claude.ai/download](https://claude.ai/download)
 2. **Python 3.11+** — Download from [python.org](https://www.python.org/downloads/)
    - During installation, check **"Add Python to PATH"**
-3. **Node.js** — Download from [nodejs.org](https://nodejs.org/)
+3. **Node.js 24 or later** — Download from [nodejs.org](https://nodejs.org/)
 4. **OpenAI API Key** (for audio transcription) — Get from [platform.openai.com/api-keys](https://platform.openai.com/api-keys)
 
 ---
@@ -400,6 +400,6 @@ report-writing/
 ### Dependencies
 
 - **Python packages:** `mcp==1.30.0`, `gaik[transcriber]==0.12.0`, `python-dotenv==1.2.4`
-- **Node.js packages:** `@modelcontextprotocol/server-filesystem@2026.8.31`, installed with
+- **Node.js packages:** `@modelcontextprotocol/server-filesystem@2.4.1` (needs Node.js 24 or later), installed with
   `npm ci` from `filesystem-MCP/package-lock.json` (pinned versions and integrity hashes)
 - **External APIs:** OpenAI Whisper API (for audio transcription)
