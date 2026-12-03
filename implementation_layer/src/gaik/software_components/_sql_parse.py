@@ -100,10 +100,14 @@ _WORD_PROBE = "GAIK_PROBE_WORD"
 
 # Words that written bare as a call argument do not read as a column in the database,
 # though sqlglot reads many as one: each fails there or reads as a value (USER).
-# Postgres 18: its reserved and type or function name keywords (kwlist.h). DuckDB 2.0:
-# its reserved and type_function keywords (duckdb_keywords()), and the words it reads
-# as a value when no column has that name (CURRENT_DATE, USER). A word reserved in one
-# database can be a plain column in the other (AT in Postgres, SYSTEM_USER in DuckDB).
+# Postgres 18: its reserved and type or function name keywords (kwlist.h). DuckDB: the
+# reserved and type_function keywords (duckdb_keywords()) of every minor version gaik
+# supports, 1.1 to 2.0, since a word can change category between versions (STRUCT and
+# COLUMNS are type_function keywords before 2.0), and the words each reads as a value
+# when no column has that name (CURRENT_DATE, USER). The list fails closed: it may
+# refuse a word that a given version would still read as the column. A word reserved
+# in one database can be a plain column in the other (AT in Postgres, SYSTEM_USER in
+# DuckDB).
 _RESERVED_WORDS = {
     "postgres": frozenset(
         """
@@ -122,16 +126,17 @@ _RESERVED_WORDS = {
     "duckdb": frozenset(
         """
         ALL ANALYSE ANALYZE AND ANTI ANY ARRAY AS ASC ASOF ASYMMETRIC AT AUTHORIZATION
-        BINARY BOTH BY CASE CAST CHECK COLLATE COLLATION COLUMN CONCURRENTLY CONSTRAINT
-        CREATE CROSS CURRENT_CATALOG CURRENT_DATE CURRENT_ROLE CURRENT_SCHEMA
+        BINARY BOTH BY CASE CAST CHECK COLLATE COLLATION COLUMN COLUMNS CONCURRENTLY
+        CONSTRAINT CREATE CROSS CURRENT_CATALOG CURRENT_DATE CURRENT_ROLE CURRENT_SCHEMA
         CURRENT_TIME CURRENT_TIMESTAMP CURRENT_USER DEFAULT DEFERRABLE DESC DESCRIBE
-        DISTINCT DO ELSE END EXCEPT FALSE FETCH FOR FOREIGN FREEZE FROM FULL GLOB GROUP
-        HAVING ILIKE IN INITIALLY INNER INTERSECT INTO IS ISNULL JOIN LAMBDA LATERAL
-        LEADING LEFT LIKE LIMIT LOCALTIME LOCALTIMESTAMP NATURAL NOT NOTNULL NULL OFFSET
-        ON ONLY OR ORDER OUTER OVERLAPS PIVOT PIVOT_LONGER PIVOT_WIDER PLACING POSITIONAL
-        PRIMARY QUALIFY REFERENCES RETURNING RIGHT SELECT SEMI SESSION_USER SHOW SIMILAR
-        SOME SUMMARIZE SYMMETRIC TABLE TABLESAMPLE THEN TO TRAILING TRUE UNION UNIQUE
-        UNPACK UNPIVOT USER USING VARIADIC VERBOSE WHEN WHERE WINDOW WITH
+        DISTINCT DO ELSE END EXCEPT FALSE FETCH FOR FOREIGN FREEZE FROM FULL GENERATED
+        GLOB GRANT GROUP HAVING ILIKE IN INITIALLY INNER INTERSECT INTO IS ISNULL JOIN
+        LAMBDA LATERAL LEADING LEFT LIKE LIMIT LOCALTIME LOCALTIMESTAMP MAP NATURAL NOT
+        NOTNULL NULL OFFSET ON ONLY OR ORDER OUTER OVERLAPS PIVOT PIVOT_LONGER
+        PIVOT_WIDER PLACING POSITIONAL PRIMARY QUALIFY REFERENCES RETURNING RIGHT SELECT
+        SEMI SESSION_USER SHOW SIMILAR SOME STRUCT SUMMARIZE SYMMETRIC TABLE TABLESAMPLE
+        THEN TO TRAILING TRUE TRY_CAST UNION UNIQUE UNPACK UNPIVOT USER USING VARIADIC
+        VERBOSE WHEN WHERE WINDOW WITH
         """.split()
     ),
 }

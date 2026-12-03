@@ -408,6 +408,16 @@ def test_postgres_keeps_arguments_sqlglot_rewrites(sqlglot_build, sql):
             "SELECT time_bucket(INTERVAL '1 day', ts, \"user\") FROM orders",
             "TIME_BUCKET(INTERVAL '1' DAY, ts, USER)",
         ),
+        # DuckDB lists these as type_function keywords before 2.0; the list covers every
+        # supported version, so they are refused whichever DuckDB is installed.
+        (
+            "SELECT time_bucket(INTERVAL '1 day', ts, \"struct\") FROM orders",
+            "TIME_BUCKET(INTERVAL '1' DAY, ts, STRUCT)",
+        ),
+        (
+            "SELECT time_bucket(INTERVAL '1 day', ts, \"columns\") FROM orders",
+            "TIME_BUCKET(INTERVAL '1' DAY, ts, COLUMNS)",
+        ),
     ],
 )
 def test_duckdb_refuses_an_argument_the_render_loses(sqlglot_build, sql, runs_as):
