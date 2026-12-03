@@ -47,7 +47,7 @@ This skill helps you **process purchase orders** and generate complete sales ord
 Before setting up, please install:
 
 1. **Claude Desktop** — Download from [claude.ai/download](https://claude.ai/download)
-2. **Node.js** — Download from [nodejs.org](https://nodejs.org/)
+2. **Node.js 24 or later** — Download from [nodejs.org](https://nodejs.org/)
    - Required for filesystem access
 ---
 
@@ -69,7 +69,7 @@ Before setting up, please install:
   "mcpServers": {
     "filesystem": {
       "command": "npx",
-      "args": ["-y", "@modelcontextprotocol/server-filesystem@2026.8.31", "C:\\Users\\you\\Documents\\GAIK"]
+      "args": ["-y", "@modelcontextprotocol/server-filesystem@2.4.1", "C:\\Users\\you\\Documents\\GAIK"]
     }
   }
 }

@@ -225,53 +225,9 @@ echo [Step 6/6] Generating Claude Desktop configuration...
 echo ----------------------------------------------------------------------------
 echo.
 
-:: Get the script directory and normalize the path for JSON
 set "SCRIPT_DIR=%~dp0"
 set "SERVER_PATH=%SCRIPT_DIR%transcription-MCP\server.py"
-
-:: Convert backslashes to double backslashes for JSON
-set "SERVER_PATH_JSON=%SERVER_PATH:\=\\%"
-
-:: Remove trailing backslash if present
-if "%SERVER_PATH_JSON:~-2%"=="\\" set "SERVER_PATH_JSON=%SERVER_PATH_JSON:~0,-2%"
-
-:: Create the config file content
 set "CONFIG_FILE=%SCRIPT_DIR%claude_desktop_config.json"
-
-
-:: The folder Claude may work on. The transcriber transcribes audio and video files
-:: only there and in its subfolders.
-echo Which folder holds the recordings and materials Claude may work on?
-echo Claude's tools are limited to this folder and its subfolders. A whole drive
-echo (such as C:\) or your whole user folder is not accepted.
-set "WORK_FOLDER=%USERPROFILE%\Documents\GAIK"
-set /p WORK_FOLDER="Folder (Enter for %USERPROFILE%\Documents\GAIK): "
-set "WORK_FOLDER=%WORK_FOLDER:"=%"
-if "%WORK_FOLDER:~-1%"=="\" if not "%WORK_FOLDER:~-2%"==":\" set "WORK_FOLDER=%WORK_FOLDER:~0,-1%"
-:: An absolute path goes into the configuration; the transcriber then checks the folder
-:: as it will at run time.
-for %%I in ("%WORK_FOLDER%") do set "WORK_FOLDER=%%~fI"
-:: After that only a drive root such as C:\ still ends with a backslash. It is refused
-:: here, because "C:\" would reach the transcriber as C: followed by a quote.
-if "%WORK_FOLDER:~-1%"=="\" (
-    echo [ERROR] "!WORK_FOLDER!" is a whole drive. Choose a folder on it,
-    echo         for example %USERPROFILE%\Documents\GAIK.
-    pause
-    exit /b 1
-)
-if not exist "%WORK_FOLDER%\" mkdir "%WORK_FOLDER%"
-"%VENV_PYTHON%" "%SERVER_PATH%" --check-folder "%WORK_FOLDER%" >nul
-if %errorlevel% neq 0 (
-    echo [ERROR] "!WORK_FOLDER!" is not a folder Claude can be limited to.
-    echo         It must not be your whole user folder, hold this setup folder or lie inside it.
-    echo         Choose a folder of its own, for example %USERPROFILE%\Documents\GAIK.
-    pause
-    exit /b 1
-)
-echo [OK] Claude's tools will work in "%WORK_FOLDER%"
-set "WORK_FOLDER_JSON=%WORK_FOLDER:\=\\%"
-if "%WORK_FOLDER_JSON:~-2%"=="\\" set "WORK_FOLDER_JSON=%WORK_FOLDER_JSON:~0,-2%"
-set "VENV_PYTHON_JSON=%VENV_PYTHON:\=\\%"
 
 :: The file access server, installed from package-lock.json: npm ci checks every
 :: package against the integrity hash pinned there.
@@ -288,25 +244,25 @@ if not "%NPM_RESULT%"=="0" (
 ) else (
     echo [OK] File access server installed.
 )
-set "FS_SERVER_JSON=%FS_SERVER:\=\\%"
+echo.
 
-(
-echo {
-echo   "mcpServers": {
-echo     "gaik-transcriber": {
-echo       "command": "!VENV_PYTHON_JSON!",
-echo       "args": ["!SERVER_PATH_JSON!", "--folder", "!WORK_FOLDER_JSON!"],
-if "!API_TYPE!"=="azure" echo       "env": {"OPENAI_API_TYPE": "azure", "AZURE_ENDPOINT": "!AZURE_ENDPOINT!", "AZURE_TRANSCRIPTION_MODEL": "!AZURE_DEPLOYMENT!"},
-if "!API_TYPE!"=="openai" echo       "env": {"OPENAI_API_TYPE": "openai"},
-echo       "timeout": 600000
-echo     },
-echo     "filesystem": {
-echo       "command": "node",
-echo       "args": ["!FS_SERVER_JSON!", "!WORK_FOLDER_JSON!"]
-echo     }
-echo   }
-echo }
-) > "%CONFIG_FILE%"
+:: The folder Claude may work on. The transcriber transcribes audio and video files
+:: only there and in its subfolders, and the file access server is limited to it.
+echo Which folder holds the recordings and materials Claude may work on?
+echo Claude's tools are limited to this folder and its subfolders. A whole drive
+echo (such as C:\) or your whole user folder is not accepted.
+:: The answer stays in GAIK_SETUP_FOLDER, which the transcriber reads itself: this
+:: script would change an exclamation mark or a quote in it. The transcriber checks
+:: the folder as it will at run time and writes the configuration as JSON with
+:: ASCII escapes, so a user folder with non-ASCII letters stays valid whatever
+:: the console code page.
+set "GAIK_SETUP_FOLDER="
+set /p "GAIK_SETUP_FOLDER=Folder (Enter for %USERPROFILE%\Documents\GAIK): "
+"%VENV_PYTHON%" "%SERVER_PATH%" --write-config "%CONFIG_FILE%" --provider !API_TYPE! --file-server "%FS_SERVER%"
+if errorlevel 1 (
+    pause
+    exit /b 1
+)
 
 echo [OK] Configuration file generated.
 

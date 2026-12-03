@@ -530,6 +530,8 @@ export function useReportWriter() {
     setInstructions,
     /** Why the spec's source precedence is not sent with a run, or null. */
     precedenceNote: precedenceNotice(sourcePrecedence, takesPrecedence),
+    /** The API's gaik decides conflicts and names the side the report follows. */
+    apiNamesSides: takesPrecedence === true,
     models,
     setModels,
     settings,

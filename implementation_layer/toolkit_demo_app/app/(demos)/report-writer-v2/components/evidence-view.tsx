@@ -9,11 +9,14 @@ import {
   followedIds,
   type KnowledgeConflict,
   namesSides,
+  readStatus,
   resolveConflict,
   resolvedByText,
   sideProblem,
   stillChosen,
+  unitIdsOf,
   withoutFact,
+  withSidesNamed,
 } from "@/lib/report-writer/conflicts";
 import { cn } from "@/lib/utils";
 import {
@@ -200,8 +203,11 @@ function ConflictCard({
   const preferred = stillChosen(conflict, picked);
   const sides = namesSides(conflict);
   const problem = sideProblem(conflict, preferred);
-  const unresolved = conflict.status === "unresolved";
-  const facts = units.filter((unit) => conflict.unit_ids?.includes(unit.id));
+  // As gaik reads it: a hand-edited "resolved" that follows no side is unresolved.
+  const status = readStatus(conflict);
+  const unresolved = status === "unresolved";
+  const ids = unitIdsOf(conflict);
+  const facts = units.filter((unit) => ids.includes(unit.id));
   const followed = followedIds(conflict);
   const by = resolvedByText(conflict);
   return (
@@ -220,7 +226,7 @@ function ConflictCard({
             unresolved && "border-amber-500 text-amber-700",
           )}
         >
-          {conflict.status}
+          {status}
         </Badge>
         {by && <span className="text-muted-foreground text-xs">{by}</span>}
       </div>
@@ -502,6 +508,7 @@ export function EvidenceView({
   onSave,
   outOfDate,
   onDropRequirement,
+  apiNamesSides,
 }: {
   sections: SectionRow[];
   artifacts: Record<string, string>;
@@ -511,6 +518,8 @@ export function EvidenceView({
   outOfDate: boolean;
   /** Stops the template from asking for an item that no source covers. */
   onDropRequirement: (sectionId: string, item: string) => void;
+  /** The API's gaik names the side a resolved conflict follows (`withSidesNamed`). */
+  apiNamesSides: boolean;
 }) {
   const [open, setOpen] = useState<string | null>(null);
   const titles = Object.fromEntries(
@@ -540,7 +549,11 @@ export function EvidenceView({
         const text = textPath ? artifacts[textPath] : undefined;
         const knowledgePath = `knowledge/${id}.json`;
         const knowledgeText = artifacts[knowledgePath];
-        const knowledge = parseKnowledge(knowledgeText);
+        const parsed = parseKnowledge(knowledgeText);
+        const knowledge = parsed && {
+          ...parsed,
+          conflicts: withSidesNamed(parsed.conflicts, apiNamesSides),
+        };
         // Not the index: removing a fact can drop an earlier conflict, and an open
         // card must keep its own draft and choice.
         const conflictKey = conflictKeys(knowledge?.conflicts ?? []);
@@ -548,7 +561,14 @@ export function EvidenceView({
         const isOpen = open === id;
 
         const saveKnowledge = (change: (data: KnowledgeData) => void) =>
-          onSave(knowledgePath, changeKnowledge(knowledgeText, change));
+          onSave(
+            knowledgePath,
+            changeKnowledge(knowledgeText, (data) => {
+              if (Array.isArray(data.conflicts))
+                data.conflicts = withSidesNamed(data.conflicts, apiNamesSides);
+              change(data);
+            }),
+          );
 
         return (
           <div key={id} className="rounded-xl border">

@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import { strToU8, unzipSync, zipSync } from "fflate";
+import { readStatus } from "@/lib/report-writer/conflicts";
 import { putHandoff, takeHandoff } from "@/lib/source-normalizer/handoff";
 import {
   MANIFEST_PATH,
@@ -127,6 +128,30 @@ test("parseKnowledge and readKnowledge validate knowledge files", () => {
     ok: false,
     error: "Expected section_id, units, missing and conflicts.",
   });
+});
+
+test("readKnowledge reads an older file's resolved conflict as the API's gaik does", () => {
+  // A file from before preferred_unit_ids: gaik 0.12 reads a resolved conflict that
+  // names no side as unresolved, and the report gives both sides.
+  const older = { topic: "age", description: "d", status: "resolved", unit_ids: ["u1", "u2"] };
+  const side = { ...older, topic: "material", preferred_unit_ids: ["u1"] };
+  const file = JSON.stringify({ section_id: "a", units: [], missing: [], conflicts: [older, side] });
+
+  const read = readKnowledge(file);
+  if (!read.ok) throw new Error(read.error);
+  expect(read.value.conflicts.map(readStatus)).toEqual(["unresolved", "resolved"]);
+  expect(read.value.conflicts[0].preferred_unit_ids).toEqual([]);
+});
+
+test("readKnowledge refuses a conflict without a list of facts, as gaik does", () => {
+  const knowledge = (conflict: unknown) =>
+    JSON.stringify({ section_id: "a", units: [], missing: [], conflicts: [conflict] });
+
+  for (const conflict of [null, "age", { topic: "age", status: "resolved", unit_ids: "u1" }])
+    expect(readKnowledge(knowledge(conflict))).toEqual({
+      ok: false,
+      error: "Each conflict needs its unit_ids as a list.",
+    });
 });
 
 test("readWorkspaceZip reads the Source Normalizer zip with its normalized folder", () => {

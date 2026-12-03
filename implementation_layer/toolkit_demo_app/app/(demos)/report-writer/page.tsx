@@ -93,7 +93,8 @@ const DEFAULT_SECTIONS: SectionRow[] = [
 
 const DEFAULT_OPTIONS: ReportOptions = {
   parserChoice: "auto",
-  transcriptionModel: "gpt-4o-transcribe",
+  // Empty runs the server's transcription model.
+  transcriptionModel: "",
   language: "",
   enhancedTranscript: false,
   diarization: false,

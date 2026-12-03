@@ -25,13 +25,17 @@ This repo is public: never commit machine-local paths, usernames or secret-store
   locally: `implementation_layer/WIZARD-DEV.md`.
 - `implementation_layer/toolkit_demo_app/`: the demo, Next.js on bun with a FastAPI
   backend in `api/`, deployed on Rahti.
+- `implementation_layer/api/`: a separate, smaller REST API over gaik with its own
+  Dockerfile and `openshift/`; not the demo's backend.
 - `guidance_layer/website/`: the docs site.
 
 ## checks
 
 - Library: `uv sync --all-extras` once, then `uv run pytest -m "not llm"`; a plain
   `uv run` installs neither pytest (the `dev` extra) nor the extras whose tests then skip.
-  Tests marked `llm` make real provider calls and need keys.
+  Tests marked `llm` make real provider calls and need keys. Sync with Python 3.11 or
+  3.12 (`--python 3.12`): with 3.14, a dependency of the `finnish-rag` extra has no wheel
+  and the sync fails, and `uv run` may then pick another environment's pytest from PATH.
 - Demo API, from `implementation_layer/toolkit_demo_app/`:
   `uv run --python 3.11 --with pytest --with pytest-asyncio python -m pytest api/tests -o addopts="" -q`
   (`python -m` puts the demo folder on `sys.path`, so `import api` works).
@@ -42,7 +46,8 @@ This repo is public: never commit machine-local paths, usernames or secret-store
   `bun run lint`. CI runs them in the `demo-frontend-tests` job; run them locally
   before pushing a front-end change.
 - Solution Wizard, after the same `uv sync --all-extras`:
-  `uv run pytest implementation_layer/solution_wizard/tests -q`.
+  `uv run pytest implementation_layer/solution_wizard/tests -m "not llm" -q` (as CI runs
+  it; without the marker filter one test starts the real Claude Code CLI).
 - Components with real providers: the `component-check` skill
   (`.claude/skills/component-check/`) runs the schema generator, extractor and vision
   extractor on synthetic invoices with each provider whose keys it gets, and can have
@@ -82,15 +87,17 @@ repository, how a finding is reported, and which findings hold a merge.
 
 ## software components and modules (ask first)
 
-Do not change the toolkit's software components or modules (`implementation_layer/src/gaik/`,
-for example the schema generator, extractor, transcriber or LLM layer) until the user
-has approved or permitted that change. Ask first and wait for the answer, whether the
-change is a fix, a refactor, a test-driven tweak or a workaround for something seen in a
-demo. Never commit such a change without asking either.
+Ask before changing the toolkit's software components or modules
+(`implementation_layer/src/gaik/`, for example the schema generator, extractor,
+transcriber or LLM layer), and wait for the answer: a fix, a refactor, a test-driven
+tweak and a workaround for something seen in a demo all count. A request that already
+names the change is that approval, for example "fix issue #360" or "change the
+extractor's date rule": it covers what that request needs and nothing else. Ask again
+before you change or commit anything in a component that the request did not name.
 
 If a demo problem seems to come from a component, describe the cause and propose the
 change, and offer a fix in the demo code (`toolkit_demo_app/`) that leaves the component
-as it is. Approval for one change does not cover later ones.
+as it is.
 
 ## formatting
 
@@ -119,7 +126,8 @@ checks they appear to run.
 ## agent-skills (the published agent plugin)
 
 `implementation_layer/no-code-assets/agent-skills/` holds every agent skill under `skills/` as one plugin, installed by Claude Code, Codex, Copilot and VS Code through
-`.claude-plugin/marketplace.json`, and its skills quote gaik's API.
+the repository root's `.claude-plugin/marketplace.json` (Codex reads
+`.agents/plugins/marketplace.json`), and its skills quote gaik's API.
 
 - Bump `version` in both `plugin.json` and
   `.claude-plugin/plugin.json` in that directory with any change under it: each
@@ -143,9 +151,17 @@ commit `lib/no-code/catalog.generated.json` and `public/downloads/skills/`;
 - Deploy by pushing to the `deploy/demo-app` branch: `git push origin main:deploy/demo-app`.
   A GitHub webhook starts the BuildConfigs in `openshift/buildconfigs.yaml`, and the
   deployments roll out when the images land. `openshift/deploy.sh` is the local fallback.
-- After a rollout, run the live smoke test in the new API pod:
-  `oc exec -n <namespace> deployment/gaik-demo-api -- python smoke.py`. It exits 1
-  when a use case fails with the installed gaik and the configured model.
+- Every rollout runs the live smoke test (`api/smoke.py`) in the new API pod by itself:
+  the image starts it in the background once the server answers (`--on-start`), and it
+  sends the result to GAIK ops, an `error` event for `gaik-demo-api` when a check failed
+  or was skipped. Chosen because it needs no new secret: a GitHub check would need a
+  Rahti service-account token in the repository to `oc exec`, or a service token that
+  takes it past `proxy.ts`. It runs only with `OPS_URL` and `OPS_INGEST_KEY` set;
+  `DEMO_SMOKE_ON_START=0` turns it off, `DEMO_SMOKE_EXCEPT` leaves out checks a
+  deployment lacks on purpose, and a pod restart runs it again (about 0.02 USD on
+  gpt-6-luna). By hand: `oc exec -n <namespace> deployment/gaik-demo-api -- python smoke.py`,
+  `--strict` to fail on a skip; it exits 1 when a use case fails with the installed gaik
+  and the configured model. A router without a check is listed in `smoke.py` with the reason.
 - Keep `main` and `deploy/demo-app` level: land anything that reached the deploy branch in
   `main` by PR, so the push stays a fast-forward. Never force-push it; if it is ahead, merge it first.
 - Never `oc apply` the deployment manifests in `openshift/`: the live deployments carry
@@ -153,15 +169,18 @@ commit `lib/no-code/catalog.generated.json` and `public/downloads/skills/`;
   the manifests lack, and applying them drops those.
 - The API image installs gaik from PyPI, not from this repository, so a gaik fix reaches
   the demo app only after a release and a bump of the gaik pin in `api/requirements.txt`;
-  then rewrite `api/requirements.lock` with `scripts/lock_api_requirements.sh` and commit
-  both files.
+  then rewrite `api/requirements.lock` with the demo's `scripts/lock_api_requirements.sh`
+  and commit both files.
   The demo's local uv environment uses this repository's gaik as an editable install
   (`[tool.uv.sources]` in its `pyproject.toml`), so a local run can pass on a fix that
   the deployed demo lacks.
-- `proxy.ts` gates every request to the FastAPI backend except the report runs
-  (`app/api/*/run/route.ts`), which forward it themselves after `lib/report-writer/gate.ts`
-  (sign-in, approval or trial, report quota); a path added to its `isNextApiRoute` list
-  skips the proxy's gate. Every state-changing method needs a signed-in, approved user
+- `proxy.ts` gates every request to the FastAPI backend. The Next.js routes in its
+  `isNextApiRoute` list skip that gate and check the caller themselves: sign-in and
+  `/admin`; the report runs (`app/api/*/run/route.ts`), which forward after
+  `lib/report-writer/gate.ts` (sign-in, approval or trial, report quota); and the
+  helpdesk chat and AI Act screening, which run their model in Next.js with the same
+  rate limit, approval and trial checks. A path added to that list gets no gate unless
+  its route adds one. Every state-changing method needs a signed-in, approved user
   (`lib/api-access.ts`), or a pending one within the daily trial allowance
   (`lib/trial.ts`, counted in Upstash Redis, off without it). The first Solution
   Wizard's API, `/api/wizard`, also needs the per-user `wizard_access` grant from
@@ -229,6 +248,11 @@ expected.
   extractor and vision extractor on its synthetic invoices); a failed case blocks the
   publish like the certification does. Run it, or `gh workflow run live-smoke.yml`, before
   tagging so that the tag does not find a failure first.
+- Once the release is on PyPI, bump the demo's gaik pin in
+  `implementation_layer/toolkit_demo_app/api/requirements.txt` and rewrite its lock
+  (`scripts/lock_api_requirements.sh`). From the release PR, which sets
+  `gaik_validated_version.txt`, until this bump lands, CI's `demo-api-tests` stays red
+  (`test_the_demo_pins_no_older_gaik_than_the_wizard_is_validated_for`); that is expected.
 - Once a release is on PyPI, offer to take it into the Solution Wizard v2 fork with the
   `wizard-upstream-sync` skill: one checked pull request to the fork's `develop`. v2's
   images here pin the older gaik until that sync comes back with the next delivery; the

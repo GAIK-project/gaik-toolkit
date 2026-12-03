@@ -106,6 +106,32 @@ describe("the facts", () => {
       unresolved: 1,
     });
   });
+  test("totals count a resolved conflict that follows no side as unresolved, as gaik reads it", () => {
+    const edited: SectionKnowledge[] = [
+      {
+        section_id: "roof",
+        units: [],
+        missing: [],
+        conflicts: [
+          {
+            topic: "age",
+            description: "d",
+            status: "resolved",
+            unit_ids: ["u1", "u2"],
+            preferred_unit_ids: [],
+          },
+          {
+            topic: "material",
+            description: "d",
+            status: "resolved",
+            unit_ids: ["u1", "u2"],
+            preferred_unit_ids: ["u1"],
+          },
+        ],
+      },
+    ];
+    expect(totalsOf(edited).unresolved).toBe(1);
+  });
   test("countBy counts and sorts", () => {
     expect(countBy(facts, (f) => f.source.file)).toEqual([
       ["notes.txt", 2],

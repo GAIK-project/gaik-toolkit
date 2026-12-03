@@ -4,11 +4,14 @@ import {
   followedIds,
   type KnowledgeConflict,
   namesSides,
+  readStatus,
   resolveConflict,
   resolvedByText,
   sideProblem,
   stillChosen,
+  unitIdsOf,
   withoutFact,
+  withSidesNamed,
 } from "./conflicts";
 
 const current = (): KnowledgeConflict => ({
@@ -141,6 +144,73 @@ describe("followedIds and resolvedByText", () => {
     expect(followedIds(every)).toEqual([]);
     expect(resolvedByText(every)).toBeNull();
     expect(followedIds(resolved({ unit_ids: [] }))).toEqual([]);
+  });
+});
+
+describe("readStatus", () => {
+  test("reads a hand-edited resolved conflict that follows no side as unresolved, as gaik does", () => {
+    // gaik's Conflict._side_named turns each of these into unresolved.
+    expect(readStatus(resolved({ preferred_unit_ids: [] }))).toBe("unresolved");
+    expect(readStatus(resolved({ preferred_unit_ids: ["ghost"] }))).toBe(
+      "unresolved",
+    );
+    expect(
+      readStatus(
+        resolved({ preferred_unit_ids: ["roof-01", "roof-02", "roof-03"] }),
+      ),
+    ).toBe("unresolved");
+  });
+
+  test("keeps a resolved conflict that follows a side, an open one, and an older file's status", () => {
+    expect(readStatus(resolved())).toBe("resolved");
+    expect(readStatus(current())).toBe("unresolved");
+    const { preferred_unit_ids: _p, resolved_by: _r, ...older } = resolved();
+    expect(readStatus(older)).toBe("resolved");
+  });
+});
+
+describe("a hand-edited file whose ids are not lists", () => {
+  test("follows nothing and reads as unresolved instead of failing", () => {
+    const edited = resolved({
+      preferred_unit_ids: "roof-01" as unknown as string[],
+    });
+    expect(followedIds(edited)).toEqual([]);
+    expect(readStatus(edited)).toBe("unresolved");
+    expect(resolvedByText(edited)).toBeNull();
+  });
+
+  test("has no facts to choose or remove when unit_ids is text, instead of failing", () => {
+    // The Settle it card offers this conflict; picking or removing a fact used to read
+    // the text as a list (a substring match, then a missing .every or .filter).
+    const edited = {
+      ...current(),
+      unit_ids: "roof-01, roof-02" as unknown as string[],
+    };
+    expect(unitIdsOf(edited)).toEqual([]);
+    expect(stillChosen(edited, ["roof-01"])).toEqual([]);
+    expect(sideProblem(edited, ["roof-01"])).toBe(
+      "Choose only facts of this conflict.",
+    );
+    expect(withoutFact([edited], "roof-01")).toEqual([edited]);
+  });
+});
+
+describe("withSidesNamed", () => {
+  test("on an API that names sides, a resolved conflict whose side was deleted reads as unresolved", () => {
+    const { preferred_unit_ids: _p, ...edited } = resolved();
+    const [conflict] = withSidesNamed([edited], true);
+    expect(conflict.preferred_unit_ids).toEqual([]);
+    expect(readStatus(conflict)).toBe("unresolved");
+    // Settling it again names the side, so gaik follows it.
+    resolveConflict(conflict, "Follow the recording.", ["roof-01"]);
+    expect(conflict.preferred_unit_ids).toEqual(["roof-01"]);
+    expect(readStatus(conflict)).toBe("resolved");
+  });
+
+  test("leaves the conflicts as they are on an older or unknown API, and a named side alone", () => {
+    const { preferred_unit_ids: _p, ...older } = resolved();
+    expect(withSidesNamed([older], false)).toEqual([older]);
+    expect(withSidesNamed([resolved()], true)).toEqual([resolved()]);
   });
 });
 

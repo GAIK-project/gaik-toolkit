@@ -8,7 +8,11 @@ import type {
   QuoteFailure,
   SectionKnowledge,
 } from "@/lib/knowledge-curator/workspace";
-import { followedIds, resolvedByText } from "@/lib/report-writer/conflicts";
+import {
+  followedIds,
+  readStatus,
+  resolvedByText,
+} from "@/lib/report-writer/conflicts";
 import { cn } from "@/lib/utils";
 import {
   AlertTriangle,
@@ -236,7 +240,11 @@ export function FactsExplorer({
   const conflicts = sections.flatMap((section) =>
     section.conflicts
       .filter(() => topic === null || section.section_id === topic)
-      .map((conflict) => ({ ...conflict, sectionId: section.section_id })),
+      .map((conflict) => ({
+        ...conflict,
+        sectionId: section.section_id,
+        readAs: readStatus(conflict),
+      })),
   );
   const missingCount = missing.reduce((sum, s) => sum + s.missing.length, 0);
   const filtering =
@@ -450,11 +458,11 @@ export function FactsExplorer({
                       variant="outline"
                       className={cn(
                         "text-[10px]",
-                        conflict.status.toLowerCase() === "unresolved" &&
+                        conflict.readAs === "unresolved" &&
                           "border-amber-500 text-amber-700",
                       )}
                     >
-                      {conflict.status}
+                      {conflict.readAs}
                     </Badge>
                     {resolvedByText(conflict) && (
                       <span className="text-muted-foreground text-xs">

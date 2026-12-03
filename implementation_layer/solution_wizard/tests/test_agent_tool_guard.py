@@ -894,3 +894,118 @@ def test_a_continued_line_is_read_only_where_it_separates_words(guard, continued
     """Joined any other way, the guard would check another path than bash opens."""
     command = "python scripts/validate_blueprint.py " + continued.format(s=guard.output.as_posix())
     assert guard.check("Bash", {"command": command})
+
+
+@pytest.mark.parametrize(
+    "where",
+    [
+        ".git/hooks/pre-commit",
+        ".git/config",
+        ".vscode/tasks.json",
+        ".claude/settings.json",
+        ".venv/lib/site-packages/x.pth",
+        "poc/.git",
+        "poc/.GIT",
+    ],
+)
+def test_nothing_is_written_in_a_hidden_folder_of_the_output_folder(guard, where) -> None:
+    """Programs load settings, hooks or code from these; the wizard writes none."""
+    reason = guard.check("Write", {"file_path": (guard.session / where).as_posix()})
+    assert reason and "Nothing is written in" in reason
+
+
+@pytest.mark.parametrize("where", ["poc/.env.example", "poc/run_poc.py", "use_case.blueprint.json"])
+def test_hidden_files_and_ordinary_folders_of_the_output_folder_are_written(guard, where):
+    assert guard.check("Write", {"file_path": (guard.session / where).as_posix()}) is None
+
+
+def test_a_hidden_folder_above_the_output_folder_does_not_count(tmp_path) -> None:
+    """The demo keeps its sessions in .wizard_workspaces."""
+    out = tmp_path / ".wizard_workspaces" / "s1"
+    out.mkdir(parents=True)
+    g = agent_tool_guard.ToolGuard(tmp_path / "wizard", out, scripts={})
+    assert g.check("Write", {"file_path": (out / "poc" / "run_poc.py").as_posix()}) is None
+
+
+@pytest.mark.parametrize("folder", [".git", ".vscode/x", "poc/.claude"])
+def test_a_script_does_not_write_into_a_hidden_folder_of_the_output_folder(guard, folder):
+    s = guard.session.as_posix()
+    command = (
+        f"python scripts/scaffold_poc.py --blueprint {s}/use_case.blueprint.json "
+        f"--output-dir {s}/{folder}"
+    )
+    reason = guard.check("Bash", {"command": command})
+    assert reason and "Nothing is written in" in reason
+
+
+def test_a_link_with_a_hidden_name_counts_by_its_name(guard):
+    """A link named .vscode loads as .vscode, wherever it leads in the output folder."""
+    plain = guard.session / "vs"
+    plain.mkdir()
+    _link_or_skip(guard.session / ".vscode", plain)
+    s = guard.session.as_posix()
+    reason = guard.check("Write", {"file_path": f"{s}/.vscode/tasks.json"})
+    assert reason and "Nothing is written in .vscode" in reason
+    command = (
+        f"python scripts/scaffold_poc.py --blueprint {s}/use_case.blueprint.json "
+        f"--output-dir {s}/.vscode"
+    )
+    reason = guard.check("Bash", {"command": command})
+    assert reason and "Nothing is written in .vscode" in reason
+    # The folder it links to holds what loads as .vscode.
+    reason = guard.check("Write", {"file_path": f"{s}/vs/tasks.json"})
+    assert reason and "Nothing is written in .vscode" in reason
+    assert guard.check("Write", {"file_path": f"{s}/poc/tasks.json"}) is None
+
+
+@pytest.mark.parametrize("where", ["app/node_modules/pkg/index.js", "lib/site-packages/x.pth"])
+def test_nothing_is_written_in_a_package_folder_of_the_output_folder(guard, where) -> None:
+    reason = guard.check("Write", {"file_path": (guard.session / where).as_posix()})
+    assert reason and "Nothing is written in" in reason
+
+
+def test_nothing_is_written_in_a_python_environment_of_the_output_folder(guard) -> None:
+    """The PoC's environment, made without a dot, loads code from its own folders."""
+    env = guard.session / "venv"
+    env.mkdir()
+    (env / "pyvenv.cfg").write_text("home = /usr/bin\n")
+    reason = guard.check("Write", {"file_path": (env / "Lib" / "x.pth").as_posix()})
+    assert reason and "Nothing is written in venv" in reason
+
+
+def test_a_blueprint_with_a_hidden_name_can_be_validated(guard) -> None:
+    bp = _blueprint(guard.session / ".blueprint.json").as_posix()
+    assert (
+        guard.check("Bash", {"command": f"python scripts/validate_blueprint.py --blueprint {bp}"})
+        is None
+    )
+
+
+def test_a_blueprint_in_a_hidden_folder_is_read_but_not_written_next_to(guard) -> None:
+    """Where a script writes is judged, not a blueprint it only reads."""
+    kept = guard.session / ".history"
+    kept.mkdir()
+    bp = _blueprint(kept / "use_case.blueprint.json").as_posix()
+    s = guard.session.as_posix()
+    validate = f"python scripts/validate_blueprint.py --blueprint {bp}"
+    assert guard.check("Bash", {"command": validate}) is None
+    scaffold = f"python scripts/scaffold_poc.py --blueprint {bp} --output-dir {s}"
+    assert guard.check("Bash", {"command": scaffold}) is None
+    # Without --output-dir the scaffolder writes next to the blueprint.
+    reason = guard.check("Bash", {"command": f"python scripts/scaffold_poc.py --blueprint {bp}"})
+    assert reason and "Nothing is written in .history" in reason
+
+
+def test_a_hidden_name_that_links_to_a_file_keeps_the_file_writable(guard) -> None:
+    """Only a folder link loads a folder; .env.example linked to a template is a file."""
+    template = guard.session / "poc" / "env.tmpl"
+    template.write_text("")
+    try:
+        (guard.session / "poc" / ".env.example").symlink_to(template)
+    except OSError:
+        pytest.skip("no symlink privilege")
+    assert guard.check("Write", {"file_path": template.as_posix()}) is None
+    assert (
+        guard.check("Edit", {"file_path": (guard.session / "poc" / ".env.example").as_posix()})
+        is None
+    )

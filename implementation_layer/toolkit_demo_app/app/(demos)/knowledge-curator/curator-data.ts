@@ -8,6 +8,7 @@ import {
   type SectionKnowledge,
   type SourceClass,
 } from "@/lib/knowledge-curator/workspace";
+import { readStatus } from "@/lib/report-writer/conflicts";
 
 export interface CuratorExample {
   id: string;
@@ -204,8 +205,8 @@ export function totalsOf(knowledge: SectionKnowledge[]): Totals {
       0,
     ),
     conflicts: conflicts.length,
-    unresolved: conflicts.filter((c) => c.status.toLowerCase() === "unresolved")
-      .length,
+    // As gaik reads them: a "resolved" conflict that follows no side is unresolved.
+    unresolved: conflicts.filter((c) => readStatus(c) === "unresolved").length,
   };
 }
 

@@ -7,7 +7,11 @@ tool call before it runs. A hook runs before the CLI's own approval, so it
 also sees the calls the CLI would approve by itself (``ls``, reading a file):
 
 * files are written only in the output folder, and read only there and in the
-  wizard's own files (SKILL.md, references, templates, scripts);
+  wizard's own files (SKILL.md, references, templates, scripts); nothing is
+  written in a folder there that programs load settings, hooks or code from (a
+  hidden folder such as ``.git``, ``.vscode``, ``.claude`` or a ``.venv``, a
+  package folder, a Python environment, or a folder such a name links to) or
+  as a ``.git`` file, none of which the wizard writes;
 * ``.env`` files are not read or written, wherever they are: they hold keys
   (``.env.example`` is a template and may be);
 * Bash runs only the wizard's scripts (``scripts/`` and the AI Act screening's
@@ -287,6 +291,46 @@ def under_any(path: Path, roots: list[Path]) -> bool:
     return False
 
 
+#: Folders Python and Node load installed packages from, wherever they are.
+PACKAGE_FOLDERS = frozenset({"site-packages", "dist-packages", "node_modules"})
+
+
+def is_environment(folder: Path) -> bool:
+    """A Python environment (a venv or a conda environment)."""
+    return (folder / "pyvenv.cfg").is_file() or (folder / "conda-meta").is_dir()
+
+
+def _reserved_name(name: str) -> bool:
+    return name.startswith(".") or name.casefold() in PACKAGE_FOLDERS
+
+
+def reserved_part(path: Path, root: Path, *, is_folder: bool) -> str | None:
+    """The first folder in ``path`` below ``root`` that programs load settings,
+    hooks or code from: a hidden folder (``.git``, ``.vscode``, ``.claude``, a
+    ``.venv``), a package folder or a Python environment; or a file named
+    ``.git``, which points git to the folder it loads its settings and hooks
+    from. ``path`` is inside ``root``; with ``is_folder`` its last name is a
+    folder too."""
+    parts = path.parts[len(root.parts) :]
+    folder = root
+    for part in parts if is_folder else parts[:-1]:
+        folder = folder / part
+        if _reserved_name(part) or is_environment(folder):
+            return part
+    if not is_folder and parts and parts[-1].casefold() == ".git":
+        return parts[-1]
+    return None
+
+
+def _reserved_reason(part: str) -> str:
+    return (
+        f"Nothing is written in {part}: programs load settings, hooks or code from hidden "
+        "folders (.git, .vscode, .claude, .venv), package folders (site-packages, "
+        "node_modules) and Python environments, and the wizard writes in none of them. "
+        "Write in the output folder's own folders (poc/, docs/, schemas/)."
+    )
+
+
 def python_code_dirs() -> list[Path]:
     """Where the scripts' Python loads code from: its install, its site-packages
     and every folder on ``sys.path`` (an editable install puts the repository's
@@ -452,6 +496,46 @@ class ToolGuard:
             return True
         return not _expands(path) and is_env_file(str(_real(path, self.cwd)))
 
+    def _reserved(self, path: str, *, is_folder: bool) -> str | None:
+        """``reserved_part`` of a writable ``path`` below the output folder.
+
+        A link keeps the name it is loaded under apart from the folder it opens,
+        so ``path`` is judged three ways: by the file it opens; by its names as
+        written, below the first folder on the way that opens in the output
+        folder (a link named ``.vscode`` to an ordinary folder loads as
+        ``.vscode``); and by the links with such a name in the folders on the way,
+        whose target must not hold it (an ordinary folder that ``.vscode`` links to).
+        """
+        real = _real(path, self.cwd)
+        reserved = reserved_part(real, self.output, is_folder=is_folder)
+        if reserved:
+            return reserved
+        native = _native(path)
+        written = Path(os.path.abspath(native if os.path.isabs(native) else self.cwd / native))
+        for i in range(1, len(written.parts) + 1):
+            prefix = Path(*written.parts[:i])
+            if _inside(str(prefix), [self.output], self.cwd):
+                reserved = reserved_part(written, prefix, is_folder=is_folder)
+                if reserved:
+                    return reserved
+                break
+        folders = [self.output]
+        below = real.parts[len(self.output.parts) :]
+        for part in below if is_folder else below[:-1]:
+            folders.append(folders[-1] / part)
+        for folder in folders:
+            try:
+                with os.scandir(folder) as entries:
+                    links = [e.path for e in entries if _reserved_name(e.name) and _is_link(e.path)]
+            except OSError:
+                continue
+            for link in links:
+                # A folder link only: a linked file such as .env.example loads no folder.
+                target = Path(os.path.realpath(link))
+                if target.is_dir() and under_any(real, [target]):
+                    return Path(link).name
+        return None
+
     def _writable(self, path: str) -> bool:
         """In the output folder, and not in a protected folder even when the
         output folder holds one."""
@@ -469,7 +553,8 @@ class ToolGuard:
                 return "The wizard does not write .env files; write .env.example instead."
             if not path or not self._writable(path):
                 return f"Files can be written only in the output folder {self.output.as_posix()}."
-            return None
+            reserved = self._reserved(path, is_folder=False)
+            return _reserved_reason(reserved) if reserved else None
         if tool in _READ_TOOLS:
             paths = [tool_input.get(_READ_TOOLS[tool]) or str(self.cwd)]
             pattern = tool_input.get("pattern")
@@ -555,7 +640,15 @@ class ToolGuard:
                 f"{name} has no entry under 'writes' in scripts/agent_scripts.json, so the "
                 "wizard cannot check the folders it writes into; it is not run."
             )
-        link = find_link(self._written_folders(name, given))
+        written, source = self._written_folders(name, given)
+        # Where the script writes, by the folders it opens and by the option's
+        # names as written; a path it only reads is not judged here.
+        reserved = self._reserved(source[0], is_folder=source[1]) if written and source else None
+        for folder in written:
+            reserved = reserved or self._reserved(str(folder), is_folder=True)
+        if reserved:
+            return _reserved_reason(reserved) + " " + allowed
+        link = find_link(written)
         if link is not None:
             return (
                 f"{link.as_posix()} is a link or junction where {name} writes, and the "
@@ -565,27 +658,33 @@ class ToolGuard:
             return self._check_blueprint(given)
         return None
 
-    def _written_folders(self, script: str, given: dict[str, str]) -> list[Path]:
+    def _written_folders(
+        self, script: str, given: dict[str, str]
+    ) -> tuple[list[Path], tuple[str, bool] | None]:
         """The folders ``script`` writes into with these options (``writes`` in
         agent_scripts.json): under its --output-dir, or without one where it
         writes instead, the --blueprint's folder or, for the scaffolder, the
-        blueprint's package.output_dir; for the AI Act screening scripts, the --pack."""
-        subfolders = self.writes[script]
+        blueprint's package.output_dir; for the AI Act screening scripts, the --pack.
+
+        Also the path, as written, that the folders are taken from, and whether
+        it names that folder (rather than a file in it)."""
         if "--output-dir" in given:
-            base = _real(given["--output-dir"], self.cwd)
+            source = (given["--output-dir"], True)
         elif "--blueprint" in given:
-            base = _real(given["--blueprint"], self.cwd).parent
+            source = (given["--blueprint"], False)
             if script in _SCAFFOLDING_SCRIPTS:
                 package = (self._read_blueprint(given["--blueprint"]) or {}).get("package")
                 output_dir = package.get("output_dir") if isinstance(package, dict) else None
                 # One outside the output folder is refused by _check_blueprint.
                 if isinstance(output_dir, str) and output_dir and self._writable(output_dir):
-                    base = _real(output_dir, self.cwd)
+                    source = (output_dir, True)
         elif "--pack" in given:
-            base = _real(given["--pack"], self.cwd)
+            source = (given["--pack"], True)
         else:
-            return []  # the script stops without them
-        return [base if sub == "." else base / sub for sub in subfolders]
+            return [], None  # the script stops without them
+        path, is_folder = source
+        base = _real(path, self.cwd) if is_folder else _real(path, self.cwd).parent
+        return [base if sub == "." else base / sub for sub in self.writes[script]], source
 
     def _read_blueprint(self, path: str) -> dict[str, Any] | None:
         """The blueprint at ``path`` as JSON, or None when it cannot be read."""

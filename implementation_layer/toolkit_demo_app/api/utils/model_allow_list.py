@@ -77,6 +77,31 @@ def transcription_models() -> list[str]:
     return list(dict.fromkeys(models))
 
 
+def transcriber_names() -> frozenset[str]:
+    """The names gaik's Transcriber takes as ``transcription_model``
+    (``ALLOWED_TRANSCRIPTION_MODELS``), less ``whisper_local``, which needs an endpoint
+    and key the report runs do not pass, and ``whisper``, its alias that runs as
+    ``whisper-1`` does (on Azure both run the configured deployment), so one name stands
+    for it. The Transcriber refuses any other name, a deployment name too, but only once
+    it transcribes. Empty where gaik's transcriber cannot be imported, so that nothing
+    named is taken while the model list still loads.
+    """
+    try:
+        from gaik.software_components.transcriber.transcriber import (
+            ALLOWED_TRANSCRIPTION_MODELS,
+        )
+    except ImportError:
+        return frozenset()
+    return frozenset(ALLOWED_TRANSCRIPTION_MODELS) - {"whisper_local", "whisper"}
+
+
+def transcriber_models() -> list[str]:
+    """The transcription models Report Writer v1 may name: those of
+    ``transcription_models`` that its Transcriber takes (``transcriber_names``)."""
+    names = transcriber_names()
+    return [m for m in transcription_models() if m in names]
+
+
 def offered_to(models: Iterable[str]) -> list[str]:
     """``models`` without the team-only ones, unless the request is from the team."""
     if request_is_staff():
