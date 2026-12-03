@@ -127,6 +127,22 @@ def test_csv_neither_utf8_nor_cp1252_is_refused_with_the_fix(tmp_path):
         SpreadsheetParser().parse_spreadsheet(path)
 
 
+def test_a_utf8_csv_with_a_letter_cp1252_lacks_keeps_its_names_when_a_character_is_cut(
+    tmp_path, caplog
+):
+    # One real letter short of three for each U+FFFD, but "ā" is C4 81 in UTF-8 and
+    # cp1252 has no 81: the file stays UTF-8 rather than being refused.
+    path = tmp_path / "cities.csv"
+    path.write_bytes("name;city\nKrāslava;Pärnu ".encode() + b"\xe2\x82" + b"\n")
+
+    with caplog.at_level("WARNING"):
+        table = SpreadsheetParser().parse_spreadsheet(path)
+
+    assert table.splitlines()[2] == "| 2 | Krāslava | Pärnu \ufffd |"
+    assert table.count("\ufffd") == 1
+    assert "mostly UTF-8" in caplog.text
+
+
 def test_a_utf8_csv_with_a_stray_byte_stays_utf8_without_its_byte_order_mark(tmp_path, caplog):
     # The mark says UTF-8: one bad byte must not turn the file into cp1252 mojibake.
     path = tmp_path / "places.csv"

@@ -8,9 +8,11 @@ that is neither, or that holds NUL bytes and is no UTF-8 (binary data), raises
 ``ValueError`` with the fix in the message.
 
 A file with a UTF-8 byte order mark is UTF-8 whatever follows, and so is one without the
-mark whose other non-ASCII characters are mostly valid UTF-8: a byte in it that is no
-UTF-8 (a truncated last character, a pasted cp1252 "€") is read as U+FFFD, with a
-warning, rather than the whole file as cp1252. With ``strict=True`` it raises instead.
+mark whose other non-ASCII characters are mostly valid UTF-8 (three for each damaged
+byte, or more valid than damaged when the content is no cp1252 either): a byte in it
+that is no UTF-8 (a truncated last character, a pasted cp1252 "€") is read as U+FFFD,
+with a warning, rather than the whole file as cp1252. With ``strict=True`` it raises
+instead.
 """
 
 from __future__ import annotations
@@ -86,35 +88,42 @@ def decode_text(
     if not marked and b"\x00" in data:
         # Text in an 8-bit code page has no NUL bytes; binary data has them.
         raise ValueError(f"{name}: the content holds NUL bytes, so it is not text; {advice}")
-    if marked or _mostly_utf8(data):
-        if strict:
-            raise ValueError(
-                f"{name}: the content is UTF-8 with a byte that is no UTF-8 "
-                f"(byte {first_bad}); {advice}"
-            )
-        why = "it has a UTF-8 byte order mark" if marked else "it is mostly UTF-8"
-        logger.warning(
-            "%s: %s; bytes in it that are no UTF-8 are read as U+FFFD", file_tag(path), why
-        )
-        return data.decode("utf-8-sig", "replace")
-    try:
-        text = data.decode(FALLBACK_ENCODING)
-    except UnicodeDecodeError:
+    if not marked:
+        real, replaced = _utf8_counts(data)
+        # UTF-8 with a damaged byte gives at least three real characters for each U+FFFD;
+        # with fewer, the content is read as Windows-1252 when it is that.
+        if real < 3 * replaced:
+            try:
+                text = data.decode(FALLBACK_ENCODING)
+            except UnicodeDecodeError:
+                # Windows-1252 leaves five bytes undefined and a UTF-8 letter such as "ā"
+                # (C4 81) holds one, so content that is no Windows-1252 either stays UTF-8
+                # while its real characters outnumber the U+FFFD.
+                if real <= replaced:
+                    raise ValueError(
+                        f"{name}: the content is neither UTF-8 nor Windows-1252 text; {advice}"
+                    ) from None
+            else:
+                logger.warning("%s is not UTF-8; read it as Windows-1252 (cp1252)", file_tag(path))
+                return text
+    if strict:
         raise ValueError(
-            f"{name}: the content is neither UTF-8 nor Windows-1252 text; {advice}"
-        ) from None
-    logger.warning("%s is not UTF-8; read it as Windows-1252 (cp1252)", file_tag(path))
-    return text
+            f"{name}: the content is UTF-8 with a byte that is no UTF-8 "
+            f"(byte {first_bad}); {advice}"
+        )
+    why = "it has a UTF-8 byte order mark" if marked else "it is mostly UTF-8"
+    logger.warning("%s: %s; bytes in it that are no UTF-8 are read as U+FFFD", file_tag(path), why)
+    return data.decode("utf-8-sig", "replace")
 
 
-def _mostly_utf8(data: bytes) -> bool:
-    """Whether content that is no valid UTF-8 is still UTF-8 with a few damaged bytes.
+def _utf8_counts(data: bytes) -> tuple[int, int]:
+    """The real non-ASCII characters and the U+FFFD in content read as UTF-8.
 
     Windows-1252 text read as UTF-8 gives U+FFFD for almost every letter: its lowercase
     letters are followed by ASCII, which no UTF-8 sequence is. Only an uppercase accented
     letter followed by a symbol ("É™", "Ä”") happens to be a valid pair. UTF-8 with a
     damaged byte (a truncated last character, a "€" pasted from a cp1252 file) gives
-    mostly real characters: here, at least three for each U+FFFD.
+    mostly real characters.
 
     The content is decoded in 1 MiB steps, so a large Windows-1252 file is not held
     twice.
@@ -128,4 +137,4 @@ def _mostly_utf8(data: bytes) -> bool:
         bad = chunk.count("\ufffd")
         replaced += bad
         real += len(chunk) - len(chunk.encode("ascii", "ignore")) - bad
-    return real >= 3 * replaced
+    return real, replaced

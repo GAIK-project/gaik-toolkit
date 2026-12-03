@@ -358,6 +358,20 @@ def test_utf8_text_with_a_damaged_byte_raises(tmp_path, prefix, damage, byte):
         SourceNormalizer().normalize([path])
 
 
+def test_utf8_text_with_a_letter_cp1252_lacks_and_a_damaged_byte_raises_as_damaged_utf8(
+    tmp_path,
+):
+    # Too few letters to pass as mostly UTF-8, yet no cp1252 either ("ā" is C4 81).
+    path = tmp_path / "notes.txt"
+    path.write_bytes("Krāslava, Pärnu ".encode() + b"\xe2\x82")
+
+    with pytest.raises(
+        ValueError,
+        match=r"notes\.txt: the content is UTF-8 with a byte that is no UTF-8 \(byte 18\)",
+    ):
+        SourceNormalizer().normalize([path])
+
+
 def test_a_utf8_byte_order_mark_is_taken_before_a_guess_at_utf16(tmp_path):
     # UTF-16-looking content (every other byte NUL) after a UTF-8 mark is still UTF-8,
     # and its stray byte is damage, not a reason to read it as UTF-16.
