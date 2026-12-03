@@ -398,6 +398,16 @@ def test_postgres_keeps_arguments_sqlglot_rewrites(sqlglot_build, sql):
             "SELECT time_bucket(INTERVAL '1 day', ts, \"end\") FROM orders",
             "TIME_BUCKET(INTERVAL '1' DAY, ts, END)",
         ),
+        # DuckDB reserves AT, which Postgres reads as a column.
+        (
+            "SELECT time_bucket(INTERVAL '1 day', ts, \"at\") FROM orders",
+            "TIME_BUCKET(INTERVAL '1' DAY, ts, AT)",
+        ),
+        # Without a column "user", DuckDB reads a bare USER as the current user.
+        (
+            "SELECT time_bucket(INTERVAL '1 day', ts, \"user\") FROM orders",
+            "TIME_BUCKET(INTERVAL '1' DAY, ts, USER)",
+        ),
     ],
 )
 def test_duckdb_refuses_an_argument_the_render_loses(sqlglot_build, sql, runs_as):
@@ -440,6 +450,11 @@ def test_duckdb_refuses_an_argument_the_render_loses(sqlglot_build, sql, runs_as
             "SELECT date_bin('15 minutes', ts, \"end\") FROM orders",
             "DATE_BIN('15 minutes', ts, END)",
         ),
+        # Postgres reserves SYSTEM_USER, which DuckDB reads as a column.
+        (
+            "SELECT date_bin('15 minutes', ts, \"system_user\") FROM orders",
+            "DATE_BIN('15 minutes', ts, SYSTEM_USER)",
+        ),
         (
             "SELECT region, sum(round(amount, 1, 2)) OVER (PARTITION BY region) FROM orders",
             "ROUND(amount, 1)",
@@ -450,6 +465,17 @@ def test_postgres_refuses_an_argument_the_render_loses(sqlglot_build, sql, runs_
     with pytest.raises(UnsafeSQLError, match=_LOSES) as refused:
         validate_pg(sql)
     assert f"would run as {runs_as}." in str(refused.value)
+
+
+def test_a_word_reserved_only_in_the_other_database_passes(sqlglot_build):
+    # Bare, each word reads as the quoted column in its own database.
+    pg = validate_pg("SELECT date_bin('15 minutes', ts, \"at\") FROM orders")
+    assert "DATE_BIN('15 minutes', ts, AT)" in pg
+    duck = validate_duckdb(
+        "SELECT time_bucket(INTERVAL '1 day', ts, \"system_user\") FROM orders",
+        allowed_tables=["orders"],
+    )
+    assert "TIME_BUCKET(INTERVAL '1' DAY, ts, SYSTEM_USER)" in duck
 
 
 def test_duckdb_refuses_an_argument_written_before_order_by(sqlglot_build):

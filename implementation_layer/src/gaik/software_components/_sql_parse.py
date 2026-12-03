@@ -98,26 +98,43 @@ _KEYWORD_VALUES = (exp.Null, exp.Boolean)
 # The render check puts this bare word in place of a bare word the tree holds.
 _WORD_PROBE = "GAIK_PROBE_WORD"
 
-# Words Postgres or DuckDB reserve: written bare as a call argument, each one fails
-# or reads as a value (USER), not as a column, though sqlglot reads many as a column.
-# Postgres 17's reserved and type or function name keywords, and DuckDB's reserved
-# and type_function keywords (duckdb_keywords()).
-_RESERVED_WORDS = frozenset(
-    """
-    ALL ANALYSE ANALYZE AND ANTI ANY ARRAY AS ASC ASOF ASYMMETRIC AT AUTHORIZATION
-    BINARY BOTH BY CASE CAST CHECK COLLATE COLLATION COLUMN COLUMNS CONCURRENTLY
-    CONSTRAINT CREATE CROSS CURRENT_CATALOG CURRENT_DATE CURRENT_ROLE CURRENT_SCHEMA
-    CURRENT_TIME CURRENT_TIMESTAMP CURRENT_USER DEFAULT DEFERRABLE DESC DESCRIBE
-    DISTINCT DO ELSE END EXCEPT FALSE FETCH FOR FOREIGN FREEZE FROM FULL GENERATED GLOB
-    GRANT GROUP HAVING ILIKE IN INITIALLY INNER INTERSECT INTO IS ISNULL JOIN LAMBDA
-    LATERAL LEADING LEFT LIKE LIMIT LOCALTIME LOCALTIMESTAMP MAP NATURAL NOT NOTNULL
-    NULL OFFSET ON ONLY OR ORDER OUTER OVERLAPS PIVOT PIVOT_LONGER PIVOT_WIDER PLACING
-    POSITIONAL PRIMARY QUALIFY REFERENCES RETURNING RIGHT SELECT SEMI SESSION_USER SHOW
-    SIMILAR SOME STRUCT SUMMARIZE SYMMETRIC SYSTEM_USER TABLE TABLESAMPLE THEN TO
-    TRAILING TRUE TRY_CAST TUPLE UNION UNIQUE UNPACK UNPIVOT USER USING VARIADIC VERBOSE
-    WHEN WHERE WINDOW WITH
-    """.split()
-)
+# Words that written bare as a call argument do not read as a column in the database,
+# though sqlglot reads many as one: each fails there or reads as a value (USER).
+# Postgres 18: its reserved and type or function name keywords (kwlist.h). DuckDB 2.0:
+# its reserved and type_function keywords (duckdb_keywords()), and the words it reads
+# as a value when no column has that name (CURRENT_DATE, USER). A word reserved in one
+# database can be a plain column in the other (AT in Postgres, SYSTEM_USER in DuckDB).
+_RESERVED_WORDS = {
+    "postgres": frozenset(
+        """
+        ALL ANALYSE ANALYZE AND ANY ARRAY AS ASC ASYMMETRIC AUTHORIZATION BINARY BOTH
+        CASE CAST CHECK COLLATE COLLATION COLUMN CONCURRENTLY CONSTRAINT CREATE CROSS
+        CURRENT_CATALOG CURRENT_DATE CURRENT_ROLE CURRENT_SCHEMA CURRENT_TIME
+        CURRENT_TIMESTAMP CURRENT_USER DEFAULT DEFERRABLE DESC DISTINCT DO ELSE END
+        EXCEPT FALSE FETCH FOR FOREIGN FREEZE FROM FULL GRANT GROUP HAVING ILIKE IN
+        INITIALLY INNER INTERSECT INTO IS ISNULL JOIN LATERAL LEADING LEFT LIKE LIMIT
+        LOCALTIME LOCALTIMESTAMP NATURAL NOT NOTNULL NULL OFFSET ON ONLY OR ORDER OUTER
+        OVERLAPS PLACING PRIMARY REFERENCES RETURNING RIGHT SELECT SESSION_USER SIMILAR
+        SOME SYMMETRIC SYSTEM_USER TABLE TABLESAMPLE THEN TO TRAILING TRUE UNION UNIQUE
+        USER USING VARIADIC VERBOSE WHEN WHERE WINDOW WITH
+        """.split()
+    ),
+    "duckdb": frozenset(
+        """
+        ALL ANALYSE ANALYZE AND ANTI ANY ARRAY AS ASC ASOF ASYMMETRIC AT AUTHORIZATION
+        BINARY BOTH BY CASE CAST CHECK COLLATE COLLATION COLUMN CONCURRENTLY CONSTRAINT
+        CREATE CROSS CURRENT_CATALOG CURRENT_DATE CURRENT_ROLE CURRENT_SCHEMA
+        CURRENT_TIME CURRENT_TIMESTAMP CURRENT_USER DEFAULT DEFERRABLE DESC DESCRIBE
+        DISTINCT DO ELSE END EXCEPT FALSE FETCH FOR FOREIGN FREEZE FROM FULL GLOB GROUP
+        HAVING ILIKE IN INITIALLY INNER INTERSECT INTO IS ISNULL JOIN LAMBDA LATERAL
+        LEADING LEFT LIKE LIMIT LOCALTIME LOCALTIMESTAMP NATURAL NOT NOTNULL NULL OFFSET
+        ON ONLY OR ORDER OUTER OVERLAPS PIVOT PIVOT_LONGER PIVOT_WIDER PLACING POSITIONAL
+        PRIMARY QUALIFY REFERENCES RETURNING RIGHT SELECT SEMI SESSION_USER SHOW SIMILAR
+        SOME SUMMARIZE SYMMETRIC TABLE TABLESAMPLE THEN TO TRAILING TRUE UNION UNIQUE
+        UNPACK UNPIVOT USER USING VARIADIC VERBOSE WHEN WHERE WINDOW WITH
+        """.split()
+    ),
+}
 
 
 class _Call(NamedTuple):
@@ -503,11 +520,11 @@ def _reads_as(word: str, name: str, dialect: str) -> bool:
     Both databases fold only ASCII letters: Postgres folds a bare word to lower case,
     DuckDB compares names without their case. sqlglot writes these words in capitals,
     so ``"start_ts"`` passes in both and ``"Origin"`` in DuckDB only, while
-    ``"määrä"``, written ``MÄÄRÄ``, passes in neither. A reserved word (``end``,
-    ``user``) is refused, and so is a word sqlglot does not read back as one column
-    (``"origin-offsets"``, a subtraction).
+    ``"määrä"``, written ``MÄÄRÄ``, passes in neither. A word the dialect reserves
+    (``end``, ``user``) is refused, and so is a word sqlglot does not read back as one
+    column (``"origin-offsets"``, a subtraction).
     """
-    if word.upper() in _RESERVED_WORDS:
+    if word.upper() in _RESERVED_WORDS[dialect]:
         return False
     bare = _parse_call(word, Dialect.get_or_raise(dialect))
     if not (isinstance(bare, exp.Column) and not bare.table and bare.name == word):
