@@ -207,6 +207,7 @@ from pydantic import BaseModel
 
 # Import shared configuration
 from gaik.software_components.config import create_openai_client, get_openai_config
+from gaik.software_components.llm.retries import with_retries
 
 
 class ResultModel(BaseModel):
@@ -258,21 +259,11 @@ class MainClass:
         # Implementation
         pass
 
-    def _with_retries(self, func, *args, **kwargs):
-        """Internal retry wrapper with exponential backoff."""
-        import time
-        from openai import RateLimitError, APITimeoutError, APIError
-
-        max_retries = 4
-        for attempt in range(max_retries):
-            try:
-                return func(*args, **kwargs)
-            except (RateLimitError, APITimeoutError, APIError) as e:
-                if attempt == max_retries - 1:
-                    raise
-                wait_time = 2 ** attempt
-                print(f"Retry {attempt + 1}/{max_retries} after {wait_time}s...")
-                time.sleep(wait_time)
+    def _complete(self, messages):
+        """One model call, sent again only on a failure that may pass."""
+        return with_retries(
+            lambda: self.client.chat.completions.create(model=self.model, messages=messages)
+        )
 
 
 # Convenience functions
@@ -300,13 +291,13 @@ def convenience_function(input_path: str, **options) -> ResultModel:
    - Allow model overrides via parameters
 
 2. **Retry Logic**
-   - Use `_with_retries()` wrapper for API calls
-   - Handle: RateLimitError, APITimeoutError, APIError
-   - Retry only what may pass on another try (`llm.retries.is_transient_error`:
-     429, 5xx, a timeout, a lost connection); a refused request such as a 400 is
-     raised at once
-   - Exponential backoff: 2^attempt seconds
-   - Default 4 retry attempts
+   - Wrap each model call in `gaik.software_components.llm.retries.with_retries`;
+     do not write a retry loop of your own
+   - It retries only what may pass on another try (`is_transient_error`: 429, 5xx,
+     a timeout, a lost connection) from every provider's SDK; a refused request
+     such as a 400 or 401 is raised at once
+   - Exponential backoff: 1, 2, 4 seconds
+   - Default 4 tries (`tries=`)
 
 3. **Blocked or Refused Replies**
    - When the provider's content filter blocks the request or the reply, or the
@@ -655,7 +646,7 @@ mkdir -p guidance_layer/docs/software_components
 2. **`implementation_layer/implementation_layer/src/gaik/software_components/<name>/<main_module>.py`**
    - Implement main class(es)
    - Use `get_openai_config()` and `create_openai_client()`
-   - Add retry logic with `_with_retries()`
+   - Wrap model calls in `llm.retries.with_retries`
    - Use Pydantic models for results
 
 3. **`implementation_layer/implementation_layer/src/gaik/software_components/<name>/README.md`**
@@ -811,21 +802,13 @@ pip install gaik[<name>]
 ### Pattern: Retry Logic
 
 ```python
-def _with_retries(self, func, *args, **kwargs):
-    """Retry API calls with exponential backoff."""
-    import time
-    from openai import RateLimitError, APITimeoutError, APIError
+from gaik.software_components.llm.retries import with_retries
 
-    max_retries = 4
-    for attempt in range(max_retries):
-        try:
-            return func(*args, **kwargs)
-        except (RateLimitError, APITimeoutError, APIError) as e:
-            if attempt == max_retries - 1:
-                raise
-            wait_time = 2 ** attempt
-            print(f"Retry {attempt + 1}/{max_retries} after {wait_time}s: {e}")
-            time.sleep(wait_time)
+# Tries up to 4 times on a 429, a 5xx, a timeout or a lost connection, waiting
+# 1, 2 and 4 seconds; a refused request (400, 401, ...) is raised at once.
+response = with_retries(
+    lambda: client.chat.completions.create(model=model, messages=messages)
+)
 ```
 
 ### Pattern: Result Model

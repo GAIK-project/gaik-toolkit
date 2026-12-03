@@ -153,20 +153,21 @@ def test_litellms_content_policy_error_raises_content_blocked():
 
 
 @pytest.mark.parametrize(
-    "module",
+    ("module", "helper"),
     [
-        "gaik.software_components.tabular_agent.agent",
-        "gaik.software_components.postgres_agent.agent",
-        "gaik.software_components.extractor.schema",
-        "gaik.software_components.RAG.embedder.embedder",
-        "gaik.software_components.RAG.answer_generator.generator",
+        ("gaik.software_components.tabular_agent.agent", "with_retries"),
+        ("gaik.software_components.postgres_agent.agent", "with_retries"),
+        ("gaik.software_components.extractor.schema", "_with_retries"),
+        ("gaik.software_components.RAG.embedder.embedder", "with_retries"),
+        ("gaik.software_components.RAG.answer_generator.generator", "with_retries"),
     ],
 )
-def test_a_filtered_request_is_not_sent_again(module, monkeypatch):
+def test_a_filtered_request_is_not_sent_again(module, helper, monkeypatch):
     import importlib
+    import time
 
     target = importlib.import_module(module)
-    monkeypatch.setattr(target.time, "sleep", lambda _: None)
+    monkeypatch.setattr(time, "sleep", lambda _: None)
     calls = []
 
     def call():
@@ -174,7 +175,7 @@ def test_a_filtered_request_is_not_sent_again(module, monkeypatch):
         raise _azure_filter_error()
 
     with pytest.raises(openai.BadRequestError):
-        target._with_retries(call)
+        getattr(target, helper)(call)
     assert calls == [1]
 
 
@@ -274,9 +275,11 @@ def test_litellm_chat_raises_on_a_filtered_reply(monkeypatch):
 
 @pytest.mark.parametrize("status", [429, 500])
 def test_a_rate_limit_or_server_error_is_still_tried_again(status, monkeypatch):
+    import time
+
     from gaik.software_components.RAG.answer_generator import generator
 
-    monkeypatch.setattr(generator.time, "sleep", lambda _: None)
+    monkeypatch.setattr(time, "sleep", lambda _: None)
     request = httpx.Request("POST", "https://api.openai.com/v1/chat/completions")
     error_class = openai.RateLimitError if status == 429 else openai.InternalServerError
     calls = []
@@ -287,7 +290,7 @@ def test_a_rate_limit_or_server_error_is_still_tried_again(status, monkeypatch):
             raise error_class("x", response=httpx.Response(status, request=request), body=None)
         return "ok"
 
-    assert generator._with_retries(call) == "ok"
+    assert generator.with_retries(call) == "ok"
     assert len(calls) == 3
 
 
