@@ -334,6 +334,11 @@ print(report)
 #   severity_agreement=86.7%, mean_judge=3.40, mean_human=3.50)
 ```
 
+`report.n_items` counts the whole dataset. An item the judge gave no score
+(no flag for `field_filter`, or a reply that could not be read in full) is
+left out of Pearson r and the means: `report.n_unscored` says how many, and
+`print(report)` shows `unscored=` when there are any.
+
 The HuggingFace cookbook reference Pearson is ~0.84. If your judge is below
 that, iterate on the rubric (better field checks, more relevant evaluation
 aspects, 1-2 few-shot examples) and re-run.
