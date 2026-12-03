@@ -51,11 +51,19 @@ from sqlglot.tokens import TokenType
 
 _DROPPED = "gaik_dropped_argument"
 
-# The words of the query written outside quotes, kept on each parsed statement.
-_BARE_WORDS = "gaik_bare_words"
+# The calls written in the query, kept on each parsed statement for the render check.
+_WRITTEN_CALLS = "gaik_written_calls"
 
 # Two probes, so one of them always differs from the argument it replaces.
 _PROBES = (exp.Literal.string("gaik_probe_a"), exp.Literal.string("gaik_probe_b"))
+
+# The render check replaces an argument with each probe of one of these pairs, a
+# string and a column: a render can filter or rewrite a string (DuckDB keeps only the
+# letters of a regular expression's flags that it knows) but writes a column as it is.
+_RENDER_PROBES = (
+    (exp.Literal.string("gaik_probe_a"), exp.column("gaik_probe_a")),
+    (exp.Literal.string("gaik_probe_b"), exp.column("gaik_probe_b")),
+)
 
 # The written-call check replaces an argument with each probe of one of these pairs,
 # a string and a column; the second pair stands in where the argument is the first.
@@ -81,6 +89,13 @@ _QUOTED = frozenset(
     if hasattr(TokenType, name)
 )
 
+# Keyword arguments sqlglot reads without a position in the written query.
+_KEYWORDS: dict[Any, type] = {
+    TokenType.NULL: exp.Null,
+    TokenType.TRUE: exp.Boolean,
+    TokenType.FALSE: exp.Boolean,
+}
+
 # The render check puts this bare word in place of a bare word the tree holds.
 _WORD_PROBE = "GAIK_PROBE_WORD"
 
@@ -100,12 +115,7 @@ def parse(sql: str, dialect: str) -> list[exp.Expression | None]:
     tokens = reader.tokenize(sql)
     trees = parser.parse(tokens, sql)
     _mark_written_calls(sql, tokens, trees, reader, parser_class, unchecked)
-    bare_words = frozenset(
-        token.text.upper() for token in tokens if token.token_type not in _QUOTED
-    )
-    for tree in trees:
-        if tree is not None:
-            tree.meta[_BARE_WORDS] = bare_words
+    _keep_written_calls(tokens, trees, parser_class)
     return trees
 
 
@@ -200,15 +210,7 @@ def _mark_written_calls(
     roots = [tree for tree in trees if tree is not None]
     if not roots:
         return
-    # Where a node of the tree comes from: the first character of its token.
-    starts = sorted(
-        {
-            node.meta["start"]
-            for root in roots
-            for node in root.walk()
-            if isinstance(node.meta.get("start"), int)
-        }
-    )
+    starts = _starts(roots)
     for name, arguments, close in _written_calls(tokens, parser_class.FUNC_TOKENS):
         if names is not None and tokens[name].text.upper() not in names:
             continue
@@ -222,6 +224,18 @@ def _mark_written_calls(
         built = _ignoring_call(sql, tokens[name].start, tokens[close].end, unheld, reader)
         if built is not None:
             _mark(roots, built)
+
+
+def _starts(roots: list[exp.Expression]) -> list[int]:
+    """Where the nodes of the tree come from: the first character of each one's token."""
+    return sorted(
+        {
+            node.meta["start"]
+            for root in roots
+            for node in root.walk()
+            if isinstance(node.meta.get("start"), int)
+        }
+    )
 
 
 def _written_calls(
@@ -308,57 +322,169 @@ def _mark(roots: list[exp.Expression], built: exp.Expression) -> None:
 # ----------------------------------------------------------------- render check
 
 
+def _keep_written_calls(
+    tokens: Sequence[Any], trees: list[exp.Expression | None], parser_class: type
+) -> None:
+    """Keep, on each statement, every written call with its arguments the tree lost track of.
+
+    An argument of one token that no node of the tree comes from is a string or quoted
+    name sqlglot rewrote, or a ``NULL``, ``TRUE`` or ``FALSE``, which sqlglot reads
+    without a position. The render check reads these: ``(first character, last
+    character, ((token type, text), ...))`` per call.
+    """
+    roots = [tree for tree in trees if tree is not None]
+    if not roots:
+        return
+    starts = _starts(roots)
+    calls = []
+    for name, arguments, close in _written_calls(tokens, parser_class.FUNC_TOKENS):
+        lost = tuple(
+            (tokens[first].token_type, tokens[first].text)
+            for first, last in arguments
+            if first == last and not _holds(starts, tokens[first].start, tokens[last].end)
+        )
+        calls.append((tokens[name].start, tokens[close].end, lost))
+    for root in roots:
+        root.meta[_WRITTEN_CALLS] = calls
+
+
 def _lost_in_render(tree: exp.Expression, dialect: str) -> exp.Expression | None:
     """The first call whose argument the tree keeps but its render for ``dialect`` loses.
 
     The tree can hold an argument in a slot the dialect's render leaves out, or reads
     only as a flag: ``string_agg(name, ',', 'x')`` is held with ``'x'`` as its
-    overflow text, which neither DuckDB's nor Postgres's render writes. Each argument
-    that comes from the written query is replaced with a probe value, on a copy of
-    the tree, and when the call renders the same, the argument is lost. The call is
-    rendered with the ``WITHIN GROUP``, ``FILTER`` or ``OVER`` clause around it, which
-    can change how it renders. Arguments sqlglot adds itself, such as a default it
-    fills in, carry no position in the written query and are not probed.
+    overflow text, which neither DuckDB's nor Postgres's render writes. Each written
+    argument is replaced with a probe value, a string and then a column, on a copy of
+    the tree; when the call renders the same with each probe, the argument is lost.
+    The call is rendered with the ``WITHIN GROUP``, ``FILTER`` or ``OVER`` clause
+    around it, which can change how it renders. An argument is written when a node of
+    it comes from the written query, or when it is a ``NULL``, ``TRUE`` or ``FALSE``
+    written as an argument of the call; arguments sqlglot adds itself, such as a
+    default it fills in, are not probed.
 
-    A bare word the tree holds where a string was written is lost too when the render
-    writes it as a whole call argument, where the database reads it as a column name:
-    DuckDB's ``time_bucket(INTERVAL '1 day', ts, 'Europe/Helsinki')`` would run as
-    ``TIME_BUCKET(INTERVAL '1' DAY, ts, EUROPE/HELSINKI)``. A word written bare, such
-    as a column, renders as written and passes.
+    A string sqlglot holds as a bare word is lost too when the render writes the word
+    as a whole call argument, where the database reads it as a column name: DuckDB's
+    ``time_bucket(INTERVAL '1 day', ts, 'Europe/Helsinki')`` would run as
+    ``TIME_BUCKET(INTERVAL '1' DAY, ts, EUROPE/HELSINKI)``. So is a quoted Postgres
+    name with capitals, which a bare word no longer matches. A column written bare
+    renders as written and passes.
     """
     work = tree.copy()
-    bare_words = tree.meta.get(_BARE_WORDS, frozenset())
-    calls = [node for node in work.walk() if isinstance(node, exp.Func)]
-    for call in calls:
+    written_calls = tree.meta.get(_WRITTEN_CALLS, ())
+    for original, call in zip(tree.walk(), work.walk()):
+        if not isinstance(call, exp.Func):
+            continue
+        source = _source_arguments(original, written_calls)
         context = _in_context(call)
         rendered = _render(context, dialect)
         if rendered is None:
             continue  # the validator's own render refuses the query
         for key, value in list(call.args.items()):
-            items = value if isinstance(value, list) else [value]
-            for index, arg in enumerate(items):
-                if not isinstance(arg, exp.Expression):
-                    continue
-                if _written(arg):
-                    probe = _PROBES[1] if arg == _PROBES[0] else _PROBES[0]
-                    if _render_with(context, call, key, index, probe, dialect) == rendered:
-                        return context
-                if (
-                    isinstance(arg, exp.Var)
-                    and not isinstance(value, list)
-                    and arg.name.upper() not in bare_words
+            if isinstance(value, list):
+                lost = _lost_items(context, call, key, value, source, rendered, dialect)
+            elif isinstance(value, exp.Expression):
+                lost = _written(value, source) and _ignored(
+                    context, call, key, None, value, rendered, dialect
+                )
+                lost = lost or (
+                    isinstance(value, exp.Var)
+                    and _rewritten_word(source, dialect)
                     and _stands_alone(
                         _render_with(context, call, key, None, exp.var(_WORD_PROBE), dialect),
                         dialect,
                     )
-                ):
-                    return context
+                )
+            else:
+                lost = False
+            if lost:
+                return context
     return None
 
 
-def _written(arg: exp.Expression) -> bool:
-    """Whether a node of ``arg`` comes from a token of the written query."""
-    return any(isinstance(node.meta.get("start"), int) for node in arg.walk())
+def _source_arguments(
+    node: exp.Expression, written_calls: Sequence[tuple[int, int, tuple]]
+) -> tuple:
+    """The lost one-token arguments of the written call ``node`` comes from.
+
+    That call is the innermost one around every token a node of ``node`` comes from.
+    """
+    starts = [n.meta["start"] for n in node.walk() if isinstance(n.meta.get("start"), int)]
+    if not starts:
+        return ()
+    first, last = min(starts), max(starts)
+    around = [call for call in written_calls if call[0] <= first and last <= call[1]]
+    if not around:
+        return ()
+    return min(around, key=lambda call: call[1] - call[0])[2]
+
+
+def _written(arg: exp.Expression, source: tuple) -> bool:
+    """Whether ``arg`` is written in the query, not added by sqlglot."""
+    if any(isinstance(node.meta.get("start"), int) for node in arg.walk()):
+        return True
+    return any(_KEYWORDS.get(kind) is type(arg) for kind, _ in source)
+
+
+def _rewritten_word(source: tuple, dialect: str) -> bool:
+    """Whether the call was written with a string, or a quoted name a bare word changes."""
+    return any(
+        kind != TokenType.IDENTIFIER or (dialect == "postgres" and text != text.lower())
+        for kind, text in source
+        if kind in _QUOTED
+    )
+
+
+def _ignored(
+    context: exp.Expression,
+    call: exp.Expression,
+    key: str,
+    index: int | None,
+    arg: exp.Expression,
+    rendered: str,
+    dialect: str,
+) -> bool:
+    """Whether ``context`` renders the same with each probe in place of ``arg``."""
+    probes = _RENDER_PROBES[1] if arg in _RENDER_PROBES[0] else _RENDER_PROBES[0]
+    return all(
+        _render_with(context, call, key, index, probe, dialect) == rendered for probe in probes
+    )
+
+
+def _lost_items(
+    context: exp.Expression,
+    call: exp.Expression,
+    key: str,
+    items: list,
+    source: tuple,
+    rendered: str,
+    dialect: str,
+) -> bool:
+    """Whether the render loses a written item of the list argument ``key``.
+
+    Every item is first replaced with a column of its own, in one render: an item whose
+    column the render writes is kept. Only the others are probed one by one, so a long
+    ``ARRAY[...]`` costs one render, not one per item.
+    """
+    written = [
+        index
+        for index, item in enumerate(items)
+        if isinstance(item, exp.Expression) and _written(item, source)
+    ]
+    if not written:
+        return False
+    marked = list(items)
+    for index in written:
+        marked[index] = exp.column(f"gaik_probe_{index}_x")
+    call.set(key, marked)
+    try:
+        together = (_render(context, dialect) or "").lower()
+    finally:
+        call.set(key, items)
+    return any(
+        f"gaik_probe_{index}_x" not in together
+        and _ignored(context, call, key, index, items[index], rendered, dialect)
+        for index in written
+    )
 
 
 def _render(tree: exp.Expression, dialect: str) -> str | None:

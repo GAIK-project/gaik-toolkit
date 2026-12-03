@@ -365,8 +365,12 @@ def test_postgres_keeps_arguments_sqlglot_rewrites(sqlglot_build, sql):
             "TIME_BUCKET(INTERVAL '1' DAY, CAST(ts AS TIMESTAMPTZ), UTC)",
         ),
         ("SELECT time_bucket(INTERVAL '1 day', ts, 'shift') FROM orders", None),
-        ("SELECT time_bucket(INTERVAL '1 day', ts, \"Origin\") FROM orders", None),
+        # A column of the same name elsewhere does not make the string a column.
+        ("SELECT utc, time_bucket(INTERVAL '1 day', ts, 'UTC') FROM orders", None),
         ("SELECT upper(string_agg(name, ',', 'x')) FROM orders", "LISTAGG(name, ',')"),
+        # NULL, TRUE and FALSE carry no position in sqlglot's tree.
+        ("SELECT string_agg(name, ',', NULL) FROM orders", "LISTAGG(name, ',')"),
+        ("SELECT string_agg(name, ',', TRUE) FROM orders", "LISTAGG(name, ',')"),
     ],
 )
 def test_duckdb_refuses_an_argument_the_render_loses(sqlglot_build, sql, runs_as):
@@ -385,6 +389,12 @@ def test_duckdb_refuses_an_argument_the_render_loses(sqlglot_build, sql, runs_as
             "SELECT date_bin('15 minutes', ts, '2001-01-01') FROM orders",
             "DATE_BIN('15 minutes', ts, 2001-01-01)",
         ),
+        # A bare ORIGIN is the column origin, not "Origin".
+        (
+            "SELECT date_bin('15 minutes', ts, \"Origin\") FROM orders",
+            "DATE_BIN('15 minutes', ts, ORIGIN)",
+        ),
+        ("SELECT string_agg(name, ',', NULL) FROM orders", "STRING_AGG(name, ',')"),
         (
             "SELECT region, sum(round(amount, 1, 2)) OVER (PARTITION BY region) FROM orders",
             "ROUND(amount, 1)",
@@ -440,6 +450,14 @@ def test_duckdb_keeps_every_argument_of_round(sqlglot_build):
         "SELECT time_bucket(INTERVAL '1 day', ts, TIMESTAMP '2000-01-03') FROM orders",
         "SELECT time_bucket(INTERVAL '1 day', ts, INTERVAL '6 hours') FROM orders",
         "SELECT time_bucket(INTERVAL '1 day', ts, origin) FROM orders",
+        # DuckDB reads a bare ORIGIN as the column "Origin".
+        "SELECT time_bucket(INTERVAL '1 day', ts, \"Origin\") FROM orders",
+        # The render keeps only the flag letters it knows, so a string probe alone
+        # would read the flag as unused.
+        "SELECT regexp_extract(name, 'a+', 0, 'i'), regexp_extract_all(name, 'a', 0, 'i') "
+        "FROM orders",
+        "SELECT coalesce(amount, NULL), if(amount > 1, NULL, TRUE), list_value(NULL, 1) "
+        "FROM orders",
         "SELECT date_add(ts, INTERVAL 1 DAY), ts + INTERVAL '2 hours', date_diff('day', a, b) "
         "FROM orders",
         "SELECT region, sum(amount) OVER (PARTITION BY region ORDER BY ts) FROM orders",
@@ -455,6 +473,9 @@ def test_duckdb_still_accepts_these_calls_written_right(sqlglot_build, sql):
         "SELECT string_agg(name, ','), string_agg(name, ', ' ORDER BY ts) FROM orders",
         "SELECT split_part(name, ',', 1), make_date(2024, 1, 1), round(amount, 2) FROM orders",
         "SELECT date_bin('15 minutes', ts, origin) FROM orders",
+        "SELECT date_bin('15 minutes', ts, \"origin\") FROM orders",
+        "SELECT coalesce(amount, NULL), nullif(amount, NULL), jsonb_set(doc, '{a}', '1', TRUE) "
+        "FROM orders",
         "SELECT date_part('epoch', ts), extract(epoch FROM ts), age(ts, ts) FROM orders",
         "SELECT percentile_disc(0.5) WITHIN GROUP (ORDER BY amount) FROM orders",
         "SELECT region, sum(amount) FILTER (WHERE amount > 0) OVER (PARTITION BY region) "
@@ -463,6 +484,23 @@ def test_duckdb_still_accepts_these_calls_written_right(sqlglot_build, sql):
 )
 def test_postgres_still_accepts_these_calls_written_right(sqlglot_build, sql):
     validate_pg(sql)
+
+
+def test_a_long_list_is_checked_in_a_bounded_number_of_renders(monkeypatch):
+    renders = []
+    render = _sql_parse._render
+
+    def counted(tree, dialect):
+        renders.append(1)
+        return render(tree, dialect)
+
+    monkeypatch.setattr(_sql_parse, "_render", counted)
+    ids = ", ".join(str(n) for n in range(1000))
+    validate_pg(f"SELECT id FROM orders WHERE id = ANY (ARRAY[{ids}])")
+    assert len(renders) < 20
+    renders.clear()
+    validate_duckdb(f"SELECT [{ids}] AS ids FROM orders")
+    assert len(renders) < 20
 
 
 def test_both_builds_validate_a_plain_query(sqlglot_build):
