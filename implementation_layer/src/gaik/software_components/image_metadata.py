@@ -29,7 +29,8 @@ TIFF, BMP, and a PNG, JPEG or WebP the walk cannot follow, is re-saved with Pill
 when it is installed: the pixels (turned upright), the compression, the ICC
 profile and the resolution are kept, every other tag goes. A file that cannot be
 cleaned either way is returned unchanged with nothing reported as removed, or,
-with ``strict=True``, refused with ``UnreadableImageError``.
+with ``strict=True``, refused with ``UnreadableImageError``; when Pillow is not
+installed, its message says so.
 
 Text drawn in the pixels is not touched: it is the picture. Prompts frame it as
 material, never instructions (``source_material.SOURCE_MATERIAL_INSTRUCTION``).
@@ -627,6 +628,32 @@ def _resave(data: bytes, tiff: bool) -> tuple[bytes, list[str]] | None:
         return None
 
 
+#: Cleaned without Pillow when the walk can follow them; the rest need Pillow.
+_WALKED = frozenset({"JPEG", "PNG", "WebP"})
+
+
+def _pillow_installed() -> bool:
+    try:
+        from PIL import Image  # noqa: F401
+    except ImportError:
+        return False
+    return True
+
+
+def _uncleaned(kind: str) -> str:
+    """Why an image of ``kind`` could not be cleaned: a missing Pillow is named,
+    so that it does not read as a damaged file."""
+    if _pillow_installed():
+        return f"the {kind} image could not be read to remove its metadata"
+    install = "install Pillow, for example with gaik[vision-extract]"
+    if kind in _WALKED:
+        return (
+            f"the {kind} image could not be read to remove its metadata, "
+            f"and Pillow, which would save it again without it, is not installed: {install}"
+        )
+    return f"Pillow is needed to remove the metadata of a {kind} image: {install}"
+
+
 def strip_image_metadata(data: bytes, *, strict: bool = False) -> tuple[bytes, tuple[str, ...]]:
     """The image without the text it carries besides its pixels.
 
@@ -638,35 +665,30 @@ def strip_image_metadata(data: bytes, *, strict: bool = False) -> tuple[bytes, t
     with ``strict``, raises ``UnreadableImageError``.
     """
     if data.startswith(_SOI):
-        result = _jpeg(data)
+        kind, result = "JPEG", _jpeg(data)
     elif data.startswith(_PNG):
-        result = _png(data)
+        kind, result = "PNG", _png(data)
     elif data.startswith(b"RIFF") and data[8:12] == b"WEBP":
-        result = _webp(data)
+        kind, result = "WebP", _webp(data)
     elif data.startswith((b"GIF87a", b"GIF89a")):
-        result = _gif(data)
+        kind, result = "GIF", _gif(data)
     elif data.startswith(b"BM"):
         # BMP: a V5 header can embed a profile, and bytes can sit between the
         # headers and the pixels or after them. Saved again, it holds pixels only.
-        result = _resave(data, tiff=False)
+        kind, result = "BMP", _resave(data, tiff=False)
     elif data.startswith((b"II*\x00", b"MM\x00*", b"II+\x00", b"MM\x00+")):
-        result = _resave(data, tiff=True)
-        if result is None:
-            if strict:
-                raise UnreadableImageError(
-                    "the TIFF image could not be read to remove its metadata"
-                )
-            logger.warning("A TIFF image is sent with its metadata: it could not be cleaned")
-            return data, ()
+        kind, result = "TIFF", _resave(data, tiff=True)
     else:
         return data, ()
-    if result is None and not data.startswith(b"GIF"):
-        # A GIF is rebuilt by Pillow or not at all (see the GIF part above).
+    if result is None and kind in _WALKED:
+        # A GIF is rebuilt by Pillow or not at all (see the GIF part above);
+        # a TIFF and a BMP were saved again already.
         result = _resave(data, tiff=False)
     if result is None:
+        problem = _uncleaned(kind)
         if strict:
-            raise UnreadableImageError("the image could not be read to remove its metadata")
-        logger.warning("An image is sent with its metadata: it could not be cleaned")
+            raise UnreadableImageError(problem)
+        logger.warning("A %s image is sent with its metadata: %s", kind, problem)
         return data, ()
     cleaned, removed = result
     names = tuple(dict.fromkeys(removed))

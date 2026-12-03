@@ -672,3 +672,74 @@ def test_tiff_pages_of_one_size_keep_their_own_pixels():
         for n, page in enumerate(pages):
             image.seek(n)
             assert image.tobytes() == page.tobytes()
+
+
+# --- without Pillow -------------------------------------------------------------
+
+
+def _hide_pillow(monkeypatch) -> None:
+    """Imports of PIL and its modules fail, as when Pillow is not installed."""
+    import sys
+
+    for name in [name for name in sys.modules if name == "PIL" or name.startswith("PIL.")]:
+        monkeypatch.setitem(sys.modules, name, None)
+    monkeypatch.setitem(sys.modules, "PIL", None)
+
+
+@pytest.mark.parametrize("kind", ["GIF", "TIFF", "BMP"])
+def test_without_pillow_a_gif_tiff_or_bmp_is_refused_naming_pillow(monkeypatch, caplog, kind):
+    from gaik.software_components.image_metadata import UnreadableImageError
+
+    out = io.BytesIO()
+    _picture().save(out, format=kind)
+    data = out.getvalue()
+    _hide_pillow(monkeypatch)
+
+    with pytest.raises(UnreadableImageError) as refused:
+        strip_image_metadata(data, strict=True)
+    message = str(refused.value)
+    assert f"Pillow is needed to remove the metadata of a {kind} image" in message
+    assert "gaik[vision-extract]" in message
+    # Not strict: sent as it is, and the log says why.
+    with caplog.at_level("WARNING"):
+        assert strip_image_metadata(data) == (data, ())
+    assert "Pillow" in caplog.text
+
+
+@pytest.mark.parametrize("kind", ["PNG", "JPEG"])
+def test_without_pillow_a_png_or_jpeg_the_walk_follows_is_still_cleaned(monkeypatch, kind):
+    out = io.BytesIO()
+    if kind == "PNG":
+        info = PngImagePlugin.PngInfo()
+        info.add_text("Comment", HIDDEN_TEXT)
+        _picture().save(out, format="PNG", pnginfo=info)
+    else:
+        _picture().save(out, format="JPEG", comment=HIDDEN_BYTES, exif=_exif())
+    original = out.getvalue()
+    _hide_pillow(monkeypatch)
+
+    cleaned, removed = strip_image_metadata(original, strict=True)
+
+    monkeypatch.undo()
+    assert HIDDEN_BYTES not in cleaned and removed
+    assert _pixels(cleaned) == _pixels(original)
+
+
+def test_without_pillow_a_png_the_walk_cannot_follow_names_pillow(monkeypatch):
+    from gaik.software_components.image_metadata import UnreadableImageError
+
+    out = io.BytesIO()
+    _picture().save(out, format="PNG")
+    truncated = out.getvalue()[:-20]  # cut inside the image data
+    _hide_pillow(monkeypatch)
+
+    with pytest.raises(UnreadableImageError, match="Pillow, which would save it again"):
+        strip_image_metadata(truncated, strict=True)
+
+
+def test_with_pillow_an_unreadable_image_is_not_blamed_on_pillow():
+    from gaik.software_components.image_metadata import UnreadableImageError
+
+    with pytest.raises(UnreadableImageError) as refused:
+        strip_image_metadata(b"GIF89a" + bytes(7), strict=True)
+    assert "Pillow" not in str(refused.value)
