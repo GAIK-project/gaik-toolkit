@@ -33,8 +33,9 @@ the repository is laid out and checked.
 
 ## Live model checks
 
-CI runs the offline tests on every pull request; the live suite (`-m llm`) runs nightly
-and at the release gate. Run live calls in a review only when the change alters what a
+CI runs the offline tests on every pull request; the live suite (`-m llm`) runs nightly,
+and the release gate runs its own live checks (`scripts/release_check.py --live` and the
+component check). Run live calls in a review only when the change alters what a
 model or agent call depends on: the LLM layer, a provider, a prompt or schema sent to a
 model, or the wizard's agent runner. Then run only that area's tests (`-k`), and say in
 the review what ran live and what did not.
