@@ -12,6 +12,8 @@ import hashlib
 import re
 from pathlib import Path
 
+import pytest
+
 DEMO = Path(__file__).resolve().parents[2]
 DOCKERFILES = [DEMO / "Dockerfile", DEMO / "api" / "Dockerfile"]
 REQUIREMENTS = DEMO / "api" / "requirements.txt"
@@ -114,7 +116,16 @@ def test_the_lock_holds_every_requirement_and_the_same_gaik_pin():
 
 
 def _version(text: str) -> tuple[int, ...]:
+    assert re.fullmatch(r"\d+(\.\d+)*", text), (
+        f"{text!r} is not a plain release such as 0.12.0 (no rc, dev or post)"
+    )
     return tuple(int(part) for part in text.split("."))
+
+
+@pytest.mark.parametrize("text", ["0.12.0rc1", "0.12.0.post1", "0.12.0.dev3"])
+def test_a_pre_or_post_release_fails_the_pin_comparison_with_a_reason(text):
+    with pytest.raises(AssertionError, match="not a plain release"):
+        _version(text)
 
 
 def test_the_demo_pins_no_older_gaik_than_the_wizard_is_validated_for():

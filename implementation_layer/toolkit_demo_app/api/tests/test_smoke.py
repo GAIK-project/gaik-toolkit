@@ -314,10 +314,17 @@ def _indexed(*names):
     return [{"filename": name, "status": "indexed", "chunk_count": 1} for name in names]
 
 
-def _rag_routes(result, deleted, documents=None, clear_status=200):
+def _rag_routes(result, deleted, documents=None, clear_drops=True):
     def clear(**kwargs):
         deleted.append(True)
-        return FakeResponse({"status": "success"}, status_code=clear_status)
+        # Like the real route: 200 whether or not anything was dropped.
+        return FakeResponse({"status": "success"})
+
+    def status(**kwargs):
+        gone = bool(deleted) and clear_drops
+        return FakeResponse(
+            {"collection_id": None if gone else "c1", "chunk_count": 0 if gone else 2}
+        )
 
     return {
         ("POST", "/rag/index"): FakeResponse(
@@ -331,6 +338,7 @@ def _rag_routes(result, deleted, documents=None, clear_status=200):
             text=_sse(("answer_chunk", {"chunk": "x"}), ("result", result))
         ),
         ("DELETE", "/rag/clear/c1"): clear,
+        ("GET", "/rag/status/c1"): status,
     }
 
 
@@ -380,11 +388,12 @@ def test_rag_fails_and_still_deletes_the_collection(result, documents, reason):
     assert deleted == [True]
 
 
-def test_rag_fails_when_the_collection_is_not_deleted():
-    client = FakeClient(_rag_routes(WARRANTY_ANSWER, [], clear_status=500))
+def test_rag_fails_when_the_collection_is_still_there_after_the_clear():
+    client = FakeClient(_rag_routes(WARRANTY_ANSWER, [], clear_drops=False))
 
-    with pytest.raises(AssertionError, match="not deleted"):
+    with pytest.raises(AssertionError, match="still there after the clear"):
         smoke.check_rag(client)
+    assert client.calls[-2:] == [("DELETE", "/rag/clear/c1"), ("GET", "/rag/status/c1")]
 
 
 def test_pipeline_check_reads_the_streamed_result_and_fails_on_an_error_event():
@@ -453,11 +462,29 @@ def test_speech_checks_are_skipped_without_a_speech_provider_key(monkeypatch):
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     client = FakeClient({})
 
-    with pytest.raises(smoke.Skip, match="speech"):
-        smoke.check_text_to_speech(client)
-    with pytest.raises(smoke.Skip, match="needs speech from the text-to-speech route"):
-        smoke.check_transcribe(client)
+    report = smoke.run_checks(client, ["text_to_speech", "transcribe"])
+
+    assert [entry["skipped"] for entry in report] == [True, True]
+    assert "no Azure or OpenAI key" in report[0]["detail"]
+    assert "needs speech from the text-to-speech route" in report[1]["detail"]
     assert client.calls == []
+
+
+@pytest.mark.parametrize("names", [["transcribe"], ["health", "transcribe"]])
+def test_transcription_makes_no_speech_when_the_run_leaves_text_to_speech_out(monkeypatch, names):
+    """DEMO_SMOKE_EXCEPT=text_to_speech must not call the TTS route through transcribe."""
+    monkeypatch.setenv("AZURE_API_KEY", "test")
+    tts_calls = []
+    routes = _speech_routes(tts_calls) | {("GET", "/health"): FakeResponse({"status": "ok"})}
+    client = FakeClient(routes)
+
+    report = smoke.run_checks(client, names)
+
+    transcribe = report[-1]
+    assert transcribe["skipped"] is True
+    assert "text_to_speech check, which this run leaves out" in transcribe["detail"]
+    assert tts_calls == []
+    assert ("POST", "/transcribe") not in client.calls
 
 
 def test_vision_extract_is_skipped_when_the_default_model_reads_no_images():
@@ -558,10 +585,11 @@ def test_on_start_does_nothing_without_ops_reporting(monkeypatch, capsys):
     assert "off" in capsys.readouterr().out
 
 
-def test_on_start_can_be_turned_off(monkeypatch):
+@pytest.mark.parametrize("value", ["0", "false", "No", " OFF "])
+def test_on_start_can_be_turned_off(monkeypatch, value):
     monkeypatch.setenv("OPS_URL", "https://ops.invalid")
     monkeypatch.setenv("OPS_INGEST_KEY", "key")
-    monkeypatch.setenv("DEMO_SMOKE_ON_START", "0")
+    monkeypatch.setenv("DEMO_SMOKE_ON_START", value)
     monkeypatch.setattr(smoke, "_run", lambda *a: pytest.fail("must not run"))
 
     assert smoke.main(["--on-start"]) == 0

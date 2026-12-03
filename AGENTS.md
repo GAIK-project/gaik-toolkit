@@ -239,9 +239,9 @@ expected.
   tagging so that the tag does not find a failure first.
 - Once the release is on PyPI, bump the demo's gaik pin in
   `implementation_layer/toolkit_demo_app/api/requirements.txt` and rewrite its lock
-  (`scripts/lock_api_requirements.sh`). Until then the demo API tests fail
-  (`test_the_demo_pins_no_older_gaik_than_the_wizard_is_validated_for`), because the
-  pin is older than `gaik_validated_version.txt`.
+  (`scripts/lock_api_requirements.sh`). From the release PR, which sets
+  `gaik_validated_version.txt`, until this bump lands, CI's `demo-api-tests` stays red
+  (`test_the_demo_pins_no_older_gaik_than_the_wizard_is_validated_for`); that is expected.
 - Once a release is on PyPI, offer to take it into the Solution Wizard v2 fork with the
   `wizard-upstream-sync` skill: one checked pull request to the fork's `develop`. v2's
   images here pin the older gaik until that sync comes back with the next delivery; the

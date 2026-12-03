@@ -16,9 +16,11 @@ The API image also runs it by itself once its server is up (``--on-start``, see 
 Dockerfile): every rollout, so every push to ``deploy/demo-app``, is checked, and the
 result goes to GAIK ops as an ``error`` event when a check failed and as a ``log`` event
 when all passed. It runs only where GAIK ops reporting is set up (``OPS_URL`` and
-``OPS_INGEST_KEY``); ``DEMO_SMOKE_ON_START=0`` turns it off, and ``DEMO_SMOKE_EXCEPT``
-names checks a deployment leaves out on purpose (comma-separated). A pod restart runs it
-again.
+``OPS_INGEST_KEY``); ``DEMO_SMOKE_ON_START=0`` (or ``false``, ``no``, ``off``) turns it
+off, and ``DEMO_SMOKE_EXCEPT`` names checks a deployment leaves out on purpose
+(comma-separated; leaving out ``text_to_speech`` also skips ``transcribe``, which
+transcribes that check's speech). A pod restart runs it again, so when a check crashes
+the API, turn it off until the crash is fixed.
 
 Options: ``--list`` names the checks, ``--only a,b`` runs some of them, ``--except a,b``
 leaves some out, ``--url`` sends the requests to a running server instead of calling the
@@ -173,10 +175,6 @@ def _sse_events(text: str) -> list[tuple[str, dict]]:
     return events
 
 
-def _env(*names: str) -> bool:
-    return any(os.getenv(name) for name in names)
-
-
 def _server_models(client) -> dict:
     return _json(client.get("/model-settings/server"), "GET /model-settings/server")
 
@@ -249,13 +247,18 @@ def check_extract(client) -> str:
     return "3 values, requested date format kept"
 
 
-def _stream_result(response, where: str) -> dict:
-    """The ``result`` event of a streamed route; an ``error`` event fails the check."""
+def _stream(response, where: str) -> list[tuple[str, dict]]:
+    """The events of a streamed route; an ``error`` event fails the check."""
     _expect(response.status_code == 200, f"{where} returned HTTP {response.status_code}")
     events = _sse_events(response.text)
     errors = [data.get("message", "") for kind, data in events if kind == "error"]
     _expect(not errors, f"{where} streamed an error: {errors[:1]}"[:160])
-    results = [data for kind, data in events if kind == "result"]
+    return events
+
+
+def _stream_result(response, where: str) -> dict:
+    """The one ``result`` event of a streamed route."""
+    results = [data for kind, data in _stream(response, where) if kind == "result"]
     _expect(len(results) == 1, f"{where} streamed {len(results)} results, expected 1")
     return results[0]
 
@@ -378,7 +381,9 @@ def check_ai_act_screening(client) -> str:
     return "valid screening accepted, invented quote refused"
 
 
-# Speech the text-to-speech check made in this run, reused by the transcription check.
+# The checks this run selected, and the speech the text-to-speech check made in it,
+# which the transcription check reuses.
+_selected: set[str] = set()
 _speech: dict[str, tuple[bytes, str]] = {}
 
 
@@ -386,7 +391,7 @@ def _synthesize(client) -> tuple[bytes, str]:
     """The audio of ``SPEECH`` and its file name, made once per run by the TTS route."""
     if "audio" in _speech:
         return _speech["audio"]
-    if not _env("AZURE_API_KEY", "OPENAI_API_KEY"):
+    if not (os.getenv("AZURE_API_KEY") or os.getenv("OPENAI_API_KEY")):
         raise Skip("no Azure or OpenAI key for the speech deployment")
     body = _json(
         client.post("/text-to-speech", data={"text": SPEECH, "language": "en", "voice": "alloy"}),
@@ -406,7 +411,13 @@ def check_text_to_speech(client) -> str:
 
 
 def check_transcribe(client) -> str:
-    """Transcriber: the speech the TTS route made is transcribed back to its words."""
+    """Transcriber: the speech the TTS route made is transcribed back to its words.
+
+    Skipped when the run leaves ``text_to_speech`` out, so that leaving it out makes no
+    speech call.
+    """
+    if "text_to_speech" not in _selected:
+        raise Skip("needs speech from the text_to_speech check, which this run leaves out")
     try:
         audio, filename = _synthesize(client)
     except Skip as skip:
@@ -491,8 +502,11 @@ def check_rag(client) -> str:
         )
     finally:
         cleared = client.delete(f"/rag/clear/{collection_id}")
+    # The clear answers 200 whether or not it dropped anything; the status tells.
+    status = _json(client.get(f"/rag/status/{collection_id}"), "GET /rag/status")
     _expect(
-        cleared.status_code == 200, f"the collection was not deleted: HTTP {cleared.status_code}"
+        status["collection_id"] is None,
+        f"the collection is still there after the clear (HTTP {cleared.status_code})",
     )
     return "answer cites the warranty document, collection deleted"
 
@@ -545,13 +559,10 @@ def check_web_scraper(client) -> str:
         url = sites["sites"][0]["url"]
     else:
         url = f"https://{allowed[0]}/"
-    response = client.post("/web-scraper/run", json={"url": url, "max_pages": 1, "max_depth": 0})
-    _expect(
-        response.status_code == 200, f"POST /web-scraper/run returned HTTP {response.status_code}"
+    events = _stream(
+        client.post("/web-scraper/run", json={"url": url, "max_pages": 1, "max_depth": 0}),
+        "POST /web-scraper/run",
     )
-    events = _sse_events(response.text)
-    errors = [data.get("message", "") for kind, data in events if kind == "error"]
-    _expect(not errors, f"the crawl failed: {errors[:1]}"[:160])
     pages = [data for kind, data in events if kind == "page"]
     _expect(len(pages) == 1, f"{len(pages)} pages came back, expected 1")
     _expect(pages[0]["word_count"] > 20, f"the page has {pages[0]['word_count']} words")
@@ -657,14 +668,17 @@ def run_checks(
 ) -> list[dict]:
     """Run the named checks in order and return one report entry per check.
 
-    A skipped check has ``skipped`` set; it counts as passed unless ``strict``. Speech
-    made in the run is kept for the run only.
+    A skipped check has ``skipped`` set; it counts as passed unless ``strict``. The
+    selection and the speech made in the run are kept for the run only.
     """
     _speech.clear()
+    _selected.clear()
+    _selected.update(names)
     try:
         return [_run_check(client, name, attempts, strict) for name in names]
     finally:
         _speech.clear()
+        _selected.clear()
 
 
 def _run_check(client, name: str, attempts: int, strict: bool) -> dict:
@@ -839,8 +853,9 @@ def main(argv: list[str] | None = None) -> int:
         print("\n".join(CHECKS))
         return 0
     if args.on_start:
-        if os.getenv("DEMO_SMOKE_ON_START", "1") == "0":
-            print("Smoke test after start: off (DEMO_SMOKE_ON_START=0)")
+        setting = os.getenv("DEMO_SMOKE_ON_START", "").strip()
+        if setting.lower() in {"0", "false", "no", "off"}:
+            print(f"Smoke test after start: off (DEMO_SMOKE_ON_START={setting})")
             return 0
         if not (os.getenv("OPS_URL") and os.getenv("OPS_INGEST_KEY")):
             print("Smoke test after start: off (no GAIK ops reporting to show the result)")

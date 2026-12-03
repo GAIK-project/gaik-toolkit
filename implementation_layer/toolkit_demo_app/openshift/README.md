@@ -49,6 +49,15 @@ finishes. Follow a release with `oc get builds -n gaik -w`; roll back with
 (`api/smoke.py --on-start`) and reports the result to GAIK ops; a failed or skipped check
 shows there as an error of `gaik-demo-api`, and the pod log has the full report.
 
+Every container start runs the smoke test again, so a check whose request crashes the API
+turns into a crash loop. The brake is `DEMO_SMOKE_ON_START=0`: `oc set env` rolls out a
+pod that skips the smoke test. Remove it once the crash is fixed:
+
+```bash
+oc set env deployment/gaik-demo-api DEMO_SMOKE_ON_START=0 -n gaik
+oc set env deployment/gaik-demo-api DEMO_SMOKE_ON_START- -n gaik   # after the fix
+```
+
 One-time setup, already done for namespace `gaik`: create the `gaik-demo-webhook` secret
 (a random `WebHookSecretKey`), `oc apply -f buildconfigs.yaml`, set the triggers with
 `oc set triggers deployment/<name> --from-image=<name>:latest -c <name>`, and add each
@@ -319,6 +328,7 @@ oc get secret/gaik-demo-admin -n gaik -o jsonpath='{.data}' | grep -q WIZARD_ACC
 | `GOOGLE_CLOUD_LOCATION` | Optional. The Vertex AI location of the server's model calls made through gaik's providers (default `eu`); those requests stay there. The Vision Extractor's own Gemini calls use `GOOGLE_GENERATE_CONTENT_URL` instead | `oc set env` |
 | `GOOGLE_CLOUD_LOCATION_FALLBACK` | Optional, off unless set. A location (for example `global`) that takes over when the Vertex location does not serve a model or does not answer | `oc set env` |
 | `GOOGLE_VERTEXAI_LOCATION` | Set it to `eu`. The location of the LLM judge's own Gemini calls, which do not read `GOOGLE_CLOUD_LOCATION`; unset, gaik asks the EU first and falls back to the global endpoint | `oc set env` |
+| `DEMO_SMOKE_ON_START`, `DEMO_SMOKE_EXCEPT` | Optional. `0` (or `false`, `no`, `off`) stops the smoke test after each start, the brake in a crash loop (see "Deploy on push"); the checks a deployment leaves out of it, comma-separated | `oc set env` |
 
 ## Route Annotations
 
