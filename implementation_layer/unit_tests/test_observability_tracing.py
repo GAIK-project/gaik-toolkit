@@ -186,11 +186,15 @@ def test_an_app_provider_set_after_the_warning_still_gets_the_spans(monkeypatch,
     ("variable", "value"),
     [("OTEL_SDK_DISABLED", "true"), ("GAIK_TRACING", "false"), ("GAIK_TRACING", "OFF")],
 )
-def test_a_switch_turns_gaik_s_spans_off_despite_an_endpoint(variable, value, monkeypatch, spans):
+def test_a_switch_turns_gaik_s_spans_off_despite_an_endpoint(
+    variable, value, monkeypatch, spans, caplog
+):
     monkeypatch.setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://127.0.0.1:9")
     monkeypatch.setenv(variable, value)  # OTEL_SDK_DISABLED also wins over GAIK_TRACING=true
 
-    assert tracing._resolve_tracer() is None
+    with caplog.at_level("WARNING", logger=tracing.__name__):
+        assert tracing._resolve_tracer() is None
+    assert "GAIK_TRACING" not in caplog.text  # a value that means off is no mistake
     assert not tracing.tracing_available()
     with llm_span("DataExtractor", provider="openai", model="m") as call:
         assert not call.recording
@@ -225,16 +229,21 @@ def test_gaik_tracing_switches_tracing_on_without_an_endpoint(value, monkeypatch
 
 
 @needs_otel
-def test_an_unknown_gaik_tracing_value_leaves_it_unset_with_a_warning(monkeypatch, spans, caplog):
-    monkeypatch.setenv("GAIK_TRACING", "maybe")
+@pytest.mark.parametrize("value", ["disabled", "none", "maybe"])
+def test_an_unknown_gaik_tracing_value_switches_it_off_with_a_warning(
+    value, monkeypatch, spans, caplog
+):
+    # Off even with an endpoint set, which alone would switch it on.
+    monkeypatch.setenv("GAIK_TRACING", value)
+    monkeypatch.setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://127.0.0.1:9")
+    monkeypatch.setitem(sys.modules, "opentelemetry.exporter.otlp.proto.http.trace_exporter", None)
 
     with caplog.at_level("WARNING", logger=tracing.__name__):
         assert not tracing.tracing_available()
-    assert "GAIK_TRACING='maybe'" in caplog.text
-    tracing._reset_for_tests()
-    monkeypatch.setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://127.0.0.1:9")
-    monkeypatch.setitem(sys.modules, "opentelemetry.exporter.otlp.proto.http.trace_exporter", None)
-    assert tracing.tracing_enabled()  # the endpoint alone still switches it on
+    assert f"GAIK_TRACING={value!r} is neither true nor false; gaik's tracing is off" in caplog.text
+    with llm_span("DataExtractor", provider="openai", model="m") as call:
+        assert not call.recording
+    assert not spans()
 
 
 @needs_otel
@@ -793,33 +802,46 @@ print(json.dumps({
 """
 
 
-_TRACED = {"wrapped": "TracedProviderClient", "spans": ["chat after", "chat gpt-4.1"]}
+@needs_otel
+@pytest.mark.parametrize(
+    ("extra", "endpoint", "switch"),
+    [("no-extra", False, True), ("no-extra", True, None), ("extra", False, True)],
+    ids=["no-extra", "no-extra-with-endpoint", "extra"],
+)
+def test_a_provider_the_application_sets_later_gets_the_spans(extra, endpoint, switch, tmp_path):
+    """The real transition, in a fresh process: no patched provider lookup.
+
+    With the extra and an endpoint gaik exports by itself, so that pair is not
+    a case here.
+    """
+    assert _late_provider(extra, endpoint, switch, tmp_path) == {
+        "wrapped": "TracedProviderClient",
+        "spans": ["chat after", "chat gpt-4.1"],
+    }
 
 
 @needs_otel
 @pytest.mark.parametrize(
-    ("extra", "endpoint", "switch", "expected"),
+    ("extra", "endpoint", "switch"),
     [
-        ("no-extra", False, True, _TRACED),
-        ("no-extra", True, None, _TRACED),
-        ("extra", False, True, _TRACED),
         # The exporter installed (by gaik[otel] or another package), nothing switched on.
-        ("extra", False, None, {"wrapped": "Fake", "spans": []}),
+        ("extra", False, None),
         # Switched off, although an endpoint (the application's own, say) is set.
-        ("no-extra", True, False, {"wrapped": "Fake", "spans": []}),
+        ("no-extra", True, False),
     ],
-    ids=["no-extra", "no-extra-with-endpoint", "extra", "extra-no-switch", "endpoint-switch-off"],
+    ids=["extra-no-switch", "endpoint-switch-off"],
 )
-def test_a_provider_the_application_sets_later_gets_the_spans(
-    extra, endpoint, switch, expected, tmp_path
+def test_switched_off_a_provider_the_application_sets_later_gets_no_spans(
+    extra, endpoint, switch, tmp_path
 ):
-    """The real transition, in a fresh process: no patched provider lookup.
-
-    With the extra and an endpoint gaik exports by itself, so that pair is not
-    a case here. Without an endpoint or ``GAIK_TRACING=true`` the client is not
+    """As above, without an endpoint or ``GAIK_TRACING=true``: the client is not
     wrapped and the application's provider gets no span of gaik's, whatever is
-    installed.
-    """
+    installed."""
+    assert _late_provider(extra, endpoint, switch, tmp_path) == {"wrapped": "Fake", "spans": []}
+
+
+def _late_provider(extra: str, endpoint: bool, switch: bool | None, tmp_path) -> dict:
+    """``_LATE_PROVIDER_SCRIPT``'s result, run in a fresh process with this environment."""
     if extra == "extra" and not _HAS_EXPORTER:
         pytest.skip("needs the gaik[otel] extra")
     env = {k: v for k, v in os.environ.items() if not k.startswith("OTEL_") and k != "GAIK_TRACING"}
@@ -839,5 +861,4 @@ def test_a_provider_the_application_sets_later_gets_the_spans(
     )
 
     assert done.returncode == 0, done.stderr[-2000:]
-    result = json.loads(done.stdout.strip().splitlines()[-1])
-    assert result == expected
+    return json.loads(done.stdout.strip().splitlines()[-1])

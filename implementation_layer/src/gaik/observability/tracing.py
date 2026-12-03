@@ -37,6 +37,8 @@ brought by other packages (chromadb, for one). It is on when either is set:
 
 ``GAIK_TRACING=false`` keeps it off even with an endpoint set (one meant for
 the application's own spans, say), and so does ``OTEL_SDK_DISABLED=true``.
+Any ``GAIK_TRACING`` value but ``true``, ``1``, ``yes`` or ``on`` counts as
+off, with a warning unless it is ``false``, ``0``, ``no`` or ``off``.
 The variables are read once, when gaik first makes a client or a span: set
 them before that. Also read:
 
@@ -91,7 +93,7 @@ _tracer: Any = None
 _provider: Any = None  # gaik's own provider, when it exports by itself
 _resolved = False
 
-#: Values of ``GAIK_TRACING`` that switch tracing on and off; any other leaves it unset.
+#: Values of ``GAIK_TRACING`` that switch tracing on and off; any other switches it off.
 _SWITCH_ON = frozenset({"true", "1", "yes", "on"})
 _SWITCH_OFF = frozenset({"false", "0", "no", "off"})
 
@@ -117,7 +119,8 @@ _CACHE_ATTRIBUTES = {
 _current_call: ContextVar[LLMCallSpan | None] = ContextVar("gaik_llm_call", default=None)
 
 #: The module run open in this thread or task, as the ``ModuleRun.active`` block that
-#: made it current; its calls carry the module's name while that block is open.
+#: made it current; its calls carry the module's name while that block, or one it
+#: was opened in, is open.
 _current_run: ContextVar[_Activation | None] = ContextVar("gaik_module_run", default=None)
 
 #: The component the calls of this thread or task are made for, where a call does not say.
@@ -207,15 +210,18 @@ def _resolve_tracer() -> Any:
 
 
 def _switch() -> bool | None:
-    """``GAIK_TRACING`` as on (``True``), off (``False``) or unset (``None``)."""
+    """``GAIK_TRACING`` as on (``True``), off (``False``) or unset (``None``).
+
+    A value that is neither on nor off counts as off, with a warning.
+    """
     value = os.getenv("GAIK_TRACING", "").strip().lower()
+    if not value:
+        return None
     if value in _SWITCH_ON:
         return True
-    if value in _SWITCH_OFF:
-        return False
-    if value:
-        logger.warning("GAIK_TRACING=%r is neither true nor false; it is ignored.", value)
-    return None
+    if value not in _SWITCH_OFF:
+        logger.warning("GAIK_TRACING=%r is neither true nor false; gaik's tracing is off.", value)
+    return False
 
 
 def tracing_available() -> bool:
@@ -406,16 +412,20 @@ class LLMCallSpan:
     ) -> None:
         """Add the tokens a response reports, as ``sdk_usage`` gives them, and its model.
 
-        Also takes ``prompt_tokens``/``completion_tokens``. The cost is
-        estimated for the span's provider and model. Claude's cached input is
+        Also takes ``prompt_tokens``/``completion_tokens``. ``input_tokens``
+        must include the cached input, as ``sdk_usage`` counts it; Anthropic's
+        own usage object leaves the cache out of its ``input_tokens``, so pass
+        it through ``sdk_usage`` first. The cost is estimated for the span's
+        provider and model, and is never below zero. Claude's cached input is
         priced at its cache rates (``cache_read_input_tokens`` at the read
-        rate, ``cache_creation_input_tokens`` at the 5-minute write rate, so a
-        1-hour write is underestimated); other providers' cached input stays
-        at the base input rate, which overestimates it, since their discounts
-        differ by model. Chat and embeddings calls only; audio is billed
-        otherwise, so a transcription span has tokens but no cost. Responses
-        within one span add up: a component that retries inside its span is
-        billed for every attempt. Never raises.
+        rate, ``cache_creation_input_tokens`` at the 5-minute write rate, and
+        the 1-hour ones among them, ``cache_creation_1h_input_tokens``, at the
+        1-hour rate); other providers' cached input stays at the base input
+        rate, which overestimates it, since their discounts differ by model.
+        Chat and embeddings calls only; audio is billed otherwise, so a
+        transcription span has tokens but no cost. Responses within one span
+        add up: a component that retries inside its span is billed for every
+        attempt. Never raises.
         """
         if not self.recording:
             return
@@ -425,16 +435,15 @@ class LLMCallSpan:
                 provider = self._identity.get("provider", "")
                 model = self._identity.get("model", "")
                 record = build_usage_record(provider, model, counts, 0.0)
-                record.cost_usd = round(
-                    record.cost_usd
-                    + cached_input_correction_usd(
-                        provider,
-                        model,
-                        _count(usage, "cache_read_input_tokens"),
-                        _count(usage, "cache_creation_input_tokens"),
-                    ),
-                    6,
+                cost = record.cost_usd + cached_input_correction_usd(
+                    provider,
+                    model,
+                    _count(usage, "cache_read_input_tokens"),
+                    _count(usage, "cache_creation_input_tokens"),
+                    _count(usage, "cache_creation_1h_input_tokens"),
                 )
+                # Below zero only for input counted without its cache (see above).
+                record.cost_usd = round(max(cost, 0.0), 6)
                 self._usage = record if self._usage is None else self._usage + record
                 self._record_cache(usage)
             self.record(
@@ -636,7 +645,7 @@ class ModuleRun:
         the run's span, also after that span has ended. The block's exception
         passes through unchanged and unrecorded; ``fail`` records it.
         """
-        activation = _Activation(self)
+        activation = _Activation(self, _current_run.get())
         token = _current_run.set(activation)
         scope = _current(self._span)
         try:
@@ -707,23 +716,25 @@ class _Activation:
     """One ``ModuleRun.active`` block: the run is current where this is, while it is open.
 
     A context copied inside the block keeps it after the block has ended, closed:
-    the run is not current there, although another block of the same run (a
-    stream's chunk produced in another thread, say) may be open now.
+    there the run of the block it was opened in (``outer``) is current while that
+    block is open, and none once every block is closed, although another block of
+    the same run (a stream's chunk produced in another thread, say) may be open now.
     """
 
-    __slots__ = ("run", "open")
+    __slots__ = ("run", "open", "outer")
 
-    def __init__(self, run: ModuleRun) -> None:
+    def __init__(self, run: ModuleRun, outer: _Activation | None) -> None:
         self.run = run
         self.open = True
+        self.outer = outer
 
 
 def _open_run() -> ModuleRun | None:
     """The run current in this thread or task, or ``None`` outside an open run's block."""
     activation = _current_run.get()
-    if activation is None or not activation.open:
-        return None
-    return activation.run
+    while activation is not None and not activation.open:
+        activation = activation.outer
+    return None if activation is None else activation.run
 
 
 class _Relay(Generator):  # type: ignore[type-arg]

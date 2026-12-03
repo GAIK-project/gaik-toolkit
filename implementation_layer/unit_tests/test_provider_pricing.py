@@ -35,6 +35,9 @@ def test_custom_endpoint_does_not_inherit_model_vendors_price():
         ("claude-fable-5-2", (8.00, 40.00)),
         ("claude-fable-5-2-20261120", (8.00, 40.00)),
         ("claude-fable-5-2@20261120", (8.00, 40.00)),
+        ("claude-mythos-5", (10.00, 50.00)),
+        ("claude-mythos-5-1", (10.00, 50.00)),
+        ("claude-mythos-5-2", (8.00, 40.00)),
         ("claude-haiku-4-5", (1.00, 5.00)),
         ("claude-opus-4-1", (15.00, 75.00)),
     ],
@@ -79,6 +82,9 @@ def test_openai_list_prices_agree_between_parser_and_judge(model, rates):
         ("anthropic", "claude-fable-5-2", 0.025, 8.00),
         ("anthropic", "claude-fable-5-2-20261120", 0.025, 8.00),
         ("anthropic", "claude-fable-5", 0.1, 10.00),
+        ("anthropic", "claude-mythos-5", 0.1, 10.00),
+        ("anthropic", "claude-mythos-5-1", 0.025, 10.00),
+        ("anthropic", "claude-mythos-5-2", 0.025, 8.00),
     ],
 )
 def test_claude_cached_input_is_priced_at_its_cache_rates(provider, model, read, input_rate):
@@ -86,6 +92,13 @@ def test_claude_cached_input_is_priced_at_its_cache_rates(provider, model, read,
     correction = cached_input_correction_usd(provider, model, 1000, 200)
     full = 1200 * input_rate / 1e6
     assert full + correction == pytest.approx((1000 * read + 200 * 1.25) * input_rate / 1e6)
+
+
+def test_claude_s_one_hour_cache_writes_cost_twice_the_input_rate():
+    # 200 writes, 80 of them to the 1-hour cache; claude-opus-5 at 5.00 input.
+    correction = cached_input_correction_usd("anthropic", "claude-opus-5", 0, 200, 80)
+    full = 200 * 5.00 / 1e6
+    assert full + correction == pytest.approx((120 * 1.25 + 80 * 2.0) * 5.00 / 1e6)
 
 
 @pytest.mark.parametrize(

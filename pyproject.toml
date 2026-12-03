@@ -45,8 +45,8 @@ extract = []
 
 # OpenTelemetry spans for LLM calls, sent over OTLP/HTTP. Installing it turns
 # nothing on: gaik traces only when OTEL_EXPORTER_OTLP_ENDPOINT is set or
-# GAIK_TRACING=true (to the application's own tracer provider);
-# GAIK_TRACING=false or OTEL_SDK_DISABLED=true keeps it off
+# GAIK_TRACING=true (to the application's own tracer provider); any other
+# GAIK_TRACING value (false, say) or OTEL_SDK_DISABLED=true keeps it off
 # (see gaik.observability.tracing).
 otel = [
     "opentelemetry-api>=1.40,<2",

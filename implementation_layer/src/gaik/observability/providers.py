@@ -59,9 +59,10 @@ def sdk_usage(response: Any) -> dict[str, int]:
     transcription), LiteLLM, Anthropic and Google responses, and a Gemini REST
     ``generateContent`` payload. Returns ``input_tokens`` and ``output_tokens``
     and, when the response reports them, ``thinking_tokens``,
-    ``cache_read_input_tokens`` and ``cache_creation_input_tokens``. Input
-    counts include cached input; output counts include thinking. An empty dict
-    means the response reports no tokens. Only integers are read.
+    ``cache_read_input_tokens``, ``cache_creation_input_tokens`` and, of those
+    writes, the 1-hour ones (``cache_creation_1h_input_tokens``, Anthropic).
+    Input counts include cached input; output counts include thinking. An empty
+    dict means the response reports no tokens. Only integers are read.
     """
     meta = _child(response, "usage_metadata") or _child(response, "usageMetadata")
     if meta is not None and (
@@ -111,6 +112,10 @@ def sdk_usage(response: Any) -> dict[str, int]:
         }
     counts["output_tokens"] = output or 0
     counts["thinking_tokens"] = _count(details, "reasoning_tokens")
+    # Anthropic splits its cache writes by lifetime; a 1-hour write costs more.
+    counts["cache_creation_1h_input_tokens"] = _count(
+        _child(usage, "cache_creation"), "ephemeral_1h_input_tokens"
+    )
     return _kept(counts)
 
 

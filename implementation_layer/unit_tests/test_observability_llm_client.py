@@ -783,13 +783,14 @@ def test_putting_a_method_back_gives_the_client_its_own(spans, monkeypatch):
 
 
 @needs_otel
-def test_with_only_the_opentelemetry_api_a_wrapped_client_makes_no_spans(monkeypatch, spans):
+def test_switched_on_without_a_provider_a_wrapped_client_makes_no_spans(monkeypatch, spans):
     # Tracing switched on, but no exporter of gaik's own and no tracer provider
     # set. The client is wrapped, since an application may set one later, but
     # its calls make no spans and pass through.
     monkeypatch.setitem(sys.modules, "opentelemetry.exporter.otlp.proto.http", None)
     tracing_tests.only_the_api(monkeypatch)
     client = create_llm_client({"provider": "openai", "api_key": "test-key", "model": "gpt-4.1"})
+    assert isinstance(client, TracedProviderClient)
     client.raw = _openai_raw()
 
     assert client.chat(MESSAGES).text == ANSWER
