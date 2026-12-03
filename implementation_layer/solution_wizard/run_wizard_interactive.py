@@ -565,9 +565,14 @@ def resolve_output_dir(raw: str, cwd: Path) -> Path:
             f"the output folder {path.as_posix()} is your home folder or holds it; "
             "choose a folder of its own inside it"
         )
+    # A cloud-drive folder is exempt from the ~/Library rule only, not from a
+    # settings folder kept in it.
     in_cloud_drive = agent_tool_guard.under_any(path, _cloud_drive_dirs(home))
+    library = Path(os.path.realpath(home / "Library"))
     for folder in _config_dirs(home):
-        inside = agent_tool_guard.under_any(path, [folder]) and not in_cloud_drive
+        inside = agent_tool_guard.under_any(path, [folder]) and not (
+            in_cloud_drive and folder == library
+        )
         if inside or agent_tool_guard.under_any(folder, [path]):
             raise ValueError(
                 f"the output folder {path.as_posix()} is, holds or is in {folder.as_posix()}, "

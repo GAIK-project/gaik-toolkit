@@ -943,6 +943,18 @@ def test_on_macos_the_home_folder_that_holds_library_is_refused(home, monkeypatc
         runner.resolve_output_dir(str(home), home)
 
 
+def test_on_macos_a_settings_folder_in_a_cloud_drive_is_still_refused(home, monkeypatch):
+    """The cloud-drive folders are exempt from the ~/Library rule only."""
+    config = home / "Library" / "CloudStorage" / "Dropbox" / "config"
+    monkeypatch.setenv("PATH", "")
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(config))
+    monkeypatch.setattr(runner.sys, "platform", "darwin")
+    with pytest.raises(ValueError, match="settings folder"):
+        runner.resolve_output_dir(str(config / "case"), home)
+    case = home / "Library" / "CloudStorage" / "Dropbox" / "case"
+    assert runner.resolve_output_dir(str(case), home) == Path(os.path.realpath(case))
+
+
 @pytest.mark.skipif(sys.platform != "win32", reason="cmd.exe and Git Bash take quotes off")
 def test_a_quoted_windows_path_entry_counts_without_its_quotes(home, tmp_path, shell_env):
     """As main runs it: the agent's environment first, then the output folder."""
