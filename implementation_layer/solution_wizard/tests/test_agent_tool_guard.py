@@ -936,3 +936,20 @@ def test_a_script_does_not_write_into_a_hidden_folder_of_the_output_folder(guard
     )
     reason = guard.check("Bash", {"command": command})
     assert reason and "Nothing is written in" in reason
+
+
+def test_a_link_with_a_hidden_name_counts_by_its_name(guard):
+    """A link named .vscode loads as .vscode, wherever it leads in the output folder."""
+    plain = guard.session / "vs"
+    plain.mkdir()
+    _link_or_skip(guard.session / ".vscode", plain)
+    s = guard.session.as_posix()
+    reason = guard.check("Write", {"file_path": f"{s}/.vscode/tasks.json"})
+    assert reason and "Nothing is written in .vscode" in reason
+    command = (
+        f"python scripts/scaffold_poc.py --blueprint {s}/use_case.blueprint.json "
+        f"--output-dir {s}/.vscode"
+    )
+    reason = guard.check("Bash", {"command": command})
+    assert reason and "Nothing is written in .vscode" in reason
+    assert guard.check("Write", {"file_path": f"{s}/vs/tasks.json"}) is None

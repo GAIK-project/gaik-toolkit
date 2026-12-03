@@ -477,6 +477,23 @@ class ToolGuard:
             return True
         return not _expands(path) and is_env_file(str(_real(path, self.cwd)))
 
+    def _hidden(self, path: str, *, is_folder: bool) -> str | None:
+        """``hidden_part`` of a writable ``path`` below the output folder, judged by
+        the file it opens and by its names as written: a link named ``.vscode``
+        that leads to an ordinary folder is still loaded as ``.vscode``. The names
+        as written are judged below the first folder on the way that opens in the
+        output folder."""
+        hidden = hidden_part(_real(path, self.cwd), self.output, is_folder=is_folder)
+        if hidden:
+            return hidden
+        native = _native(path)
+        written = Path(os.path.abspath(native if os.path.isabs(native) else self.cwd / native))
+        for i in range(1, len(written.parts) + 1):
+            prefix = Path(*written.parts[:i])
+            if _inside(str(prefix), [self.output], self.cwd):
+                return hidden_part(written, prefix, is_folder=is_folder)
+        return None
+
     def _writable(self, path: str) -> bool:
         """In the output folder, and not in a protected folder even when the
         output folder holds one."""
@@ -494,7 +511,7 @@ class ToolGuard:
                 return "The wizard does not write .env files; write .env.example instead."
             if not path or not self._writable(path):
                 return f"Files can be written only in the output folder {self.output.as_posix()}."
-            hidden = hidden_part(_real(path, self.cwd), self.output, is_folder=False)
+            hidden = self._hidden(path, is_folder=False)
             return _hidden_reason(hidden) if hidden else None
         if tool in _READ_TOOLS:
             paths = [tool_input.get(_READ_TOOLS[tool]) or str(self.cwd)]
@@ -569,6 +586,8 @@ class ToolGuard:
             kind = options[option]
             if kind == _PATH and (self._env_file(value) or not self._writable(value)):
                 return f"{option} must be in the output folder {self.output.as_posix()}. " + allowed
+            if kind == _PATH and (hidden := self._hidden(value, is_folder=True)):
+                return _hidden_reason(hidden) + " " + allowed
             if kind == _URL and not endpoint_ok(value):
                 return (
                     f"{option} must be a provider's own https endpoint; leave it out to use "
@@ -684,6 +703,9 @@ class ToolGuard:
                     "The blueprint's package.output_dir is outside the output folder; pass "
                     f"--output-dir {self.output.as_posix()} or fix package.output_dir."
                 )
+            hidden = self._hidden(str(output_dir), is_folder=True) if output_dir else None
+            if hidden:
+                return _hidden_reason(hidden)
         if self.blueprint_check is not None:
             return self.blueprint_check(blueprint)
         return None

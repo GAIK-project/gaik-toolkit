@@ -469,16 +469,15 @@ def _config_dirs(home: Path) -> list[Path]:
 
 
 def _path_dirs() -> list[Path]:
-    """The folders on PATH, where a shell finds the programs it runs by name,
-    less a Python environment's own (one the user activated for the PoC in the
-    output folder)."""
+    """The folders on PATH, where a shell finds the programs it runs by name.
+
+    A relative entry is searched from whatever folder the shell is in later, so
+    no choice of output folder keeps it out; it is not judged here."""
     dirs = []
     for entry in os.environ.get("PATH", "").split(os.pathsep):
         entry = entry.strip().strip('"')
         if entry and os.path.isabs(entry):
-            real = Path(os.path.realpath(entry))
-            if not (real.parent / "pyvenv.cfg").is_file():
-                dirs.append(real)
+            dirs.append(Path(os.path.realpath(entry)))
     return dirs
 
 
@@ -554,7 +553,11 @@ def resolve_output_dir(raw: str, cwd: Path) -> Path:
             "loads code from; choose a folder of its own"
         )
     for folder in _path_dirs():
-        if agent_tool_guard.under_any(folder, [path]):
+        # One in a hidden folder of the output folder, such as the PoC's own
+        # activated .venv, is never written by the agent.
+        if agent_tool_guard.under_any(folder, [path]) and not agent_tool_guard.hidden_part(
+            folder, path, is_folder=True
+        ):
             raise ValueError(
                 f"the output folder {path.as_posix()} is or holds {folder.as_posix()}, a folder "
                 "on PATH where the shell finds the programs it runs; choose a folder of its own"

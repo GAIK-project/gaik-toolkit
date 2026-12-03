@@ -938,3 +938,15 @@ def test_a_settings_file_linked_from_elsewhere_keeps_its_folder_out(home, tmp_pa
         pytest.skip("no symlink privilege")
     with pytest.raises(ValueError, match="settings folder"):
         runner.resolve_output_dir(str(dotfiles), home)
+
+
+def test_an_environment_on_path_the_agent_may_write_in_is_refused(home, monkeypatch) -> None:
+    """Only an environment in a hidden folder (.venv), which the guard never writes,
+    leaves its project folder a valid output folder."""
+    case = home / "work" / "case"
+    venv_bin = case / "venv" / "bin"
+    venv_bin.mkdir(parents=True)
+    (case / "venv" / "pyvenv.cfg").write_text("home = /usr/bin\n")
+    monkeypatch.setenv("PATH", str(venv_bin))
+    with pytest.raises(ValueError, match="on PATH"):
+        runner.resolve_output_dir(str(case), home)
