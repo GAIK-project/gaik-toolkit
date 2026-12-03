@@ -1239,8 +1239,8 @@
       {
         "name": "voice",
         "type": "str",
-        "default": "marin",
-        "effect": "TTS voice name (provider-specific). The default 'marin' is a Finnish-optimised voice. Change when a different persona or language accent is required.",
+        "default": null,
+        "effect": "TTS voice name (provider-specific). Since the gaik release after 0.12.0, None picks one the model takes: 'alloy' for the tts-1 family (tts, tts-hd, tts-1, tts-1-hd), which refuses 'marin', and 'marin' (DEFAULT_VOICE, a gpt-4o-mini-tts voice) for any other model. Azure's tts-1 voices are alloy, echo, fable, onyx, nova and shimmer. Change when a different persona or language accent is required.",
         "selection_relevant": true,
         "infer_from": "persona, brand voice, or language accent requirement is stated"
       },

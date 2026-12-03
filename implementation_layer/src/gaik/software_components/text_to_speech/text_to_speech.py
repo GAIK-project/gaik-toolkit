@@ -39,6 +39,14 @@ DEFAULT_RESPONSE_FORMAT = "mp3"
 # tts-1 and tts-1-hd (with a dated suffix such as tts-1-hd-1106) and the usual Azure
 # deployment names for them: tts, tts-hd.
 _TTS_1_FAMILY = re.compile(r"tts(?:-1)?(?:-hd)?(?:-\d+)?", re.IGNORECASE)
+# The tts-1 family refuses marin: Azure's tts and tts-hd take alloy, echo, fable, onyx,
+# nova and shimmer, and OpenAI's tts-1 a few more.
+_TTS_1_DEFAULT_VOICE = "alloy"
+
+
+def _default_voice(model: str) -> str:
+    """The voice used when the caller names none: alloy for the tts-1 family, else marin."""
+    return _TTS_1_DEFAULT_VOICE if _TTS_1_FAMILY.fullmatch(model.strip()) else DEFAULT_VOICE
 
 
 def _takes_instructions(model: str, chosen: bool | None = None) -> bool:
@@ -96,7 +104,8 @@ class TextToSpeech:
     an Azure ``gpt-4o-mini-tts`` deployment named otherwise (:func:`_takes_instructions`).
     ``SpeechSynthesisResult.instructions`` says what was sent. ``speed`` goes to a model
     without instructions always, and to one with them only when it is not 1.0, the
-    default.
+    default. Without a ``voice``, the ``tts-1`` family speaks with ``alloy`` and any other
+    model with ``marin`` (``DEFAULT_VOICE``), which the ``tts-1`` family refuses.
     """
 
     def __init__(
@@ -106,7 +115,7 @@ class TextToSpeech:
         use_azure: bool = True,
         model: str | None = None,
         language: Literal["fi", "en"] = DEFAULT_LANGUAGE,
-        voice: str = DEFAULT_VOICE,
+        voice: str | None = None,
         response_format: Literal[
             "mp3", "opus", "aac", "flac", "wav", "pcm"
         ] = DEFAULT_RESPONSE_FORMAT,
@@ -152,7 +161,7 @@ class TextToSpeech:
             supported = ", ".join(SUPPORTED_LANGUAGES)
             raise ValueError(f"Unsupported language '{language}'. Supported languages: {supported}")
         self.language = language
-        self.voice = voice
+        self.voice = voice or _default_voice(self.model)
         self.response_format = response_format
         self.speed = speed
         self.default_instructions = default_instructions

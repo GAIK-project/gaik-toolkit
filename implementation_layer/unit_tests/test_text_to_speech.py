@@ -250,3 +250,34 @@ def test_azure_synthesize_posts_to_tts_endpoint(monkeypatch):
     assert result.audio_bytes == b"audio-bytes"
     assert calls[0][0] == "https://example.test/speech"
     assert calls[0][2]["input"] == "Hello"
+
+
+@pytest.mark.parametrize(
+    ("model", "voice"),
+    [
+        ("tts-hd", "alloy"),  # the default model: Azure's tts-hd refuses marin
+        ("tts", "alloy"),
+        ("tts-1-hd-1106", "alloy"),
+        ("gpt-4o-mini-tts", "marin"),
+        ("speech-fi", "marin"),
+    ],
+)
+def test_without_a_voice_the_model_gets_one_it_takes(monkeypatch, model, voice):
+    """#319: the default voice marin went to tts-hd, which Azure refuses with a 400."""
+    payloads = _capture_azure_posts(monkeypatch)
+    tts = TextToSpeech(api_config={"use_azure": True, "api_key": "k"}, model=model)
+
+    result = tts.synthesize("Hei")
+
+    assert payloads[0]["voice"] == voice == result.voice == tts.voice
+
+
+def test_a_named_voice_is_sent_as_it_is(monkeypatch):
+    payloads = _capture_azure_posts(monkeypatch)
+    config = {"use_azure": True, "api_key": "k"}
+
+    TextToSpeech(api_config=config, model="tts-hd", voice="fable").synthesize("Hei")
+    TextToSpeech(api_config=config, model="gpt-4o-mini-tts", voice="cedar").synthesize("Hei")
+    TextToSpeech(api_config=config, model="tts-hd").synthesize("Hei", voice="onyx")
+
+    assert [payload["voice"] for payload in payloads] == ["fable", "cedar", "onyx"]
