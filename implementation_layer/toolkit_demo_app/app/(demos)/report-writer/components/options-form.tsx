@@ -108,7 +108,7 @@ export function OptionsForm({ options, onChange, disabled }: OptionsFormProps) {
   // The server's list is loaded and read for a signed-in user only, as ModelNameInput does.
   const { loggedIn } = useRunAccess();
   const transcriptionModels = transcriberChoices(
-    reportModelNames(useServerModels(loggedIn), "transcription"),
+    reportModelNames(useServerModels(loggedIn), "transcriber"),
     options.transcriptionModel,
   );
 
