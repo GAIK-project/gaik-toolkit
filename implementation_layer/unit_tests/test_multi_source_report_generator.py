@@ -259,6 +259,35 @@ def test_xlsx_helper_reads_rows_past_a_stale_stated_size(tmp_path):
     assert all(f"| Item {n} | {n} |" in md for n in range(1, 6))
 
 
+def test_xlsx_helper_closes_the_workbook_when_a_sheet_fails(monkeypatch, tmp_path):
+    openpyxl = pytest.importorskip("openpyxl")
+    from openpyxl.worksheet._read_only import ReadOnlyWorksheet
+
+    path = tmp_path / "book.xlsx"
+    wb = openpyxl.Workbook()
+    wb.active.append(["Item", "Cost"])
+    wb.save(str(path))
+    opened = []
+    real_load = openpyxl.load_workbook
+
+    def recording_load(*args, **kwargs):
+        workbook = real_load(*args, **kwargs)
+        opened.append(workbook)
+        return workbook
+
+    def failing_rows(*args, **kwargs):
+        raise RuntimeError("sheet cannot be read")
+
+    monkeypatch.setattr(openpyxl, "load_workbook", recording_load)
+    monkeypatch.setattr(ReadOnlyWorksheet, "_cells_by_row", failing_rows)
+
+    with pytest.raises(RuntimeError, match="sheet cannot be read"):
+        msrg._xlsx_to_markdown(path)
+
+    assert len(opened) == 1 and opened[0]._archive.fp is None
+    path.unlink()  # The caller's cleanup works, on Windows too.
+
+
 def _record_pdf_opens(monkeypatch, tmp_path):
     fitz = pytest.importorskip("fitz")
     path = tmp_path / "sample.pdf"
