@@ -25,11 +25,11 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 try:
     from utils import get_api_config, sse_event
-    from utils.model_allow_list import chat_models, check_model, transcription_models
+    from utils.model_allow_list import chat_models, check_model, check_transcription_model
     from utils.report_runs import require_report_run_grant
 except ImportError:
     from api.utils import get_api_config, sse_event
-    from api.utils.model_allow_list import chat_models, check_model, transcription_models
+    from api.utils.model_allow_list import chat_models, check_model, check_transcription_model
     from api.utils.report_runs import require_report_run_grant
 try:
     from utils.upload_check import upload_problem, without_image_metadata
@@ -122,11 +122,7 @@ async def run(manifest: str = Form(...), files: list[UploadFile] = File(...)):
         )
 
     options = parsed.options
-    check_model(
-        options.transcription_model,
-        transcription_models(),
-        "transcription model",
-    )
+    check_transcription_model(options.transcription_model)
     check_model(options.vision_model, chat_models(), "vision model")
 
     config = get_api_config()
