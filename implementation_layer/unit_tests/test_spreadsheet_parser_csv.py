@@ -141,6 +141,34 @@ def test_a_utf8_csv_with_a_stray_byte_stays_utf8_without_its_byte_order_mark(tmp
     assert "byte order mark" in caplog.text
 
 
+@pytest.mark.parametrize(
+    "damage",
+    [b"\xff", b"\xe2\x82", b"\x80"],  # a stray byte, a truncated "€", a pasted cp1252 "€"
+)
+def test_a_utf8_csv_with_a_damaged_byte_stays_utf8_without_a_byte_order_mark(
+    tmp_path, caplog, damage
+):
+    path = tmp_path / "places.csv"
+    path.write_bytes("name;city\nAda;Hämeenlinna\nBo;Pääkaupunkiseutu ".encode() + damage + b"\n")
+
+    with caplog.at_level("WARNING"):
+        lines = SpreadsheetParser().parse_spreadsheet(path).splitlines()
+
+    assert lines[2] == "| 2 | Ada | Hämeenlinna |"
+    assert lines[3].startswith("| 3 | Bo | Pääkaupunkiseutu �")
+    assert "mostly UTF-8" in caplog.text
+
+
+def test_finnish_cp1252_csv_with_quotes_and_dashes_is_read_as_cp1252(tmp_path):
+    path = tmp_path / "places.csv"
+    text = "name;note\nÅke;“Hinta” – 4,90 €, café\n"
+    path.write_bytes(text.encode("cp1252"))
+
+    lines = SpreadsheetParser().parse_spreadsheet(path).splitlines()
+
+    assert lines[2] == "| 2 | Åke | “Hinta” – 4,90 €, café |"
+
+
 def test_binary_content_with_nul_bytes_after_the_first_8_kib_is_refused(tmp_path):
     # The type check reads 8 KiB; content past it that is no UTF-8 and holds NUL
     # bytes is binary, not cp1252 text.

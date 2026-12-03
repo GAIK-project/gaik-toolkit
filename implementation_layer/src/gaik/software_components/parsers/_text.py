@@ -7,8 +7,10 @@ on Western-European Windows, such as a CSV from Excel in a Finnish locale. Conte
 that is neither, or that holds NUL bytes and is no UTF-8 (binary data), raises
 ``ValueError`` with the fix in the message.
 
-A file with a UTF-8 byte order mark is UTF-8 whatever follows: a byte in it that is no
-UTF-8 is read as U+FFFD, with a warning, rather than the whole file as cp1252.
+A file with a UTF-8 byte order mark is UTF-8 whatever follows, and so is one without the
+mark whose other non-ASCII characters are mostly valid UTF-8: a byte in it that is no
+UTF-8 (a truncated last character, a pasted cp1252 "€") is read as U+FFFD, with a
+warning, rather than the whole file as cp1252. With ``strict=True`` it raises instead.
 """
 
 from __future__ import annotations
@@ -31,6 +33,7 @@ def decode_text(
     encoding: str | None = None,
     *,
     advice: str = "save it as UTF-8",
+    strict: bool = False,
 ) -> str:
     """Decode a text file's bytes.
 
@@ -41,9 +44,12 @@ def decode_text(
             docstring says. A UTF-8 byte order mark is dropped in either case.
         advice: What the error message tells the caller to do with content that
             cannot be decoded.
+        strict: Raise for UTF-8 with a damaged byte instead of reading that byte as
+            U+FFFD, for a caller whose text must be the file's own.
 
     Raises:
-        ValueError: If ``encoding`` is unknown, or the content cannot be decoded.
+        ValueError: If ``encoding`` is unknown, or the content cannot be decoded
+            (with ``strict``, also UTF-8 with a damaged byte).
     """
     name = PurePath(path).name
     if encoding is not None:
@@ -69,20 +75,33 @@ def decode_text(
         codec = _utf16_codec(data[:8192]) or "utf-8-sig"
     try:
         return data.decode(codec)
-    except UnicodeDecodeError:
+    except UnicodeDecodeError as exc:
         if codec != "utf-8-sig":
             label = "UTF-32" if codec == "utf-32" else "UTF-16"
             raise ValueError(f"{name}: the content is not valid {label} text; {advice}") from None
-    if data.startswith(codecs.BOM_UTF8):
-        text = data.decode("utf-8-sig", "replace")
-        logger.warning(
-            "%s has a UTF-8 byte order mark but bytes that are no UTF-8; they are read as U+FFFD",
-            file_tag(path),
-        )
-        return text
-    if b"\x00" in data:
+        first_bad = exc.start
+    marked = data.startswith(codecs.BOM_UTF8)
+    if marked:
+        first_bad += len(codecs.BOM_UTF8)  # utf-8-sig counts from after the mark
+    if not marked and b"\x00" in data:
         # Text in an 8-bit code page has no NUL bytes; binary data has them.
         raise ValueError(f"{name}: the content holds NUL bytes, so it is not text; {advice}")
+    text = data.decode("utf-8-sig", "replace")
+    replaced = text.count("�")
+    # Windows-1252 text decoded as UTF-8 gives almost only U+FFFD for its letters; UTF-8
+    # with a damaged byte (a truncated last character, a pasted cp1252 "€") gives mostly
+    # real ones.
+    if marked or sum(ch > "\x7f" for ch in text) - replaced > replaced:
+        if strict:
+            raise ValueError(
+                f"{name}: the content is UTF-8 with a byte that is no UTF-8 "
+                f"(byte {first_bad}); {advice}"
+            )
+        why = "it has a UTF-8 byte order mark" if marked else "it is mostly UTF-8"
+        logger.warning(
+            "%s: %s; bytes in it that are no UTF-8 are read as U+FFFD", file_tag(path), why
+        )
+        return text
     try:
         text = data.decode(FALLBACK_ENCODING)
     except UnicodeDecodeError:

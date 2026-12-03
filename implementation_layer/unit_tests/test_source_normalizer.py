@@ -331,18 +331,30 @@ def test_load_reads_files_saved_with_a_utf8_byte_order_mark(tmp_path):
 @pytest.mark.parametrize("encoding", ["utf-8", "utf-8-sig", "utf-16", "utf-32", "cp1252"])
 def test_text_files_are_read_in_their_own_encoding(tmp_path, encoding):
     path = tmp_path / "notes.txt"
-    path.write_bytes("Pääkäyttäjän muistio: €120.".encode(encoding))
+    path.write_bytes("Pääkäyttäjän muistio: “Åke” – café €120.".encode(encoding))
 
     text = SourceNormalizer().normalize([path]).get("notes.txt").text
 
-    assert text == "Pääkäyttäjän muistio: €120."
+    assert text == "Pääkäyttäjän muistio: “Åke” – café €120."
 
 
-def test_text_with_a_utf8_byte_order_mark_and_a_damaged_byte_raises(tmp_path):
+@pytest.mark.parametrize(
+    ("prefix", "damage", "byte"),
+    [
+        (b"", b"\xff", 27),  # a stray byte
+        (b"", b"\xe2\x82", 27),  # a truncated last "€"
+        (b"", b"\x80", 27),  # a "€" pasted from a cp1252 file
+        (b"\xef\xbb\xbf", b"\xff", 30),  # the same with a byte order mark
+    ],
+)
+def test_utf8_text_with_a_damaged_byte_raises(tmp_path, prefix, damage, byte):
     path = tmp_path / "notes.txt"
-    path.write_bytes(b"\xef\xbb\xbfKatto \xff kunnossa.")
+    path.write_bytes(prefix + "Pääkäyttäjän muistio: ".encode() + damage)
 
-    with pytest.raises(ValueError, match=r"notes\.txt: .*byte order mark.*not valid UTF-8"):
+    with pytest.raises(
+        ValueError,
+        match=rf"notes\.txt: the content is UTF-8 with a byte that is no UTF-8 \(byte {byte}\)",
+    ):
         SourceNormalizer().normalize([path])
 
 
