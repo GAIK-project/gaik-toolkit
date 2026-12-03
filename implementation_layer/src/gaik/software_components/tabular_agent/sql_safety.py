@@ -153,13 +153,14 @@ def validate_read_only(sql: str, *, allowed_tables: list[str] | None = None) -> 
 
     _walk_tables(statement, frozenset(), check_table)
 
-    # sqlglot ignores an argument it has no slot for, so the tree would run a
-    # different query than the one written.
-    lossy = _sql_parse.dropped_argument(statement)
+    # sqlglot ignores an argument it has no slot for, or keeps it where the render
+    # leaves it out, so the query would run with a different meaning than written.
+    lossy = _sql_parse.dropped_argument(statement, "duckdb")
     if lossy is not None:
+        runs_as = lossy.sql(dialect="duckdb", unsupported_level=ErrorLevel.IGNORE)
         raise UnsafeSQLError(
             "The query cannot be checked as written: a function call loses one of its "
-            f"arguments and would run as {lossy.sql(dialect='duckdb')}. "
+            f"arguments and would run as {runs_as}. "
             "Write that call another way."
         )
 

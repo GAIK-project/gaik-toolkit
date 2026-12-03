@@ -97,8 +97,10 @@ The agent executes LLM-generated SQL. Three layers limit what it can do:
      `sqlglot` cannot render without dropping part of it, or that it reads
      without one of a function's arguments, is rejected, so the agent asks the
      LLM for another one. The argument check also covers functions `sqlglot`
-     reads with a parser of their own (such as `ceil` and `floor`), and it runs
-     the same with sqlglot's compiled build (`sqlglot[c]`);
+     reads with a parser of their own (such as `ceil` and `floor`), and calls
+     whose rendered form leaves out an argument the parse kept (such as the
+     third argument of `string_agg` or `round`). It runs the same with
+     sqlglot's compiled build (`sqlglot[c]`);
    - identifiers are compared as PostgreSQL does: unquoted names fold to
      lower case, quoted names keep their case. `"Users"` and `users` are two
      tables. `schema_name` is an unquoted name and folds to lower case too. A
