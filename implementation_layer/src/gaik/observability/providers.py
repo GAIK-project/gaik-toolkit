@@ -88,6 +88,13 @@ def sdk_usage(response: Any) -> dict[str, int]:
     output = _count(usage, "output_tokens", "completion_tokens")
     details = _child(usage, "output_tokens_details") or _child(usage, "completion_tokens_details")
     cached = _child(usage, "input_tokens_details") or _child(usage, "prompt_tokens_details")
+    # Anthropic also splits its cache writes by lifetime; a 1-hour write costs more.
+    lifetimes = _child(usage, "cache_creation")
+    short = _count(lifetimes, "ephemeral_5m_input_tokens")
+    hour = _count(lifetimes, "ephemeral_1h_input_tokens")
+    write = _count(usage, "cache_creation_input_tokens")
+    if write is None and (short is not None or hour is not None):
+        write = (short or 0) + (hour or 0)
     if prompt is not None:
         # Chat Completions style (OpenAI, Azure, LiteLLM): cached input is
         # already part of prompt_tokens.
@@ -96,13 +103,12 @@ def sdk_usage(response: Any) -> dict[str, int]:
             "cache_read_input_tokens": _count(usage, "cache_read_input_tokens")
             if _count(usage, "cache_read_input_tokens") is not None
             else _count(cached, "cached_tokens"),
-            "cache_creation_input_tokens": _count(usage, "cache_creation_input_tokens"),
+            "cache_creation_input_tokens": write,
         }
     else:
         # Responses API (input includes cache) or Anthropic (input excludes the
         # cache reads and writes, which it reports apart).
         read = _count(usage, "cache_read_input_tokens")
-        write = _count(usage, "cache_creation_input_tokens")
         counts = {
             "input_tokens": (_count(usage, "input_tokens") or 0) + (read or 0) + (write or 0),
             "cache_read_input_tokens": read
@@ -112,10 +118,7 @@ def sdk_usage(response: Any) -> dict[str, int]:
         }
     counts["output_tokens"] = output or 0
     counts["thinking_tokens"] = _count(details, "reasoning_tokens")
-    # Anthropic splits its cache writes by lifetime; a 1-hour write costs more.
-    counts["cache_creation_1h_input_tokens"] = _count(
-        _child(usage, "cache_creation"), "ephemeral_1h_input_tokens"
-    )
+    counts["cache_creation_1h_input_tokens"] = hour
     return _kept(counts)
 
 

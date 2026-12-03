@@ -38,7 +38,8 @@ brought by other packages (chromadb, for one). It is on when either is set:
 ``GAIK_TRACING=false`` keeps it off even with an endpoint set (one meant for
 the application's own spans, say), and so does ``OTEL_SDK_DISABLED=true``.
 Any ``GAIK_TRACING`` value but ``true``, ``1``, ``yes`` or ``on`` counts as
-off, with a warning unless it is ``false``, ``0``, ``no`` or ``off``.
+off, with a warning unless it is ``false``, ``0``, ``no`` or ``off``; an empty
+one counts as unset, as OpenTelemetry's own variables do.
 The variables are read once, when gaik first makes a client or a span: set
 them before that. Also read:
 
@@ -119,8 +120,8 @@ _CACHE_ATTRIBUTES = {
 _current_call: ContextVar[LLMCallSpan | None] = ContextVar("gaik_llm_call", default=None)
 
 #: The module run open in this thread or task, as the ``ModuleRun.active`` block that
-#: made it current; its calls carry the module's name while that block, or one it
-#: was opened in, is open.
+#: made it current; its calls carry the module's name while that block, or a block
+#: of the same run it was opened in, is open.
 _current_run: ContextVar[_Activation | None] = ContextVar("gaik_module_run", default=None)
 
 #: The component the calls of this thread or task are made for, where a call does not say.
@@ -645,7 +646,8 @@ class ModuleRun:
         the run's span, also after that span has ended. The block's exception
         passes through unchanged and unrecorded; ``fail`` records it.
         """
-        activation = _Activation(self, _current_run.get())
+        current = _current_run.get()
+        activation = _Activation(self, current if current and current.run is self else None)
         token = _current_run.set(activation)
         scope = _current(self._span)
         try:
@@ -716,9 +718,11 @@ class _Activation:
     """One ``ModuleRun.active`` block: the run is current where this is, while it is open.
 
     A context copied inside the block keeps it after the block has ended, closed:
-    there the run of the block it was opened in (``outer``) is current while that
-    block is open, and none once every block is closed, although another block of
-    the same run (a stream's chunk produced in another thread, say) may be open now.
+    the run stays current there while a block of the same run that it was opened
+    in (``outer``) is open, and not once those are closed, although another block
+    of the run (a stream's chunk produced in another thread, say) may be open now.
+    Another run's block it was opened in does not count: the copy's current span
+    is still this run's, so its calls would name one run and nest in another.
     """
 
     __slots__ = ("run", "open", "outer")

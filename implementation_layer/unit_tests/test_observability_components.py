@@ -75,11 +75,13 @@ def test_anthropic_usage_counts_cache_reads_and_writes_as_input():
     }
 
 
-def test_anthropic_usage_reads_the_one_hour_cache_writes():
+@pytest.mark.parametrize("total", [300, None], ids=["total", "no-total"])
+def test_anthropic_usage_reads_the_one_hour_cache_writes(total):
+    # The SDK's total may be missing while the split is there: the split gives it.
     usage = _ns(
         input_tokens=50,
         output_tokens=20,
-        cache_creation_input_tokens=300,
+        cache_creation_input_tokens=total,
         cache_creation=_ns(ephemeral_5m_input_tokens=100, ephemeral_1h_input_tokens=200),
     )
     assert sdk_usage(_ns(usage=usage)) == {

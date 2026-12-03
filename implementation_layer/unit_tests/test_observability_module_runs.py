@@ -285,6 +285,27 @@ def test_a_context_copied_in_a_nested_block_of_the_run_keeps_it_while_the_run_s_
     assert "gaik.module.name" not in after.attributes
 
 
+def test_a_context_copied_in_another_run_s_stream_chunk_names_neither_run(spans):
+    # The ended run's stream is read inside a second run's block. A context copied
+    # in a chunk has the first run's span current: after the chunk it must not take
+    # the second run's name for calls that would nest in the first run's trace.
+    kept = []
+
+    def copy():
+        kept.append(contextvars.copy_context())
+        yield "Asiakas "
+
+    with module_span("RAGWorkflow", "ask") as first:
+        stream = first.stream(copy())
+    with module_span("ReportWriter"):
+        next(stream)
+        kept[0].run(_call, "DataExtractor")
+
+    (call,) = _calls(spans)
+    assert "gaik.module.name" not in call.attributes
+    assert call.parent.span_id == _runs(spans)[0].context.span_id  # RAGWorkflow.ask
+
+
 def test_work_bound_to_the_run_in_a_copied_context_keeps_it_after_the_run_s_block(spans):
     # asyncio.to_thread copies the context, so the bound work starts with the run's
     # block in it, and outlives that block.
