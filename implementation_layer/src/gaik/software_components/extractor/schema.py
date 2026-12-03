@@ -2243,6 +2243,8 @@ _NO_PLACE_WORDS = frozenset(
         "documents",
         "extracted",
         "extraction",
+        "field",
+        "fields",
         "file",
         "files",
         "form",
@@ -2276,6 +2278,10 @@ _FI_PLACE_RE = re.compile(
 # The Finnish words after a rule are read up to a punctuation mark or a joining
 # word: "..., jos muotoa ei voi päätellä" is a condition, not a place.
 _FI_PLACE_STOP_RE = re.compile(r"[,.;:!?]|\b(?:jos|kun|mutta|ja|eli|koska|vaikka|kunhan|ellei)\b")
+# Every field or document is no scope: "... sellaisinaan kaikissa kentissä".
+_FI_EVERY_FIELD_RE = re.compile(r"\bkaik\w*\s+(?:kent|asiakirj|dokument|tiedosto|lomak)\w*")
+# A joining word starts the next instruction, whose places are its own.
+_PLACE_JOIN_RE = re.compile(r"\b(?:and|but|then|so|or)\b")
 # A negation before a colon that introduces the rule governs it: "Do not do the
 # following: keep dates as written". One before any other colon does not: "Do
 # not guess: keep dates as written".
@@ -2352,11 +2358,14 @@ _WHOLE_TASK_SECTION_WORDS = frozenset(
         "yleista",
     }
 )
-# A heading that starts with a date word is about the dates of the whole task
-# ("Dates:", "## Date handling", "Päivämäärät:"); "Shipment dates:" is about
-# one part.
+# A heading of a date word, alone or with one of the words after it, is about
+# the dates of the whole task ("Dates:", "## Date handling", "Päivämäärät:");
+# "Shipment dates:" and "## Dates for shipments" are about one part.
 _DATE_HEADING_WORDS = frozenset(
     {"date", "dates", "paivamaara", "paivamaarat", "paivays", "paivaykset"}
+)
+_DATE_HEADING_OTHER_WORDS = frozenset(
+    {"and", "format", "formats", "formatting", "handling", "rules", "kasittely", "muoto"}
 )
 # A heading about each item of something is about one part, whatever else it
 # says: "Extract the following from each line item:".
@@ -2380,7 +2389,7 @@ def _sentences_for_every_date(text: str) -> list[str]:
         if set(words) & _ONE_PART_HEADING_WORDS:
             return True
         if words and words[0] in _DATE_HEADING_WORDS:
-            return False
+            return not set(words) <= _DATE_HEADING_WORDS | _DATE_HEADING_OTHER_WORDS
         return not set(words) & _WHOLE_TASK_SECTION_WORDS
 
     sentences: list[str] = []
@@ -2415,8 +2424,22 @@ def _sentences_for_every_date(text: str) -> list[str]:
 _ONE_NAMED_DATE_RE = re.compile(
     r"\b(?:the|its|their)\s+(?!(?:" + "|".join(sorted(_ALL_DATES_WORDS)) + r")\b)[a-z]+\s+dates?\b"
 )
-# A date in a list: "invoice date" in "invoice date, due date".
-_LISTED_DATE_RE = re.compile(r"\b([a-z]+)\s+dates?\b")
+_LIST_NAMES_SPLIT_RE = re.compile(r"[,;&]|\b(?:and|or)\b")
+
+
+def _listed_names(text: str) -> list[str]:
+    """``=name`` per field a list names: "invoice date, the due date and
+    deadline" gives ``=invoice_date``, ``=due_date`` and ``=deadline``."""
+    names = []
+    for item in _LIST_NAMES_SPLIT_RE.split(text):
+        words = re.findall(r"[a-z0-9]+", item)
+        if words and words[0] in ("the", "a", "an", "its", "their"):
+            words = words[1:]
+        if words:
+            if words[-1] == "dates":
+                words[-1] = "date"
+            names.append("=" + "_".join(words))
+    return names
 
 
 def _first_negation_end(clause: str) -> float:
@@ -2480,6 +2503,9 @@ def _rule_check(clause: str) -> Callable[[int, int], bool]:
     """
     negation = _first_negation_end(clause)
     lead_starts = [0, *(found.end() for found in _RULE_LEAD_SPLIT_RE.finditer(clause))]
+    # A place after a joining word belongs to the next instruction: "Keep all
+    # dates as written and return the invoice number in uppercase".
+    joins = [found.start() for found in _PLACE_JOIN_RE.finditer(clause)]
     places = []
     for found in _PLACE_AFTER_RE.finditer(clause):
         phrase = _PLACE_WORDS_RE.match(clause, found.end())
@@ -2495,11 +2521,13 @@ def _rule_check(clause: str) -> Callable[[int, int], bool]:
             clause, lead_start, start
         ):
             return False
-        if places and places[-1] >= end:
+        place = bisect.bisect_left(places, end)
+        join = bisect.bisect_left(joins, end)
+        if place < len(places) and (join == len(joins) or places[place] < joins[join]):
             return False
         if "paiva" in clause[start:end]:
-            window = clause[end : end + _FI_PLACE_WINDOW]
-            return not _FI_PLACE_RE.search(_FI_PLACE_STOP_RE.split(window)[0])
+            window = _FI_PLACE_STOP_RE.split(clause[end : end + _FI_PLACE_WINDOW])[0]
+            return not _FI_PLACE_RE.search(_FI_EVERY_FIELD_RE.sub(" ", window))
         return True
 
     return is_rule
@@ -2509,8 +2537,10 @@ def _keep_dates_rule(text: str) -> frozenset[str]:
     """Which date fields a task-level rule to keep dates as written covers.
 
     Returns the words that narrow it ("Keep revision dates as written" gives
-    ``{"revision"}``: date fields with that word in their name), ``{"*"}`` for
-    every date field, or an empty set when the task has no such rule.
+    ``{"revision"}``: date fields with that word in their name), ``=name`` for a
+    field it names in a list ("Keep the following dates as written: invoice
+    date" gives ``{"=invoice_date"}``), ``{"*"}`` for every date field, or an
+    empty set when the task has no such rule.
 
     A rule is an instruction that names the dates as the object of an
     as-written phrase: "Keep all dates as written", "Preserve dates exactly if
@@ -2566,10 +2596,8 @@ def _keep_dates_rule(text: str) -> frozenset[str]:
         ):
             continue
         # "Keep the following dates as written: invoice date, due date" covers
-        # the dates the line lists, or every date when it lists none.
-        listed = (
-            _LISTED_DATE_RE.findall(sentence.partition(":")[2]) if "following" in sentence else []
-        )
+        # the fields its line names, and no other.
+        named = _listed_names(sentence.partition(":")[2]) if "following" in sentence else []
         for clause in _KEEP_CLAUSE_SPLIT_RE.split(sentence):
             # A format here is for one named date (any other gives no rule).
             if _detect_date_format(clause) or _ISO_RE.search(clause):
@@ -2580,16 +2608,17 @@ def _keep_dates_rule(text: str) -> frozenset[str]:
                     if not is_rule(match.start(), match.end()):
                         continue
                     qualifier = match.groupdict().get("qual")
-                    for word in (qualifier == "following" and listed) or [qualifier]:
-                        cover(word)
+                    if qualifier == "following":
+                        covered.update(named)
+                    else:
+                        cover(qualifier)
             # "Preserve original wording, dimensions, dates, and labels": dates
             # in the list of things to keep in their original form, read up to
             # an item longer than three words.
             for match in _KEEP_ORIGINAL_RE.finditer(clause):
                 if not is_rule(match.start(), match.end()):
                     continue
-                listed = _LIST_ITEM_SPLIT_RE.split(clause[match.end() : match.end() + 300])
-                for item in listed:
+                for item in _LIST_ITEM_SPLIT_RE.split(clause[match.end() : match.end() + 300]):
                     words = re.sub(r"[^\w\s'-]", " ", item).split()
                     if len(words) > 3:
                         break
@@ -2600,7 +2629,7 @@ def _keep_dates_rule(text: str) -> frozenset[str]:
 
 
 def _keep_rule_covers(rule: frozenset[str], field_name: str) -> bool:
-    return "*" in rule or bool(rule & set(field_name.split("_")))
+    return "*" in rule or f"={field_name}" in rule or bool(rule & set(field_name.split("_")))
 
 
 # Keywords that are ordinary words in another language ("data" in English, "dato"

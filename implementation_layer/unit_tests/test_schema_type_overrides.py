@@ -647,6 +647,8 @@ def test_a_model_typed_date_is_a_date_whatever_its_name():
         "Keep dates as written if the day is missing. Otherwise normalize dates to ISO 8601.",
         "Keep dates as written. Return the invoice date in ISO 8601.",
         "Don't normalize dates to a different timezone.",
+        "Keep dates as written in the notes and comments.",
+        "Säilytä päivämäärät sellaisinaan kaikissa muistiinpanoissa.",
     ],
 )
 def test_a_sentence_that_is_no_rule_to_keep_dates_as_written_leaves_them_dates(rule):
@@ -797,6 +799,9 @@ def test_the_medical_rule_keeps_only_the_dates_without_a_format_of_their_own():
         "Päivämäärät on säilytettävä muuttamattomina.",
         "Älä muunna päivämääriä.",
         "Keep the following dates as written: invoice date, due date.",
+        "Keep all dates as written and return the invoice number in uppercase.",
+        "Keep dates as written in all fields.",
+        "Säilytä päivämäärät sellaisinaan kaikissa kentissä.",
     ],
 )
 def test_a_rule_to_keep_dates_as_written_makes_every_date_field_text(rule):
@@ -1070,6 +1075,8 @@ def test_a_format_before_the_name_of_a_field_typed_date_is_its_format():
         ),
         ("Shipment dates:\n- Keep dates as written.\n", False),
         ("Extract the following from each line item:\n- Keep dates as written.\n", False),
+        ("## Dates for shipments\nKeep dates as written.\n", False),
+        ("Date format for shipments:\n- Keep dates as written.\n", False),
     ],
 )
 def test_a_rule_under_a_section_about_one_part_is_no_rule_for_every_date(task, kept):
@@ -1111,13 +1118,22 @@ def test_a_format_for_the_dates_beside_the_rule_is_no_rule(task):
     assert _overridden(task, issue_date="date") == {"issue_date": ("date", None)}
 
 
-def test_a_rule_for_the_following_dates_covers_the_dates_it_lists():
-    task = "Keep the following dates as written: invoice date."
+@pytest.mark.parametrize(
+    ("listed", "kept"),
+    [
+        ("invoice date", ["invoice_date"]),
+        ("requested delivery date", ["requested_delivery_date"]),
+        ("deadline", ["deadline"]),
+        ("the invoice date and the deadline", ["invoice_date", "deadline"]),
+    ],
+)
+def test_a_rule_for_the_following_dates_covers_the_dates_it_lists(listed, kept):
+    task = f"Keep the following dates as written: {listed}."
+    fields = ["invoice_date", "requested_delivery_date", "actual_delivery_date", "deadline"]
 
-    assert _overridden(task, invoice_date="date", due_date="date") == {
-        "invoice_date": ("str", None),
-        "due_date": ("date", None),
-    }
+    result = _overridden(task, **dict.fromkeys(fields, "date"))
+
+    assert [name for name in fields if result[name] == ("str", None)] == kept
 
 
 def test_iso_for_one_named_date_beside_the_rule_keeps_that_date_a_date():
