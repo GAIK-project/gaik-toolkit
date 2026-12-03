@@ -151,9 +151,17 @@ commit `lib/no-code/catalog.generated.json` and `public/downloads/skills/`;
 - Deploy by pushing to the `deploy/demo-app` branch: `git push origin main:deploy/demo-app`.
   A GitHub webhook starts the BuildConfigs in `openshift/buildconfigs.yaml`, and the
   deployments roll out when the images land. `openshift/deploy.sh` is the local fallback.
-- After a rollout, run the live smoke test in the new API pod:
-  `oc exec -n <namespace> deployment/gaik-demo-api -- python smoke.py`. It exits 1
-  when a use case fails with the installed gaik and the configured model.
+- Every rollout runs the live smoke test (`api/smoke.py`) in the new API pod by itself:
+  the image starts it in the background once the server answers (`--on-start`), and it
+  sends the result to GAIK ops, an `error` event for `gaik-demo-api` when a check failed
+  or was skipped. Chosen because it needs no new secret: a GitHub check would need a
+  Rahti service-account token in the repository to `oc exec`, or a service token that
+  takes it past `proxy.ts`. It runs only with `OPS_URL` and `OPS_INGEST_KEY` set;
+  `DEMO_SMOKE_ON_START=0` turns it off, `DEMO_SMOKE_EXCEPT` leaves out checks a
+  deployment lacks on purpose, and a pod restart runs it again (about 0.02 USD on
+  gpt-6-luna). By hand: `oc exec -n <namespace> deployment/gaik-demo-api -- python smoke.py`,
+  `--strict` to fail on a skip; it exits 1 when a use case fails with the installed gaik
+  and the configured model. A router without a check is listed in `smoke.py` with the reason.
 - Keep `main` and `deploy/demo-app` level: land anything that reached the deploy branch in
   `main` by PR, so the push stays a fast-forward. Never force-push it; if it is ahead, merge it first.
 - Never `oc apply` the deployment manifests in `openshift/`: the live deployments carry
@@ -240,6 +248,11 @@ expected.
   extractor and vision extractor on its synthetic invoices); a failed case blocks the
   publish like the certification does. Run it, or `gh workflow run live-smoke.yml`, before
   tagging so that the tag does not find a failure first.
+- Once the release is on PyPI, bump the demo's gaik pin in
+  `implementation_layer/toolkit_demo_app/api/requirements.txt` and rewrite its lock
+  (`scripts/lock_api_requirements.sh`). From the release PR, which sets
+  `gaik_validated_version.txt`, until this bump lands, CI's `demo-api-tests` stays red
+  (`test_the_demo_pins_no_older_gaik_than_the_wizard_is_validated_for`); that is expected.
 - Once a release is on PyPI, offer to take it into the Solution Wizard v2 fork with the
   `wizard-upstream-sync` skill: one checked pull request to the fork's `develop`. v2's
   images here pin the older gaik until that sync comes back with the next delivery; the

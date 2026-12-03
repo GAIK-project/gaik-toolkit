@@ -95,4 +95,7 @@ USER 1001
 
 EXPOSE 8000
 
-CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]
+# The smoke test runs once in the background when the server is up and reports to GAIK
+# ops (smoke.py --on-start; off without OPS_URL and OPS_INGEST_KEY, or with
+# DEMO_SMOKE_ON_START=0). exec keeps uvicorn as the process that gets the stop signal.
+CMD ["sh", "-c", "python smoke.py --on-start & exec uvicorn main:app --host 0.0.0.0 --port 8000"]
