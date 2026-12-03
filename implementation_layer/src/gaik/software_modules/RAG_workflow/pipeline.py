@@ -45,6 +45,17 @@ class IndexResult:
 
 @dataclass
 class RAGWorkflowResult:
+    """The answer of ``RAGWorkflow.ask`` and the documents it was drawn from.
+
+    ``answer`` is a string, or an iterator of text chunks when the answer is
+    streamed. Iterate it, or call ``next``, ``send``, ``throw`` or ``close``
+    on it, as on a generator. While gaik's tracing is on (see
+    ``gaik.observability.tracing``) a streamed answer is a relay object that
+    passes each of these on to the answer generator's stream, not a generator
+    itself: ``inspect.isgenerator(answer)`` can be false, so test for an
+    ``Iterator`` (``collections.abc``) instead.
+    """
+
     answer: str | Iterable[str]
     documents: list[Document]
 
@@ -206,7 +217,12 @@ class RAGWorkflow:
         include_scores: bool = False,
         stream: bool | None = None,
     ) -> RAGWorkflowResult:
-        """Retrieve relevant chunks and generate an answer."""
+        """Retrieve relevant chunks and generate an answer.
+
+        With ``stream`` on, ``answer`` is an iterator of text chunks, read
+        after this method returns; while tracing is on it can be a relay
+        object rather than a generator (see ``RAGWorkflowResult``).
+        """
         with module_span("RAGWorkflow", "ask") as run:
             documents = self.retriever.search(
                 query,
