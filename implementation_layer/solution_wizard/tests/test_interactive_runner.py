@@ -501,8 +501,9 @@ def test_the_sdk_runs_the_guard_on_each_tool_call(output, tmp_path) -> None:
 
 
 def test_the_agent_gets_the_system_basics_and_the_env_files_names() -> None:
+    bin_dir = str(Path(os.path.realpath(os.sep)) / "bin")  # C:\bin on Windows
     source = {
-        "PATH": "/bin",
+        "PATH": bin_dir,
         "HOME": "/home/me",
         "ANTHROPIC_FOUNDRY_API_KEY": "k",
         "AZURE_TTS_MODEL": "tts",
@@ -512,7 +513,7 @@ def test_the_agent_gets_the_system_basics_and_the_env_files_names() -> None:
     }
     env = runner.agent_environment(source, {"ANTHROPIC_FOUNDRY_API_KEY", "AZURE_TTS_MODEL"}, [])
 
-    assert env["PATH"] == "/bin" and env["HOME"] == "/home/me"
+    assert env["PATH"] == bin_dir and env["HOME"] == "/home/me"
     assert env["ANTHROPIC_FOUNDRY_API_KEY"] == "k" and env["AZURE_TTS_MODEL"] == "tts"
     assert "GITHUB_TOKEN" not in env and "AWS_SECRET_ACCESS_KEY" not in env
     assert "MY_SHELL_VAR" not in env
@@ -852,3 +853,198 @@ def test_the_guard_never_writes_the_repository(output) -> None:
     options = runner.build_session_options(output, {}, "m")
     guard = options.hooks["PreToolUse"][0].hooks[0].__self__
     assert agent_tool_guard.under_any(Path(os.path.realpath(runner.REPO_ROOT)), guard.protected)
+
+
+def test_a_folder_on_path_and_one_holding_it_are_refused(home, tmp_path, monkeypatch) -> None:
+    """A shell finds the programs it runs by name there."""
+    tools = tmp_path / "tools" / "bin"
+    tools.mkdir(parents=True)
+    monkeypatch.setenv("PATH", str(tools))
+    for folder in (tools, tools.parent):
+        with pytest.raises(ValueError, match="on PATH"):
+            runner.resolve_output_dir(str(folder), home)
+    # PATH is not searched below its folders.
+    assert runner.resolve_output_dir(str(tools / "case"), home) == Path(
+        os.path.realpath(tools / "case")
+    )
+
+
+def test_a_project_folder_with_its_own_activated_environment_is_accepted(home, monkeypatch) -> None:
+    """The PoC's .venv in the output folder, activated, puts its bin/ on PATH."""
+    case = home / "work" / "case"
+    (case / ".git").mkdir(parents=True)
+    venv_bin = case / ".venv" / "bin"
+    venv_bin.mkdir(parents=True)
+    (case / ".venv" / "pyvenv.cfg").write_text("home = /usr/bin\n")
+    monkeypatch.setenv("PATH", str(venv_bin))
+    assert runner.resolve_output_dir(str(case), home) == Path(os.path.realpath(case))
+
+
+@pytest.mark.parametrize(
+    "inside, match",
+    [
+        ("repo/.git/hooks", "hidden folder .git"),
+        ("repo/.vscode", "hidden folder .vscode"),
+        ("repo/.claude/case", "hidden folder .claude"),
+        ("app/node_modules/pkg", "loads packages"),
+        ("py/Lib/site-packages", "loads packages"),
+        ("env/case", "Python environment"),
+    ],
+)
+def test_a_folder_programs_load_settings_hooks_or_code_from_is_refused(
+    home, monkeypatch, inside, match
+) -> None:
+    monkeypatch.setenv("PATH", "")
+    env = home / "work" / "env"
+    env.mkdir()
+    (env / "pyvenv.cfg").write_text("home = /usr/bin\n")
+    with pytest.raises(ValueError, match=match):
+        runner.resolve_output_dir(str(home / "work" / inside), home)
+
+
+@pytest.mark.parametrize(
+    "platform, refused, accepted",
+    [
+        (
+            "win32",
+            ["Documents", "Documents/PowerShell/case", "Documents/WindowsPowerShell"],
+            ["Documents/case"],
+        ),
+        (
+            "darwin",
+            ["Library/LaunchAgents/x", "Library", "Library/Application Support/Code/User"],
+            [
+                "work/case",
+                "Library/CloudStorage/OneDrive-Personal/case",
+                "Library/Mobile Documents/com~apple~CloudDocs/case",
+            ],
+        ),
+    ],
+)
+def test_the_folders_a_shell_or_the_desktop_loads_at_start_are_refused(
+    home, monkeypatch, platform, refused, accepted
+) -> None:
+    monkeypatch.setenv("PATH", "")
+    monkeypatch.setattr(runner.sys, "platform", platform)
+    monkeypatch.setattr(runner, "_documents_dir", lambda home: home / "Documents")
+    for folder in refused:
+        with pytest.raises(ValueError, match="settings folder"):
+            runner.resolve_output_dir(str(home / folder), home)
+    for folder in accepted:
+        assert runner.resolve_output_dir(str(home / folder), home) == Path(
+            os.path.realpath(home / folder)
+        )
+
+
+def test_on_macos_the_home_folder_that_holds_library_is_refused(home, monkeypatch) -> None:
+    monkeypatch.setenv("PATH", "")
+    monkeypatch.setattr(runner.sys, "platform", "darwin")
+    with pytest.raises(ValueError, match="home folder"):
+        runner.resolve_output_dir(str(home), home)
+
+
+def test_on_macos_a_settings_folder_in_a_cloud_drive_is_still_refused(home, monkeypatch):
+    """The cloud-drive folders are exempt from the ~/Library rule only."""
+    config = home / "Library" / "CloudStorage" / "Dropbox" / "config"
+    monkeypatch.setenv("PATH", "")
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(config))
+    monkeypatch.setattr(runner.sys, "platform", "darwin")
+    with pytest.raises(ValueError, match="settings folder"):
+        runner.resolve_output_dir(str(config / "case"), home)
+    case = home / "Library" / "CloudStorage" / "Dropbox" / "case"
+    assert runner.resolve_output_dir(str(case), home) == Path(os.path.realpath(case))
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="cmd.exe and Git Bash take quotes off")
+def test_a_quoted_windows_path_entry_counts_without_its_quotes(home, tmp_path, shell_env):
+    """As main runs it: the agent's environment first, then the output folder."""
+    tools = tmp_path / "tools"
+    tools.mkdir()
+    runner.use_agent_environment(runner.agent_environment({"PATH": f'"{tools}"'}, set(), []))
+    assert os.environ["PATH"] == str(tools)
+    with pytest.raises(ValueError, match="on PATH"):
+        runner.resolve_output_dir(str(tools), home)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="a quote is part of a POSIX name")
+def test_a_quote_in_a_posix_path_entry_is_part_of_its_name(home, tmp_path, shell_env):
+    tools = tmp_path / "tools"
+    tools.mkdir()
+    runner.use_agent_environment(runner.agent_environment({"PATH": f'{tools}"'}, set(), []))
+    assert os.environ["PATH"] == f'{tools}"'
+    assert runner.resolve_output_dir(str(tools), home) == Path(os.path.realpath(tools))
+
+
+def test_a_settings_file_linked_from_elsewhere_keeps_its_folder_out(home, tmp_path) -> None:
+    """A dotfiles folder whose files the home folder links to is loaded at start too."""
+    dotfiles = tmp_path / "dotfiles"
+    dotfiles.mkdir()
+    (dotfiles / "bashrc").write_text("")
+    try:
+        (home / ".bashrc").symlink_to(dotfiles / "bashrc")
+    except OSError:
+        pytest.skip("no symlink privilege")
+    with pytest.raises(ValueError, match="settings folder"):
+        runner.resolve_output_dir(str(dotfiles), home)
+
+
+@pytest.mark.parametrize("name", [".venv", "venv"])
+def test_an_environment_on_path_the_agent_never_writes_in_is_accepted(home, monkeypatch, name):
+    """The guard writes in no Python environment, so the PoC's own, activated,
+    leaves its use-case folder valid; a plain folder on PATH there does not."""
+    case = home / "work" / "case"
+    venv_bin = case / name / "bin"
+    venv_bin.mkdir(parents=True)
+    (case / name / "pyvenv.cfg").write_text("home = /usr/bin\n")
+    monkeypatch.setenv("PATH", str(venv_bin))
+    assert runner.resolve_output_dir(str(case), home) == Path(os.path.realpath(case))
+    (case / "tools").mkdir()
+    monkeypatch.setenv("PATH", str(case / "tools"))
+    with pytest.raises(ValueError, match="on PATH"):
+        runner.resolve_output_dir(str(case), home)
+
+
+def test_the_agent_gets_only_the_absolute_entries_of_path() -> None:
+    """A relative entry is searched from the agent's working folder."""
+    absolute = str(Path(os.path.realpath(os.sep)) / "usr" / "bin")
+    path = os.pathsep.join([absolute, "bin", "", "../out"])
+    env = runner.agent_environment({"PATH": path}, set(), [])
+    assert env["PATH"] == absolute
+
+
+def _dir_link_or_skip(link: Path, target: Path) -> None:
+    try:
+        link.symlink_to(target, target_is_directory=True)
+        return
+    except OSError:
+        pass
+    try:
+        import _winapi
+
+        _winapi.CreateJunction(str(target), str(link))
+    except (ImportError, OSError):
+        pytest.skip("no symlink privilege and no junctions")
+
+
+def test_an_output_folder_typed_through_a_link_with_a_hidden_name_is_refused(home) -> None:
+    """The link's name is what git or an editor loads it as."""
+    plain = home / "work" / "plain"
+    plain.mkdir()
+    repo = home / "work" / "repo"
+    repo.mkdir()
+    _dir_link_or_skip(repo / ".git", plain)
+    with pytest.raises(ValueError, match="hidden folder .git"):
+        runner.resolve_output_dir(str(repo / ".git"), home)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="a POSIX entry with a trailing space")
+def test_a_path_entry_reaches_the_agent_as_it_was_judged() -> None:
+    env = runner.agent_environment({"PATH": "/usr/bin :/opt/x"}, set(), [])
+    assert env["PATH"] == "/usr/bin :/opt/x"
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows drive-less paths")
+def test_a_windows_path_entry_without_a_drive_is_left_out() -> None:
+    unc = "\\\\server\\share\\bin"
+    env = runner.agent_environment({"PATH": f"C:\\Windows;\\tools;{unc}"}, set(), [])
+    assert env["PATH"] == f"C:\\Windows;{unc}"
