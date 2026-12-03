@@ -22,9 +22,6 @@ from .model_settings import (
     server_models,
 )
 
-# Speech-to-text models the report demos may name: the two gaik's Transcriber runs
-# (transcriber_names).
-_TRANSCRIPTION_DEFAULT = "gpt-4o-transcribe,whisper-1"
 # A further chat deployment the report demos may name beside the server catalogue:
 # the Report Writer page's writer default.
 _EXTRA_CHAT_DEFAULT = "gpt-6-luna"
@@ -69,12 +66,11 @@ def chat_models() -> list[str]:
 
 
 def transcription_models() -> list[str]:
-    """Speech-to-text models the report demos may name: ``DEMO_TRANSCRIPTION_MODELS``
-    and the server's own, those of them gaik's Transcriber runs (``transcriber_names``).
-    Every report demo passes the name to it, and it refuses another name only once it
-    transcribes, after the sources before it."""
+    """Speech-to-text models the report demos may name: those of
+    ``DEMO_TRANSCRIPTION_MODELS`` (by default all) and the server's own that gaik's
+    Transcriber runs (``transcriber_names``), which every report demo passes it to."""
     runnable = transcriber_names()
-    models = _env_list("DEMO_TRANSCRIPTION_MODELS", _TRANSCRIPTION_DEFAULT)
+    models = _env_list("DEMO_TRANSCRIPTION_MODELS", ",".join(sorted(runnable)))
     configured = _server_config().get("transcription_model")
     if configured:
         models.append(str(configured))
@@ -136,9 +132,9 @@ def check_model(model: str | None, offered: Iterable[str], field: str = "model")
 
 
 def check_transcription_model(model: str | None) -> None:
-    """``check_model`` for a report run's transcription model, which must also be one
-    gaik's Transcriber runs on the user's own key, where ``check_model`` does not limit
-    it: the Transcriber refuses another name only when it transcribes."""
+    """``check_model`` for a report run's transcription model, which must be one gaik's
+    Transcriber runs (``transcriber_names``) on the user's own key too, where
+    ``check_model`` does not limit it."""
     check_model(model, transcription_models(), "transcription model")
     runnable = transcriber_names()
     if model is not None and model not in runnable:

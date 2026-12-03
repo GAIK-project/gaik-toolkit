@@ -206,8 +206,7 @@ async def get_example_file(example_id: str, name: str):
 
 def _check_spec_models(models, stage: str) -> None:
     """Each step's model must be one the demo offers (utils/model_allow_list.py); the
-    transcription model in normalize only, the stage that transcribes, so a workspace
-    normalized without audio under a name now refused still curates and rebuilds."""
+    transcription model in normalize only, the stage that transcribes."""
     if models is None:
         return
     chat = chat_models()

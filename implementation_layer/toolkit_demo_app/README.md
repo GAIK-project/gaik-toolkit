@@ -156,9 +156,10 @@ offer the Vision Extractor's model list; the Report Writer, Report Writer v2, So
 Normalizer, Knowledge Curator and Knowledge Synthesis offer the server's model, the
 listed models on the same provider and `DEMO_EXTRA_CHAT_MODELS` (default
 `gpt-6-luna`, the Report Writer page's writer default), and for
-transcription `DEMO_TRANSCRIPTION_MODELS` (default `gpt-4o-transcribe,whisper-1`) and the
-server's own transcription model, of these only the names gaik's Transcriber runs (its
-`ALLOWED_TRANSCRIPTION_MODELS` less `whisper_local` and the `whisper` alias of `whisper-1`).
+transcription the names gaik's Transcriber runs (its `ALLOWED_TRANSCRIPTION_MODELS` less
+`whisper_local` and the `whisper` alias of `whisper-1`; today `gpt-4o-transcribe` and
+`whisper-1`), all of them or those that `DEMO_TRANSCRIPTION_MODELS` lists, and the server's
+own transcription model if it is one of them.
 Another name is refused with a 422, which lists the names that work, before any model call;
 a transcription model the Transcriber does not run on a user's own key too.
 
