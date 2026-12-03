@@ -113,9 +113,9 @@ def test_a_camel_case_name_is_restored_from_the_phrase_as_written():
 
     if field_names._gaik_field_key is None:
         pytest.skip("the installed gaik has no field_key yet")
-    assert restore_field_names({"tarkastus_paiva"}, ["Kirjaa tarkastusPäivä"]) == {
-        "tarkastus_paiva": "tarkastuspäivä"
-    }
+    assert restore_field_names(
+        {"tarkastus_paiva", "tarkastuspaiva"}, ["Kirjaa tarkastusPäivä ja tarkastuspäivä"]
+    ) == {"tarkastus_paiva": "tarkastus_päivä", "tarkastuspaiva": "tarkastuspäivä"}
 
 
 def test_an_older_spelling_does_not_claim_a_second_field():

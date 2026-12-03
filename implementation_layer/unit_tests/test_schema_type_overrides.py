@@ -999,6 +999,49 @@ def test_a_rule_after_a_whole_task_scope_or_another_instruction_still_counts(tas
     assert _overridden(task, invoice_date="date") == {"invoice_date": ("str", None)}
 
 
+def test_a_format_for_all_dates_is_read_from_the_clause_that_sets_it():
+    task = "Order date: YYYY-MM-DD; use DD/MM/YYYY for all dates"
+
+    assert _overridden(task, order_date="date", delivery_date="date") == {
+        "order_date": ("date", "%Y-%m-%d"),
+        "delivery_date": ("date", "%d/%m/%Y"),
+    }
+
+
+def test_a_rule_about_all_dates_does_not_name_a_field_called_date():
+    task = "- Date (DD/MM/YYYY)\n- Due date\n\nKeep all dates exactly as written.\n"
+
+    assert _overridden(task, date="date", due_date="date") == {
+        "date": ("date", "%d/%m/%Y"),
+        "due_date": ("str", None),
+    }
+
+
+def test_a_format_before_the_name_of_a_field_typed_date_is_its_format():
+    task = "Use DD/MM/YYYY for the deadline. Keep all other dates as written."
+
+    assert _overridden(task, deadline="date", order_date="date") == {
+        "deadline": ("date", "%d/%m/%Y"),
+        "order_date": ("str", None),
+    }
+
+
+@pytest.mark.parametrize(
+    ("task", "kept"),
+    [
+        ("## Line items\n- Product\n- Keep dates as written.\n", False),
+        ("Shipments:\n- Keep dates as written.\n", False),
+        ("Shipments:\n- Carrier\n\nKeep dates as written.\n", True),
+        ("Rules:\n- Keep dates as written.\n", True),
+        ("## Output format\nKeep dates as written.\n", True),
+    ],
+)
+def test_a_rule_under_a_section_about_one_part_is_no_rule_for_every_date(task, kept):
+    expected = ("str", None) if kept else ("date", None)
+
+    assert _overridden(task, invoice_date="date") == {"invoice_date": expected}
+
+
 @pytest.mark.xfail(strict=True, reason="known limit: the item's next line is about the source")
 def test_known_limit_a_following_line_about_the_source_gives_its_format():
     task = (

@@ -354,6 +354,19 @@ def field_key(name: str) -> str:
     return re.sub(r"[^a-z0-9]+", "_", folded).strip("_")
 
 
+def _refuse_reserved_key(key: str) -> None:
+    """Refuse a key Pydantic will not take as a field of the extraction model.
+
+    Pydantic refuses "model_dump" and "model_validate" there and reads
+    "model_config" as settings: say so where the name is given ("modelDump" has
+    this key too), not when the model is built.
+    """
+    if key == "model_config" or (
+        key.startswith(("model_dump", "model_validate")) and hasattr(BaseModel, key)
+    ):
+        raise ValueError(f"field_name {key!r} is reserved by Pydantic; rename the field")
+
+
 class FieldSpec(BaseModel):
     """Specification for a single field to extract."""
 
@@ -396,13 +409,7 @@ class FieldSpec(BaseModel):
         v2 = field_key(v)
         if not re.match(r"^[a-z][a-z0-9_]*$", v2 or ""):
             raise ValueError("field_name must be snake_case and start with a letter")
-        # Pydantic refuses "model_dump" or "model_validate" as a field of the
-        # extraction model, and drops "model_config": say so here, where the
-        # name is given ("modelDump" has this key too).
-        if v2 == "model_config" or (
-            v2.startswith(("model_dump", "model_validate")) and hasattr(BaseModel, v2)
-        ):
-            raise ValueError(f"field_name {v2!r} is reserved by Pydantic; rename the field")
+        _refuse_reserved_key(v2)
         return v2
 
     @field_validator("enum")
@@ -684,7 +691,23 @@ def _sanitize_field_name(name: str, fallback: str = "records") -> str:
         field_name = fallback
     if not re.match(r"^[a-z]", field_name):
         field_name = f"{fallback}_{field_name}".strip("_")
+    _refuse_reserved_key(field_name)
     return field_name
+
+
+def _same_written_name(first: str, second: str) -> bool:
+    """Whether two names with one key differ only in case and separators.
+
+    "lineItems" and "line_items" name one thing; "Maße" and "Masse" are two
+    words that fold to one key.
+    """
+
+    def letters(name: str) -> str:
+        return "".join(
+            char for char in unicodedata.normalize("NFC", name).lower() if char.isalnum()
+        )
+
+    return letters(first) == letters(second)
 
 
 def _ensure_no_list_dict_fields(requirements: ExtractionRequirements, *, context: str) -> None:
@@ -710,9 +733,20 @@ def _create_parent_with_nested_list_model(
     for child in children:
         ChildModel = create_extraction_model(child.requirements)  # noqa: N806
         if child.container_name in combined_fields:
-            # A parent field with the collection's key ("lineItems" beside the
+            # A list field with the collection's key ("lineItems" beside the
             # collection "line_items") is the collection parsed twice: the
             # collection replaces it, as it always replaced a field of its name.
+            # A single value ("Masse" beside the collection "Maße") is another
+            # field, which one key cannot hold.
+            parent_field = next(
+                (f for f in parent_requirements.fields if f.field_name == child.container_name),
+                None,
+            )
+            if parent_field is None or not parent_field.field_type.startswith("list"):
+                raise ValueError(
+                    f"Parent field and repeated collection get the same key "
+                    f"{child.container_name!r} (see field_key); rename one of them"
+                )
             print(
                 f"  Parent field '{child.container_name}' has the key of a repeated "
                 "collection; the collection replaces it"
@@ -749,8 +783,10 @@ def _resolve_child_containers(analysis: StructureAnalysis) -> list[ChildContaine
     Uses ``analysis.child_containers`` when the detector populated it, otherwise
     falls back to the legacy single-child fields for backward compatibility.
     Container names become keys (see :func:`field_key`) and are de-duplicated
-    (preserving order), so any number of distinct collections is supported; two
-    names with one key ("lineItems", "line_items") name one collection.
+    (preserving order), so any number of distinct collections is supported. Two
+    names that differ only in case and separators ("lineItems", "line_items")
+    name one collection; two words that fold to one key ("Maße", "Masse") are
+    refused.
     """
     raw_containers = list(analysis.child_containers)
     if not raw_containers:
@@ -766,12 +802,17 @@ def _resolve_child_containers(analysis: StructureAnalysis) -> list[ChildContaine
         ]
 
     specs: list[ChildContainerSpec] = []
-    seen: set[str] = set()
+    seen: dict[str, str] = {}
     for spec in raw_containers:
         cname = _sanitize_field_name(spec.container_name, fallback="records")
         if cname in seen:
+            if not _same_written_name(seen[cname], spec.container_name):
+                raise ValueError(
+                    f"Collections {seen[cname]!r} and {spec.container_name!r} get the same "
+                    f"key {cname!r} (see field_key); rename one of them"
+                )
             continue
-        seen.add(cname)
+        seen[cname] = spec.container_name
         specs.append(
             ChildContainerSpec(
                 container_name=cname,
@@ -1630,9 +1671,12 @@ def _label_re(field_name: str) -> re.Pattern[str]:
     # not a line break.
     separator = "(?:['’]s)?(?:[^\\S\\r\\n]|[_\\-])*"
     words = [re.escape(word) for word in field_name.split("_") if word]
-    # The last word may be plural: "the order dates" names ``order_date``.
+    # The last word of a longer name may be plural: "the order dates" names
+    # ``order_date``. A one-word name may not: "Keep all dates as written" is
+    # about every date, not about a field called ``date``.
+    plural = r"(?:e?s)?" if len(words) > 1 else ""
     return re.compile(
-        r"(?<![A-Za-z0-9_])" + separator.join(words) + r"(?:e?s)?(?![A-Za-z0-9_])",
+        r"(?<![A-Za-z0-9_])" + separator.join(words) + plural + r"(?![A-Za-z0-9_])",
         re.IGNORECASE,
     )
 
@@ -1704,7 +1748,9 @@ def _clause_end(text: str, start: int, limit: int) -> int:
     return limit
 
 
-def _field_specific_contexts(field_names: list[str], original_text: str) -> dict[str, list[str]]:
+def _field_specific_contexts(
+    field_names: list[str], original_text: str, date_fields: frozenset[str] = frozenset()
+) -> dict[str, list[str]]:
     """The task text about each field, the most specific first.
 
     The requirements LLM may summarize field descriptions, so an explicit
@@ -1727,10 +1773,10 @@ def _field_specific_contexts(field_names: list[str], original_text: str) -> dict
     followed by a format ("Use the format DD.MM.YYYY" beside a ``format``
     field) names the format; neither is about another field. A name after a
     preposition is a reference ("next to the Total", "the start date of the
-    project") and ends nothing. A format just before a date field's name is
-    that field's ("Use DD/MM/YYYY for the order date and YYYY-MM-DD for the
-    delivery date"). The text is matched with letters in ASCII (see
-    :func:`field_key`).
+    project") and ends nothing. A format just before the name of a date field
+    (one in ``date_fields`` or with a date word in its name) is that field's
+    ("Use DD/MM/YYYY for the order date and YYYY-MM-DD for the delivery date").
+    The text is matched with letters in ASCII (see :func:`field_key`).
 
     Known limits, which need the sentence's meaning:
 
@@ -1793,7 +1839,7 @@ def _field_specific_contexts(field_names: list[str], original_text: str) -> dict
     # Where a date field's own format is written before its name.
     leads: dict[_Mention, int] = {}
     for mention in mentions:
-        if _has_date_keyword(mention.field_name, in_name=True):
+        if mention.field_name in date_fields or _has_date_keyword(mention.field_name, in_name=True):
             start, prefix = before(mention)
             found = _FORMAT_LEAD_RE.search(prefix)
             if found:
@@ -1877,8 +1923,12 @@ def _field_specific_contexts(field_names: list[str], original_text: str) -> dict
 
 
 def _detect_global_date_format(text: str) -> str | None:
-    """Return a format only when the task explicitly scopes it to all dates."""
-    for clause in re.split(r"(?<=[.!?])\s+|\n", text):
+    """Return a format only when the task explicitly scopes it to all dates.
+
+    The format is read from the clause that scopes it: in "Order date:
+    YYYY-MM-DD; use DD/MM/YYYY for all dates" it is DD/MM/YYYY.
+    """
+    for clause in re.split(r"(?<=[.!?])\s+|\n|;", text):
         if _GLOBAL_DATE_FORMAT_SCOPE_RE.search(clause):
             detected = _detect_date_format(clause)
             if detected:
@@ -2001,6 +2051,86 @@ _NEGATED_INTRO_RE = re.compile(r"^[^:]*:")
 _INTRODUCES_RE = re.compile(r"\b(?:following|these|this|below)(?:\s+\w+)?\s*:$")
 
 
+# A section heading: "## Line items", or a line that is only a label and a colon
+# ("Line items:", "**Rules:**"). A list item ending in a colon ("- Delivery
+# date:") is a field, not a section.
+_MARKDOWN_HEADING_RE = re.compile(r"^\s*#{1,6}\s+(.+?)\s*#*\s*$")
+_LABEL_HEADING_RE = re.compile(
+    r"^(?:\*\*|__)?([^\s:\-*+#][^:]{0,58}?)(?:\*\*|__)?\s*:\s*(?:\*\*|__)?\s*$"
+)
+# Headings of a section about the whole task, letters in ASCII.
+_WHOLE_TASK_SECTION_WORDS = frozenset(
+    {
+        "all",
+        "constraints",
+        "document",
+        "documents",
+        "extraction",
+        "field",
+        "fields",
+        "format",
+        "formats",
+        "formatting",
+        "general",
+        "global",
+        "guidelines",
+        "header",
+        "headers",
+        "important",
+        "instruction",
+        "instructions",
+        "note",
+        "notes",
+        "output",
+        "overall",
+        "requirements",
+        "rule",
+        "rules",
+        "task",
+        "top",
+        # Finnish
+        "huom",
+        "huomiot",
+        "kentat",
+        "muoto",
+        "ohje",
+        "ohjeet",
+        "saannot",
+        "tehtava",
+        "vaatimukset",
+        "yleiset",
+        "yleista",
+    }
+)
+
+
+def _sentences_for_every_date(text: str) -> list[str]:
+    """The sentences of ``text`` that are not under a section about one part.
+
+    A rule under "## Line items" or "Shipments:" is about that collection, and
+    the parent's parse reads the whole task, so it is no rule for every date. A
+    section about the whole task ("Rules:", "## Output format") is. A label
+    heading ends at a blank line; a Markdown heading at the next heading.
+    """
+    sentences: list[str] = []
+    scoped = False
+    label = False
+    for line in text.splitlines():
+        heading = _MARKDOWN_HEADING_RE.match(line) or _LABEL_HEADING_RE.match(line)
+        if heading:
+            words = set(re.findall(r"[a-z]+", heading.group(1)))
+            scoped = not words & _WHOLE_TASK_SECTION_WORDS
+            label = heading.re is _LABEL_HEADING_RE
+            continue
+        if not line.strip():
+            if label:
+                scoped = label = False
+            continue
+        if not scoped:
+            sentences.extend(_KEEP_SENTENCE_SPLIT_RE.split(line))
+    return sentences
+
+
 def _negated_before(clause: str, position: int) -> bool:
     """Whether a negation governs the words at ``position`` of ``clause``."""
     segments = clause[:position].split(",")
@@ -2036,9 +2166,9 @@ def _keep_dates_rule(text: str) -> frozenset[str]:
 
     Known limits: a singular "date" ("Keep the date as written") and dates
     joined to other words ("Keep dates and amounts as written") are no rule;
-    and a rule under one child collection's heading, in a sentence that does
-    not name the scope, covers the parent's dates as well, since the parent's
-    parse reads the whole task.
+    and a rule scoped to one part of the document, in the sentence or by its
+    section heading ("## Line items", "Shipments:"), is no rule for that part
+    either, since the parent's parse reads the whole task.
     """
     covered: set[str] = set()
 
@@ -2046,7 +2176,7 @@ def _keep_dates_rule(text: str) -> frozenset[str]:
         covered.add("*" if not qualifier or qualifier in _ALL_DATES_WORDS else qualifier)
 
     folded = _fold_letters(text).lower().replace("’", "'")
-    for sentence in _KEEP_SENTENCE_SPLIT_RE.split(folded):
+    for sentence in _sentences_for_every_date(folded):
         if _detect_date_format(sentence) or _ISO_RE.search(sentence):
             continue
         if _KEEP_SCOPE_RE.search(sentence):
@@ -2228,7 +2358,11 @@ def _apply_type_overrides(requirements: ExtractionRequirements, original_text: s
     global_date_format = _detect_global_date_format(original_text)
     keep_dates_rule = _keep_dates_rule(original_text)
     contexts = _field_specific_contexts(
-        [field.field_name for field in requirements.fields], original_text
+        [field.field_name for field in requirements.fields],
+        original_text,
+        date_fields=frozenset(
+            field.field_name for field in requirements.fields if field.field_type == "date"
+        ),
     )
 
     for field in requirements.fields:

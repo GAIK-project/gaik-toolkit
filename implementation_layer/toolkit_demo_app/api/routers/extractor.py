@@ -29,7 +29,7 @@ from typing import Any
 
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from fastapi.concurrency import run_in_threadpool
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 try:
     from utils import validate_file_size
@@ -343,15 +343,21 @@ async def extract_data(request: ExtractRequest):
                     detail=f"These fields get the same name in the schema: {listed}. "
                     "Rename one of them.",
                 )
-            field_specs = [
-                FieldSpec(
-                    field_name=name,
-                    field_type="str",
-                    description=desc,
-                    required=False,
-                )
-                for name, desc in request.fields.items()
-            ]
+            field_specs = []
+            for name, desc in request.fields.items():
+                try:
+                    field_specs.append(
+                        FieldSpec(
+                            field_name=name, field_type="str", description=desc, required=False
+                        )
+                    )
+                except ValidationError as e:
+                    # A name without a letter to start its key ("123", "名前") or a key
+                    # Pydantic reserves ("modelConfig"): the caller can rename it.
+                    reason = e.errors()[0].get("msg", "invalid name").removeprefix("Value error, ")
+                    raise HTTPException(
+                        status_code=400, detail=f'Field "{name}" cannot be used: {reason}.'
+                    ) from e
             try:
                 requirements = ExtractionRequirements(
                     use_case_name="DynamicExtraction",

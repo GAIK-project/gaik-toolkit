@@ -175,7 +175,10 @@ reserves (`model_dump`, `model_validate`, `model_config`) are refused as well.
 A date field gets the output format written in its own line or clause of the
 task, then a format the task gives for all dates. A task-level rule to keep
 dates as written ("Preserve original wording, dimensions, dates, and labels",
-"Keep all dates as written") keeps the other date fields as text.
+"Keep all dates as written") keeps the other date fields as text. A rule
+scoped to one part of the document ("For shipments only, ...", or under a
+"## Line items" heading) is not applied, since the parent's fields would get it
+too.
 
 ### Configuration
 

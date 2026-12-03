@@ -117,3 +117,70 @@ def test_a_collection_name_gets_the_same_key():
     assert _sanitize_field_name("Rivitiedot ääniraportista") == "rivitiedot_aaniraportista"
     assert _sanitize_field_name("lineItems") == "line_items"
     assert _sanitize_field_name("名前") == "records"
+
+
+def _analysis(*names: str):
+    from gaik.software_components.extractor.schema import ChildContainerSpec, StructureAnalysis
+
+    return StructureAnalysis(
+        structure_type="parent_with_nested_list",
+        parent_container_name="",
+        parent_description="",
+        item_description="",
+        reasoning="test",
+        child_containers=[
+            ChildContainerSpec(container_name=name, container_description=name) for name in names
+        ],
+    )
+
+
+def test_two_spellings_of_one_collection_name_one_collection():
+    from gaik.software_components.extractor.schema import _resolve_child_containers
+
+    specs = _resolve_child_containers(_analysis("lineItems", "line_items"))
+    assert [spec.container_name for spec in specs] == ["line_items"]
+
+
+def test_two_collections_whose_words_fold_to_one_key_are_refused():
+    from gaik.software_components.extractor.schema import _resolve_child_containers
+
+    with pytest.raises(ValueError, match="same key 'masse'"):
+        _resolve_child_containers(_analysis("Maße", "Masse"))
+
+
+def test_a_collection_name_pydantic_reserves_is_refused():
+    with pytest.raises(ValueError, match="reserved by Pydantic"):
+        _sanitize_field_name("modelConfig")
+
+
+def _parent_with(field_type: str):
+    from gaik.software_components.extractor.schema import (
+        ChildRequirements,
+        _create_parent_with_nested_list_model,
+    )
+
+    parent = ExtractionRequirements(
+        use_case_name="t",
+        fields=[FieldSpec(field_name="Masse", field_type=field_type, description="x")],
+    )
+    child = ChildRequirements(
+        container_name=_sanitize_field_name("Maße"),
+        container_description="rows",
+        requirements=ExtractionRequirements(
+            use_case_name="rows",
+            fields=[FieldSpec(field_name="width", field_type="str", description="w")],
+        ),
+    )
+    return _create_parent_with_nested_list_model(parent_requirements=parent, children=[child])
+
+
+def test_a_parent_value_and_a_collection_with_one_key_are_refused():
+    with pytest.raises(ValueError, match="same key 'masse'"):
+        _parent_with("str")
+
+
+def test_a_parent_list_with_a_collections_key_is_that_collection():
+    model = _parent_with("list[str]")
+    assert list(model.model_fields) == ["masse"]
+    (row_model,) = model.model_fields["masse"].annotation.__args__
+    assert list(row_model.model_fields) == ["width"]

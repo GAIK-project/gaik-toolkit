@@ -16,8 +16,10 @@ from pydantic import BaseModel
 
 try:
     from gaik.software_components.extractor import field_key as _gaik_field_key
+    from gaik.software_components.extractor.schema import _split_camel_case
 except ImportError:  # a gaik release without field_key
     _gaik_field_key = None
+    _split_camel_case = None
 
 MAX_PHRASE_WORDS = 8
 _SPLIT = re.compile(r"[.\n:;,()!?/|•]+")
@@ -72,6 +74,10 @@ def restore_field_names(names: set[str], texts: list[str]) -> dict[str, str]:
                     key = field_key("_".join(phrase))
                     if key in wanted:
                         keys: tuple[str, ...] = (key,)
+                        if _split_camel_case:
+                            # The label keeps the word break the key has, so
+                            # "tarkastusPäivä" and "tarkastuspäivä" stay two names.
+                            restored = _snake([_split_camel_case(word) for word in phrase])
                     else:
                         keys = (_generator_name(restored), _ascii_name(restored))
                     for key in keys:

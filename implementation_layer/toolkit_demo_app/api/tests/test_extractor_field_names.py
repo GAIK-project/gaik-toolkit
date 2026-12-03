@@ -53,3 +53,13 @@ def test_the_bad_request_names_the_fields_that_share_a_key(monkeypatch, fields, 
         _extract(monkeypatch, fields)
     assert caught.value.status_code == 400
     assert named in caught.value.detail
+
+
+@pytest.mark.parametrize("name", ["123", "modelConfig"])
+def test_a_name_that_cannot_be_a_key_is_a_bad_request(monkeypatch, name):
+    if name == "modelConfig" and extractor.field_key("modelConfig") != "model_config":
+        pytest.skip("the installed gaik has no field_key yet")
+    with pytest.raises(HTTPException) as caught:
+        _extract(monkeypatch, {name: "A field", "total": "Total"})
+    assert caught.value.status_code == 400
+    assert f'"{name}"' in caught.value.detail
