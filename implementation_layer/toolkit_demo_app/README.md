@@ -160,7 +160,8 @@ transcription `DEMO_TRANSCRIPTION_MODELS` (default
 `gpt-4o-transcribe,gpt-4o-mini-transcribe,whisper-1,whisper`).
 Another name is refused with a 422, which lists the names that work, before any model call.
 The Report Writer (v1) takes of those only the names gaik's Transcriber runs (its
-`ALLOWED_TRANSCRIPTION_MODELS` less `whisper_local`), on a user's own key too.
+`ALLOWED_TRANSCRIPTION_MODELS` less `whisper_local` and the `whisper` alias of
+`whisper-1`), on a user's own key too.
 
 Gemini on Vertex AI: the demo names the location for gaik, `GOOGLE_CLOUD_LOCATION` or by
 default the EU multi-region `eu`, so requests stay there. A model the location does not

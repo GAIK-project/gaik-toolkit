@@ -80,9 +80,11 @@ def transcription_models() -> list[str]:
 def transcriber_names() -> frozenset[str]:
     """The names gaik's Transcriber takes as ``transcription_model``
     (``ALLOWED_TRANSCRIPTION_MODELS``), less ``whisper_local``, which needs an endpoint
-    and key the report runs do not pass. The Transcriber refuses any other name, a
-    deployment name too, but only once it transcribes. Empty where gaik's transcriber
-    cannot be imported, so that nothing named is taken while the model list still loads.
+    and key the report runs do not pass, and ``whisper``, its alias that runs as
+    ``whisper-1`` does (on Azure both run the configured deployment), so one name stands
+    for it. The Transcriber refuses any other name, a deployment name too, but only once
+    it transcribes. Empty where gaik's transcriber cannot be imported, so that nothing
+    named is taken while the model list still loads.
     """
     try:
         from gaik.software_components.transcriber.transcriber import (
@@ -90,7 +92,7 @@ def transcriber_names() -> frozenset[str]:
         )
     except ImportError:
         return frozenset()
-    return frozenset(ALLOWED_TRANSCRIPTION_MODELS) - {"whisper_local"}
+    return frozenset(ALLOWED_TRANSCRIPTION_MODELS) - {"whisper_local", "whisper"}
 
 
 def transcriber_models() -> list[str]:
