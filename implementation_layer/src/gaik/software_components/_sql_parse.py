@@ -403,14 +403,15 @@ def _lost_in_render(tree: exp.Expression, dialect: str) -> exp.Expression | None
 
 def _source_arguments(
     node: exp.Expression, written_calls: Sequence[tuple[int, int, tuple]]
-) -> tuple:
+) -> tuple | None:
     """The lost one-token arguments of the written call ``node`` comes from.
 
     That call is the innermost one around every token a node of ``node`` comes from.
+    ``None`` when no node of ``node`` has a position, as in ``string_agg(NULL, NULL)``.
     """
     starts = [n.meta["start"] for n in node.walk() if isinstance(n.meta.get("start"), int)]
     if not starts:
-        return ()
+        return None
     first, last = min(starts), max(starts)
     around = [call for call in written_calls if call[0] <= first and last <= call[1]]
     if not around:
@@ -418,19 +419,46 @@ def _source_arguments(
     return min(around, key=lambda call: call[1] - call[0])[2]
 
 
-def _written(arg: exp.Expression, source: tuple) -> bool:
-    """Whether ``arg`` is written in the query, not added by sqlglot."""
+def _written(arg: exp.Expression, source: tuple | None) -> bool:
+    """Whether ``arg`` is written in the query, not added by sqlglot.
+
+    A ``NULL``, ``TRUE`` or ``FALSE`` is written when the call has one among its
+    written arguments, or when no node of the call has a position to find it by.
+    """
     if any(isinstance(node.meta.get("start"), int) for node in arg.walk()):
         return True
+    if source is None:
+        return type(arg) in _KEYWORDS.values()
     return any(_KEYWORDS.get(kind) is type(arg) for kind, _ in source)
 
 
-def _rewritten_word(source: tuple, dialect: str) -> bool:
-    """Whether the call was written with a string, or a quoted name a bare word changes."""
+def _rewritten_word(source: tuple | None, dialect: str) -> bool:
+    """Whether the call was written with a string, or a quoted name a bare word changes.
+
+    Postgres reads a bare word folded to lower case and some bare words as session
+    details (``user``), so every quoted name counts. DuckDB keeps a bare word's
+    meaning only for a plain name: ``"origin-offsets"`` comes out as a subtraction.
+    """
     return any(
-        kind != TokenType.IDENTIFIER or (dialect == "postgres" and text != text.lower())
-        for kind, text in source
+        kind != TokenType.IDENTIFIER or dialect != "duckdb" or not _plain_name(text, dialect)
+        for kind, text in source or ()
         if kind in _QUOTED
+    )
+
+
+def _plain_name(text: str, dialect: str) -> bool:
+    """Whether ``text`` written bare reads as the one name ``text`` in ``dialect``."""
+    try:
+        tokens = Dialect.get_or_raise(dialect).tokenize(text)
+    except Exception:
+        return False
+    return (
+        len(tokens) == 1
+        and tokens[0].token_type == TokenType.VAR
+        and tokens[0].text == text
+        and text.isascii()
+        and text.replace("_", "a").isalnum()
+        and not text[0].isdigit()
     )
 
 
@@ -535,7 +563,13 @@ def _stands_alone(rendered: str | None, dialect: str) -> bool:
 
 
 def _in_context(call: exp.Expression) -> exp.Expression:
-    """The call with the clauses around it that change how it renders."""
-    while isinstance(call.parent, (exp.WithinGroup, exp.Filter, exp.Window)):
+    """The call with the clauses around it that change how it renders.
+
+    Only the call a clause wraps: a function in a window's ``PARTITION BY`` renders
+    on its own.
+    """
+    while call.arg_key == "this" and isinstance(
+        call.parent, (exp.WithinGroup, exp.Filter, exp.Window)
+    ):
         call = call.parent
     return call

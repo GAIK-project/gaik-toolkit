@@ -27,6 +27,7 @@ from gaik.software_components.tabular_agent.sql_safety import (  # noqa: E402
 from gaik.software_components.tabular_agent.sql_safety import (  # noqa: E402
     validate_read_only as validate_duckdb,
 )
+from sqlglot import exp  # noqa: E402
 from sqlglot.dialects.dialect import Dialect  # noqa: E402
 
 # Whether the installed sqlglot is its compiled build (sqlglot[c]).
@@ -371,6 +372,12 @@ def test_postgres_keeps_arguments_sqlglot_rewrites(sqlglot_build, sql):
         # NULL, TRUE and FALSE carry no position in sqlglot's tree.
         ("SELECT string_agg(name, ',', NULL) FROM orders", "LISTAGG(name, ',')"),
         ("SELECT string_agg(name, ',', TRUE) FROM orders", "LISTAGG(name, ',')"),
+        ("SELECT string_agg(NULL, NULL, NULL) FROM orders", "LISTAGG(NULL, NULL)"),
+        # Bare, the quoted name would read as a subtraction.
+        (
+            "SELECT time_bucket(INTERVAL '1 day', ts, \"origin-offsets\") FROM orders",
+            "TIME_BUCKET(INTERVAL '1' DAY, ts, ORIGIN-OFFSETS)",
+        ),
     ],
 )
 def test_duckdb_refuses_an_argument_the_render_loses(sqlglot_build, sql, runs_as):
@@ -395,6 +402,12 @@ def test_duckdb_refuses_an_argument_the_render_loses(sqlglot_build, sql, runs_as
             "DATE_BIN('15 minutes', ts, ORIGIN)",
         ),
         ("SELECT string_agg(name, ',', NULL) FROM orders", "STRING_AGG(name, ',')"),
+        ("SELECT string_agg(NULL, NULL, NULL) FROM orders", "STRING_AGG(NULL, NULL)"),
+        # A bare USER is the session user, not the column "user".
+        (
+            "SELECT date_bin('15 minutes', ts, \"user\") FROM orders",
+            "DATE_BIN('15 minutes', ts, USER)",
+        ),
         (
             "SELECT region, sum(round(amount, 1, 2)) OVER (PARTITION BY region) FROM orders",
             "ROUND(amount, 1)",
@@ -473,7 +486,6 @@ def test_duckdb_still_accepts_these_calls_written_right(sqlglot_build, sql):
         "SELECT string_agg(name, ','), string_agg(name, ', ' ORDER BY ts) FROM orders",
         "SELECT split_part(name, ',', 1), make_date(2024, 1, 1), round(amount, 2) FROM orders",
         "SELECT date_bin('15 minutes', ts, origin) FROM orders",
-        "SELECT date_bin('15 minutes', ts, \"origin\") FROM orders",
         "SELECT coalesce(amount, NULL), nullif(amount, NULL), jsonb_set(doc, '{a}', '1', TRUE) "
         "FROM orders",
         "SELECT date_part('epoch', ts), extract(epoch FROM ts), age(ts, ts) FROM orders",
@@ -501,6 +513,22 @@ def test_a_long_list_is_checked_in_a_bounded_number_of_renders(monkeypatch):
     renders.clear()
     validate_duckdb(f"SELECT [{ids}] AS ids FROM orders")
     assert len(renders) < 20
+
+
+def test_a_function_in_partition_by_renders_without_its_window(monkeypatch):
+    rendered = []
+    render = _sql_parse._render
+
+    def recorded(tree, dialect):
+        rendered.append(tree)
+        return render(tree, dialect)
+
+    monkeypatch.setattr(_sql_parse, "_render", recorded)
+    validate_pg("SELECT sum(amount) OVER (PARTITION BY lower(name), upper(name)) FROM orders")
+    windows = [tree for tree in rendered if isinstance(tree, exp.Window)]
+    # Only sum(), which the window wraps, is rendered with it.
+    assert windows and all(isinstance(window.this, exp.Sum) for window in windows)
+    assert any(isinstance(tree, exp.Lower) for tree in rendered)
 
 
 def test_both_builds_validate_a_plain_query(sqlglot_build):
