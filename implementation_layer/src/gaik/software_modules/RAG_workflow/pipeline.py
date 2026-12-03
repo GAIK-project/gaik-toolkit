@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
+from gaik.observability import module_span
 from gaik.software_components.config import get_openai_config
 from gaik.software_components.input_limits import InputLimits
 from gaik.software_components.RAG.answer_generator import AnswerGenerator
@@ -159,6 +160,7 @@ class RAGWorkflow:
             last_n=last_n,
         )
 
+    @module_span("RAGWorkflow", "index_documents")
     def index_documents(
         self,
         file_paths: list[str | Path],
@@ -205,12 +207,14 @@ class RAGWorkflow:
         stream: bool | None = None,
     ) -> RAGWorkflowResult:
         """Retrieve relevant chunks and generate an answer."""
-        documents = self.retriever.search(
-            query,
-            top_k=top_k,
-            score_threshold=score_threshold,
-            filters=filters,
-            include_scores=include_scores,
-        )
-        answer = self.answer_generator.generate(query, documents, stream=stream)
+        with module_span("RAGWorkflow", "ask") as run:
+            documents = self.retriever.search(
+                query,
+                top_k=top_k,
+                score_threshold=score_threshold,
+                filters=filters,
+                include_scores=include_scores,
+            )
+            # A streamed answer is read after this method returns: its call is still the run's.
+            answer = run.stream(self.answer_generator.generate(query, documents, stream=stream))
         return RAGWorkflowResult(answer=answer, documents=documents)

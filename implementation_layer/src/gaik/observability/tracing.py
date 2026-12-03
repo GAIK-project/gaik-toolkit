@@ -3,17 +3,27 @@
 Each instrumented model call becomes one ``chat <model>`` span (``embeddings
 <model>`` for an embedding call) with the OpenTelemetry GenAI names
 (``gen_ai.*``) and gaik's own (``gaik.*``): which component made the call, the
-provider, model and settings, tokens, an estimated cost and a configuration
-version. The settings are the ones the request carries: the code that sends it
-reports them with ``record_request``, after the provider's own adjustments (a
-temperature a reasoning model drops is left out), and the tokens the response
-reports with ``record_response``. Only lengths of the input and output are
-recorded, never their text, and an error is recorded by its type, never its
-message.
+software module it was made for, if any, the provider, model and settings,
+tokens, an estimated cost and a configuration version. The settings are the
+ones the request carries: the code that sends it reports them with
+``record_request``, after the provider's own adjustments (a temperature a
+reasoning model drops is left out), and the tokens the response reports with
+``record_response``. Only lengths of the input and output are recorded, never
+their text, and an error is recorded by its type, never its message.
 
 Clients from ``create_llm_client()`` make these spans for every call (see
 ``gaik.software_components.llm.traced_client``); a component that opens its own
-``llm_span`` around a call gets that span alone.
+``llm_span`` around a call gets that span alone. A client does not know which
+component called it: a component that has no ``llm_span`` of its own names
+itself with ``component_scope``.
+
+A software module's run is one ``<module>.<operation>`` span (``module_span``),
+with the module's name, the operation and gaik's version. The model calls made
+during the run nest under it, so a run is one trace, and each carries the
+module's name (``gaik.module.name``). A run ends when the module's method
+returns. A streamed answer is read after that: its model call still names the
+module and belongs to the run's trace, but starts after the run's span has
+ended, so the run's duration does not include the streaming.
 
 Enabled by the standard environment variables:
 
@@ -60,9 +70,10 @@ import json
 import logging
 import os
 import threading
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Generator, Iterator, Mapping
 from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
+from functools import wraps
 from typing import Any
 
 from .pricing import lookup_price
@@ -97,6 +108,12 @@ _CACHE_ATTRIBUTES = {
 
 #: The open ``llm_span`` of this thread or task, for ``record_request``.
 _current_call: ContextVar[LLMCallSpan | None] = ContextVar("gaik_llm_call", default=None)
+
+#: The module run open in this thread or task; its calls carry the module's name.
+_current_run: ContextVar[ModuleRun | None] = ContextVar("gaik_module_run", default=None)
+
+#: The component the calls of this thread or task are made for, where a call does not say.
+_current_component: ContextVar[str | None] = ContextVar("gaik_component", default=None)
 
 #: gaik's provider names mapped to the GenAI convention's well-known values.
 _GEN_AI_PROVIDER = {
@@ -500,9 +517,12 @@ def start_llm_span(
 
     The span is not made current: wrap each piece of the call in
     ``LLMCallSpan.active()``, then call ``fail`` on an error and always ``end``.
-    ``component`` may be ``None`` when the caller does not know it; the
-    attribute is then left out.
+    ``component`` may be ``None`` when the caller does not know it: the span
+    then names the component of the ``component_scope`` it is made in, and
+    leaves the attribute out when there is none.
     """
+    if component is None:
+        component = _current_component.get()
     identity = {
         "component": component,
         "version": _gaik_version(),
@@ -514,6 +534,285 @@ def start_llm_span(
     # The price table holds text-model rates; audio models would match them by prefix.
     call._priced = operation in ("chat", "embeddings")
     return call
+
+
+@contextmanager
+def component_scope(component: str) -> Iterator[None]:
+    """Name the component the model calls in the block are made for.
+
+    For a component that calls its ``ProviderClient`` without an ``llm_span``
+    of its own: the client's span cannot know who called it, and takes the
+    name from here. A call that names its component keeps its own name. Also a
+    decorator: ``@component_scope("DraftReviewer")``, for a plain function or
+    method only (see ``module_span``). Makes no span, and threads the block
+    starts do not inherit it. A streamed call (``chat_stream``) takes the name
+    in force when the stream is first read, not when the call is made: read
+    the stream inside the block.
+    """
+    token = _current_component.set(component)
+    try:
+        yield
+    finally:
+        _current_component.reset(token)
+
+
+class ModuleRun:
+    """Handle for an open ``module_span``: one run of a software module."""
+
+    def __init__(self, span: Any, module: str, operation: str) -> None:
+        self._span = span
+        self._module = module
+        self._operation = operation
+        self._recorded = _is_recording(span)
+        self._in_trace = _in_a_trace(span)
+        self._guard = threading.Lock()
+        self._ended = False
+        self._entered = 0  # the ``active`` blocks open now, in any thread
+
+    @property
+    def module(self) -> str:
+        """The module's name, as its calls carry it."""
+        return self._module
+
+    @property
+    def ended(self) -> bool:
+        """Whether the run's span has ended."""
+        return self._ended
+
+    @property
+    def in_use(self) -> bool:
+        """Whether the run is current somewhere right now: calls made there are its calls.
+
+        True inside the block that opened it, in a thread bound to it and while
+        a stream it passed on produces a chunk. False afterwards, also in a
+        context that was copied while the run was open and still holds it.
+        """
+        return self._entered > 0
+
+    @property
+    def recorded(self) -> bool:
+        """Whether the run's span was kept when the run started."""
+        return self._recorded
+
+    @property
+    def in_trace(self) -> bool:
+        """Whether the run's span belongs to a trace, kept or not.
+
+        Also true for a span the application's sampler dropped: what the run
+        hands to threads and streams must stay in that trace, to be dropped
+        with it and not start traces of its own. False while tracing is off.
+        """
+        return self._in_trace
+
+    @property
+    def recording(self) -> bool:
+        """Whether the run's span is kept, and has not ended."""
+        return _is_recording(self._span)
+
+    @contextmanager
+    def active(self) -> Iterator[ModuleRun]:
+        """Make this the current run, and its span the current span, inside the block.
+
+        Model calls made in the block carry the module's name and nest under
+        the run's span, also after that span has ended. The block's exception
+        passes through unchanged and unrecorded; ``fail`` records it.
+        """
+        token = _current_run.set(self)
+        with self._guard:
+            self._entered += 1
+        scope = _current(self._span)
+        try:
+            scope.__enter__()
+        except Exception:
+            logger.debug("gaik tracing could not make a run's span current", exc_info=True)
+            scope = None
+        try:
+            yield self
+        except BaseException as exc:
+            _leave(scope, exc)
+            raise
+        else:
+            _leave(scope, None)
+        finally:
+            with self._guard:
+                self._entered -= 1
+            _current_run.reset(token)
+
+    def bind(self, fn: Callable[..., Any]) -> Callable[..., Any]:
+        """``fn`` as part of this run, for a thread the run's own thread starts.
+
+        A thread does not inherit the run. The call's arguments, result and
+        exceptions are ``fn``'s own.
+        """
+
+        @wraps(fn)
+        def bound(*args: Any, **kwargs: Any) -> Any:
+            with self.active():
+                return fn(*args, **kwargs)
+
+        return bound
+
+    def stream(self, answer: Any) -> Any:
+        """A streamed ``answer`` passed on as part of this run.
+
+        For a module that returns a stream read after its method has returned.
+        The run still ends when the method returns: nothing is kept open, and
+        the stream's lifetime stays its reader's. Each chunk is produced with
+        the run current, so the model call the stream makes names the module
+        and belongs to the run's trace; it starts after the run's span has
+        ended, and the run's duration does not include it.
+
+        Only an iterator is a stream: a string, a list or any other answer, and
+        any answer while tracing is off, is returned as it is. What comes back
+        reads, closes and takes a thrown exception like a generator, passes
+        each on to the stream at any time, and gives the stream's other
+        attributes as its own. It is not a generator object, though:
+        ``inspect.isgenerator`` says no. Nothing is buffered.
+        """
+        if not isinstance(answer, Iterator) or not self._in_trace:
+            return answer
+        return _Relay(self, answer)
+
+    def fail(self, exc: BaseException) -> None:
+        """Mark the run failed with the exception's type, never its message. Never raises."""
+        _fail(self._span, exc)
+
+    def end(self) -> None:
+        """End the run's span; a second call does nothing. Never raises."""
+        with self._guard:
+            if self._ended:
+                return
+            self._ended = True
+        _end(self._span)
+
+
+class _Relay(Generator):  # type: ignore[type-arg]
+    """A stream passed on as part of a run: each step of it is made with the run current.
+
+    It keeps no state of its own and holds nothing open. Reading it, closing
+    it or throwing into it reaches the stream at any time, also before the
+    first read, which a generator wrapped around the stream would not do.
+    """
+
+    __slots__ = ("_run", "_stream")
+
+    def __init__(self, run: ModuleRun, stream: Iterator[Any]) -> None:
+        self._run = run
+        self._stream = stream
+
+    def __getattr__(self, name: str) -> Any:
+        if name in ("_run", "_stream"):  # not set yet: never recurse
+            raise AttributeError(name)
+        return getattr(self._stream, name)
+
+    def send(self, value: Any) -> Any:
+        if value is None:
+            return self._step(next)
+        return self._step(lambda stream: stream.send(value))
+
+    def throw(self, typ: Any, val: Any = None, tb: Any = None) -> Any:
+        error = _as_exception(typ, val, tb)
+        if isinstance(error, GeneratorExit):
+            self.close()
+            raise error
+        thrower = getattr(self._stream, "throw", None)
+        if not callable(thrower):
+            raise error
+        return self._step(lambda stream: thrower(error))  # as yield from passes it on
+
+    def _step(self, advance: Callable[[Any], Any]) -> Any:
+        """The stream's next chunk, produced with the run current."""
+        used_up: StopIteration
+        with self._run.active():
+            try:
+                return advance(self._stream)
+            except StopIteration as stop:  # raised again outside the run's block
+                used_up = stop
+        raise used_up
+
+    def close(self) -> None:
+        closer = getattr(self._stream, "close", None)
+        if callable(closer):
+            with self._run.active():
+                closer()
+
+
+def _as_exception(typ: Any, val: Any, tb: Any) -> BaseException:
+    """The exception a generator's ``throw(typ, val, tb)`` raises."""
+    if isinstance(typ, BaseException):
+        error = typ
+    elif val is None:
+        error = typ()
+    elif isinstance(val, BaseException):
+        error = val
+    else:
+        error = typ(val)
+    return error.with_traceback(tb) if tb is not None else error
+
+
+@contextmanager
+def module_span(module: str, operation: str = "run") -> Iterator[ModuleRun]:
+    """Wrap one run of a software module in a ``<module>.<operation>`` span.
+
+    Every model call made in the block, by any component, carries the module's
+    name (``gaik.module.name``) and nests under the run's span, so a run is one
+    trace. Also a decorator: ``@module_span("RAGWorkflow", "index_documents")``.
+
+    As a decorator it is for a plain function or method only. On an ``async
+    def`` or a generator function the block would end when the call returns
+    the coroutine or generator, before its body runs: use ``with
+    module_span(...)`` inside an ``async def``, and ``ModuleRun.stream`` for
+    an answer that is read after the method has returned.
+
+    Inside another run (a module's method calling another, or a module used by
+    a module) the block joins that run and makes no span of its own. The
+    block's own exception passes through unchanged; the span records only its
+    type. Threads the block starts do not inherit the run: see
+    ``in_module_run``.
+    """
+    outer = _current_run.get()
+    if outer is not None and outer.in_use:
+        yield outer
+        return
+    run = start_module_span(module, operation)
+    try:
+        with run.active():
+            yield run
+    except BaseException as exc:
+        run.fail(exc)
+        raise
+    finally:
+        run.end()
+
+
+def start_module_span(module: str, operation: str = "run") -> ModuleRun:
+    """Start a span like ``module_span`` does, for a run that outlives one block.
+
+    The run is not made current: wrap each piece of it in ``ModuleRun.active()``,
+    then call ``fail`` on an error and always ``end``.
+    """
+    return ModuleRun(_start_run(module, operation), module, operation)
+
+
+def in_module_run(fn: Callable[..., Any]) -> Callable[..., Any]:
+    """``fn`` bound to the module run open here, for a worker thread; else ``fn`` itself.
+
+    For a component that hands work to threads of its own
+    (``pool.submit(in_module_run(work), ...)``): a thread does not inherit the
+    run, so its model calls would carry no module name and start traces of
+    their own. ``fn`` itself outside a run and while tracing is off. Never
+    raises.
+    """
+    try:
+        run = _current_run.get()
+        # Also for a run whose span the sampler dropped: its threads' calls must stay
+        # in its trace, to be dropped with it. Not while tracing is off.
+        if run is None or not run.in_use or not run.in_trace:
+            return fn
+        return run.bind(fn)
+    except Exception:
+        logger.debug("gaik tracing could not bind a call to its run", exc_info=True)
+        return fn
 
 
 def record_response(response: Any, *, response_model: str | None = None) -> None:
@@ -675,6 +974,7 @@ def _start(identity: dict[str, Any], operation: str = "chat") -> Any:
         provider = identity["provider"]
         attributes: dict[str, Any] = {
             "gaik.event.class": "llm_call",
+            "gaik.module.name": _module_of_this_call(),
             "gen_ai.operation.name": operation,
             "gen_ai.provider.name": _GEN_AI_PROVIDER.get(provider, provider),
             "gen_ai.request.model": identity["model"],
@@ -689,6 +989,59 @@ def _start(identity: dict[str, Any], operation: str = "chat") -> Any:
         return span
     except Exception:
         logger.debug("gaik tracing could not start a span", exc_info=True)
+        _end(span)  # a span started before the fault would otherwise stay open
+        return None
+
+
+def _module_of_this_call() -> str | None:
+    """The module a call made now belongs to, or ``None`` when it belongs to no recorded run.
+
+    Not a run that is over: a context copied while it was open outlives it. Not
+    a run whose own span was not kept, either (tracing came on after it started):
+    its calls would name a run that no trace shows.
+    """
+    run = _current_run.get()
+    if run is None or not run.in_use or not run.recorded:
+        return None
+    return run.module
+
+
+def _is_recording(span: Any) -> bool:
+    try:
+        return span is not None and bool(span.is_recording())
+    except Exception:
+        return False
+
+
+def _in_a_trace(span: Any) -> bool:
+    """Whether ``span`` has a trace to keep its children in: kept, or dropped by a sampler."""
+    try:
+        return span is not None and bool(span.get_span_context().is_valid)
+    except Exception:
+        return False
+
+
+def _start_run(module: str, operation: str) -> Any:
+    if not tracing_enabled():
+        return None
+    tracer = _get_tracer()
+    span = None
+    try:
+        from opentelemetry.trace import SpanKind
+
+        span = tracer.start_span(f"{module}.{operation}", kind=SpanKind.INTERNAL)
+        if span.is_recording():
+            span.set_attributes(
+                {
+                    "gaik.event.class": "module_run",
+                    "gaik.module.name": module,
+                    "gaik.module.operation": operation,
+                    "gaik.module.version": _gaik_version(),
+                }
+            )
+        return span
+    except Exception:
+        logger.debug("gaik tracing could not start a run's span", exc_info=True)
         _end(span)  # a span started before the fault would otherwise stay open
         return None
 
