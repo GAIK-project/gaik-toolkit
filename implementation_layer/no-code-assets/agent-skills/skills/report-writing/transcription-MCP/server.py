@@ -48,6 +48,7 @@ logger = logging.getLogger("gaik-transcriber")
 FOLDERS_ENV = "GAIK_TRANSCRIBE_FOLDERS"
 # The folder the user typed into setup.bat, for --write-config.
 SETUP_FOLDER_ENV = "GAIK_SETUP_FOLDER"
+_WINDOWS = os.name == "nt"
 SETTING_NAMES = (
     "OPENAI_API_KEY",
     "OPENAI_API_TYPE",
@@ -165,22 +166,30 @@ def _local_path(file_path: str) -> Path:
     return Path(path)
 
 
-def _resolved(text: str) -> Path:
-    """The absolute path ``text`` names, links followed, without a ``\\\\?\\`` prefix."""
-    path = str(_local_path(text).expanduser().resolve(strict=True))
-    if path.startswith("\\\\?\\UNC\\"):
-        path = "\\\\" + path[len("\\\\?\\UNC\\") :]
-    elif re.match(r"^\\\\\?\\[A-Za-z]:\\", path):
-        path = path[len("\\\\?\\") :]
-    return Path(path)
-
-
 def _same_folder(first: Path, second: Path) -> bool:
     """Whether two paths name the same folder, however each is written."""
     try:
         return os.path.samefile(first, second)
     except OSError:
         return False
+
+
+def _resolved(text: str) -> Path:
+    """The absolute path ``text`` names, links followed.
+
+    A ``\\\\?\\`` prefix is dropped when the usual spelling names the same folder; it is
+    kept when dropping it would change the folder (a name ending in a dot) or make it
+    unreachable (a long path).
+    """
+    path = _local_path(text).expanduser().resolve(strict=True)
+    plain = str(path)
+    if plain.startswith("\\\\?\\UNC\\"):
+        plain = "\\\\" + plain[len("\\\\?\\UNC\\") :]
+    elif re.match(r"^\\\\\?\\[A-Za-z]:\\", plain):
+        plain = plain[len("\\\\?\\") :]
+    if plain != str(path) and _same_folder(Path(plain), path):
+        return Path(plain)
+    return path
 
 
 def _inside(inner: Path, outer: Path) -> bool:
@@ -192,9 +201,10 @@ def _too_broad(folder: Path) -> bool:
     """A drive or share root, the home folder or a folder above it: never approved as a whole.
 
     Folders are compared by identity, not by spelling, so another way of writing the
-    same folder is refused too.
+    same folder is refused too. A volume mounted on a folder counts as a drive root on
+    Windows only: elsewhere ismount() also reports folders such as Btrfs subvolumes.
     """
-    if folder == Path(folder.anchor) or os.path.ismount(folder):
+    if folder == Path(folder.anchor) or (_WINDOWS and os.path.ismount(folder)):
         return True
     return _inside(Path.home().resolve(), folder)
 

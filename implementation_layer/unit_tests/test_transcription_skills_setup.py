@@ -433,6 +433,30 @@ def test_another_spelling_of_the_home_folder_is_refused(server, tmp_path, monkey
 
 
 @windows_only
+def test_a_folder_the_usual_spelling_cannot_name_keeps_its_own(server, tmp_path, monkeypatch):
+    monkeypatch.setattr(server.Path, "home", classmethod(lambda cls: tmp_path / "home"))
+    # Without its prefix, "notes." would name the folder "notes" beside it.
+    (tmp_path / "notes").mkdir()
+    dotted = "\\\\?\\" + str(tmp_path.resolve() / "notes.")
+    os.mkdir(dotted)
+    approved = server.approved_folders([dotted], env_value="")
+    assert len(approved) == 1 and str(approved[0]) == dotted
+    assert not server._same_folder(approved[0], tmp_path / "notes")
+
+
+def test_a_folder_that_reports_as_a_mount_is_approved_outside_windows(
+    server, tmp_path, monkeypatch
+):
+    # ismount() is true for a Btrfs subvolume, which is an ordinary folder to its user.
+    monkeypatch.setattr(server.Path, "home", classmethod(lambda cls: tmp_path / "home"))
+    monkeypatch.setattr(server, "_WINDOWS", False)
+    monkeypatch.setattr(server.os.path, "ismount", lambda path: True)
+    recordings = tmp_path / "recordings"
+    recordings.mkdir()
+    assert server.approved_folders([str(recordings)], env_value="") == [recordings.resolve()]
+
+
+@windows_only
 def test_check_folder_refuses_another_spelling_of_a_folder_inside_the_setup_folder(server, capsys):
     kit = Path(server.__file__).resolve().parent.parent
     with pytest.raises(SystemExit) as done:
