@@ -169,7 +169,8 @@ Field names are keys in lowercase ASCII snake_case: `field_key()` turns
 `toimituspäivämäärä` into `toimituspaivamaara`, `Größe` into `grosse` and
 `dueDate` into `due_date`, and leaves `iPhone` and `pH` one word. Two names
 with one key (`sää` and `saa`) are refused as duplicates; use `field_key()` to
-check names first or to map output keys back to your own names.
+check names first or to map output keys back to your own names. Keys Pydantic
+reserves (`model_dump`, `model_validate`, `model_config`) are refused as well.
 
 A date field gets the output format written in its own line or clause of the
 task, then a format the task gives for all dates. A task-level rule to keep

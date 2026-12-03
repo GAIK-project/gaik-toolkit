@@ -897,6 +897,108 @@ def test_a_field_key_finds_the_name_as_the_task_writes_it(task, fields, expected
     assert {name: fmt for name, (_, fmt) in result.items()} == expected
 
 
+@pytest.mark.parametrize(
+    ("task", "fields", "expected"),
+    [
+        # A field named after a preposition is a place or an owner, not a new
+        # instruction: the format stays with the date field.
+        (
+            "- Invoice date: Return the date printed next to the Total in DD/MM/YYYY\n- Total\n",
+            {"invoice_date": "date", "total": "str"},
+            {"invoice_date": "%d/%m/%Y", "total": None},
+        ),
+        (
+            "Give the start date of the project as YYYY-MM-DD.",
+            {"start_date": "date", "project": "str"},
+            {"start_date": "%Y-%m-%d", "project": None},
+        ),
+        (
+            "Extract the signing date of the customer as DD.MM.YYYY and the customer name.",
+            {"signing_date": "date", "customer": "str"},
+            {"signing_date": "%d.%m.%Y", "customer": None},
+        ),
+        (
+            "Extract the delivery date for each supplier in DD.MM.YYYY format.",
+            {"delivery_date": "date", "supplier": "str"},
+            {"delivery_date": "%d.%m.%Y", "supplier": None},
+        ),
+        # After "and" it starts one.
+        (
+            "Extract the order date and for the delivery date use DD.MM.YYYY.",
+            {"order_date": "date", "delivery_date": "date"},
+            {"order_date": None, "delivery_date": "%d.%m.%Y"},
+        ),
+    ],
+)
+def test_a_field_named_as_a_reference_does_not_end_a_date_fields_clause(task, fields, expected):
+    result = _overridden(task, **fields)
+
+    assert {name: fmt for name, (_, fmt) in result.items()} == expected
+
+
+def test_a_format_just_before_a_date_fields_name_is_its_format():
+    task = "Use DD/MM/YYYY for the order date and YYYY-MM-DD for the delivery date."
+
+    assert _overridden(task, order_date="date", delivery_date="date") == {
+        "order_date": ("date", "%d/%m/%Y"),
+        "delivery_date": ("date", "%Y-%m-%d"),
+    }
+
+
+def test_a_plural_label_names_the_field_before_a_rule_to_keep_dates():
+    task = "Use DD.MM.YYYY for the order dates. Keep dates as written."
+
+    assert _overridden(task, order_date="date", ship_date="date") == {
+        "order_date": ("date", "%d.%m.%Y"),
+        "ship_date": ("str", None),
+    }
+
+
+def test_the_written_key_wins_over_the_same_words_run_together():
+    task = "- duedate (YYYY-MM-DD)\n- due_date (DD.MM.YYYY)\n"
+
+    assert _overridden(task, due_date="date", duedate="date") == {
+        "due_date": ("date", "%d.%m.%Y"),
+        "duedate": ("date", "%Y-%m-%d"),
+    }
+
+
+@pytest.mark.parametrize(
+    "task",
+    [
+        "Order date: Convert YYYY-MM-DD to DD/MM/YYYY",
+        "Order date: from YYYY-MM-DD into DD/MM/YYYY",
+        "Order date: not YYYY-MM-DD but DD/MM/YYYY",
+    ],
+)
+def test_a_conversion_takes_the_format_it_converts_to(task):
+    assert _overridden(task, order_date="date") == {"order_date": ("date", "%d/%m/%Y")}
+
+
+@pytest.mark.parametrize(
+    "task",
+    [
+        "For shipments only, keep dates as written.",
+        "In the line items table, keep dates as written.",
+        "Keep dates as written only for the shipment rows.",
+        "Do not do the following: keep dates as written.",
+    ],
+)
+def test_a_scoped_or_negated_rule_does_not_keep_every_date_as_text(task):
+    assert _overridden(task, invoice_date="date") == {"invoice_date": ("date", None)}
+
+
+@pytest.mark.parametrize(
+    "task",
+    [
+        "For all documents, keep dates as written.",
+        "Do not guess missing values: keep all dates as written.",
+    ],
+)
+def test_a_rule_after_a_whole_task_scope_or_another_instruction_still_counts(task):
+    assert _overridden(task, invoice_date="date") == {"invoice_date": ("str", None)}
+
+
 @pytest.mark.xfail(strict=True, reason="known limit: the item's next line is about the source")
 def test_known_limit_a_following_line_about_the_source_gives_its_format():
     task = (

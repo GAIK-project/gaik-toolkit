@@ -347,7 +347,10 @@ def field_key(name: str) -> str:
     back to the names they came from. The result can be empty or start with a
     digit; :class:`FieldSpec` refuses such a name.
     """
-    folded = _fold_letters(_split_camel_case(name or "").lower())
+    # Composed first, so a combining accent does not hide a capital: "déjàVu"
+    # gets one key however its accents are encoded.
+    composed = unicodedata.normalize("NFC", name or "")
+    folded = _fold_letters(_split_camel_case(composed).lower())
     return re.sub(r"[^a-z0-9]+", "_", folded).strip("_")
 
 
@@ -393,6 +396,13 @@ class FieldSpec(BaseModel):
         v2 = field_key(v)
         if not re.match(r"^[a-z][a-z0-9_]*$", v2 or ""):
             raise ValueError("field_name must be snake_case and start with a letter")
+        # Pydantic refuses "model_dump" or "model_validate" as a field of the
+        # extraction model, and drops "model_config": say so here, where the
+        # name is given ("modelDump" has this key too).
+        if v2 == "model_config" or (
+            v2.startswith(("model_dump", "model_validate")) and hasattr(BaseModel, v2)
+        ):
+            raise ValueError(f"field_name {v2!r} is reserved by Pydantic; rename the field")
         return v2
 
     @field_validator("enum")
@@ -699,6 +709,14 @@ def _create_parent_with_nested_list_model(
     }
     for child in children:
         ChildModel = create_extraction_model(child.requirements)  # noqa: N806
+        if child.container_name in combined_fields:
+            # A parent field with the collection's key ("lineItems" beside the
+            # collection "line_items") is the collection parsed twice: the
+            # collection replaces it, as it always replaced a field of its name.
+            print(
+                f"  Parent field '{child.container_name}' has the key of a repeated "
+                "collection; the collection replaces it"
+            )
         if child.nullable:
             combined_fields[child.container_name] = (
                 list[ChildModel] | None,
@@ -730,8 +748,9 @@ def _resolve_child_containers(analysis: StructureAnalysis) -> list[ChildContaine
 
     Uses ``analysis.child_containers`` when the detector populated it, otherwise
     falls back to the legacy single-child fields for backward compatibility.
-    Container names are sanitized to snake_case and de-duplicated (preserving
-    order), so any number of distinct collections is supported.
+    Container names become keys (see :func:`field_key`) and are de-duplicated
+    (preserving order), so any number of distinct collections is supported; two
+    names with one key ("lineItems", "line_items") name one collection.
     """
     raw_containers = list(analysis.child_containers)
     if not raw_containers:
@@ -1501,23 +1520,44 @@ DATE_KEYWORDS = [
 ]
 
 
+# Read with the spaces removed. A format after these words is the source's, or
+# one not to use, when the text names another format as well.
+_SOURCE_FORMAT_LEADS = ("from", "not", "insteadof", "ratherthan")
+_CONVERTED_TO_RE = re.compile(r"[)`'\"*]*(?:into|to|->|→|=>)(?:the)?(?:format)?[:(`'\"*]*")
+
+
 def _detect_date_format(text: str) -> str | None:
     """Detect date format from description text (e.g., 'DD/MM/YYYY' -> '%d/%m/%Y').
 
-    With several formats in the text, the first one written wins.
+    With several formats in the text, the first one written wins, except one
+    that is converted from or rejected: "Convert YYYY-MM-DD to DD/MM/YYYY",
+    "from YYYY-MM-DD", "not DD/MM/YYYY", "instead of DD/MM/YYYY".
     """
     if not text:
         return None
     text_lower = text.lower().replace(" ", "")
-    found: tuple[int, int, str] | None = None
+    found: list[tuple[int, int, str]] = []
     for pattern, strftime_fmt in DATE_FORMAT_PATTERNS.items():
         position = text_lower.find(pattern)
-        if position < 0:
+        while position >= 0:
+            found.append((position, -len(pattern), strftime_fmt))
+            position = text_lower.find(pattern, position + 1)
+    if not found:
+        return None
+    # The longest pattern at a position, then in text order without overlaps.
+    candidates: list[tuple[int, int, str]] = []
+    for candidate in sorted(found):
+        if not candidates or candidate[0] >= candidates[-1][0] - candidates[-1][1]:
+            candidates.append(candidate)
+    for (position, length, strftime_fmt), following in zip(candidates, candidates[1:]):
+        end = position - length
+        converted = _CONVERTED_TO_RE.match(text_lower, end)
+        if text_lower[:position].rstrip("(`'\"*").endswith(_SOURCE_FORMAT_LEADS) or (
+            converted and converted.end() == following[0]
+        ):
             continue
-        candidate = (position, -len(pattern), strftime_fmt)
-        if found is None or candidate < found:
-            found = candidate
-    return found[2] if found else None
+        return strftime_fmt
+    return candidates[-1][2]
 
 
 def _starts_with_date_format(text: str) -> bool:
@@ -1590,8 +1630,10 @@ def _label_re(field_name: str) -> re.Pattern[str]:
     # not a line break.
     separator = "(?:['’]s)?(?:[^\\S\\r\\n]|[_\\-])*"
     words = [re.escape(word) for word in field_name.split("_") if word]
+    # The last word may be plural: "the order dates" names ``order_date``.
     return re.compile(
-        r"(?<![A-Za-z0-9_])" + separator.join(words) + r"(?![A-Za-z0-9_])", re.IGNORECASE
+        r"(?<![A-Za-z0-9_])" + separator.join(words) + r"(?:e?s)?(?![A-Za-z0-9_])",
+        re.IGNORECASE,
     )
 
 
@@ -1599,18 +1641,45 @@ def _field_mentions(field_names: list[str], text: str) -> list[_Mention]:
     """Every place ``text`` names one of the fields, in text order.
 
     Where two fields' names overlap, the longer one is meant: "Date of birth"
-    names ``date_of_birth``, not ``date``.
+    names ``date_of_birth``, not ``date``. Of two equally long ones, the field
+    whose key is written there is meant: "duedate" names ``duedate`` beside a
+    ``due_date`` field.
     """
     found = [
-        _Mention(match.start(), match.end(), name)
+        (match.start() - match.end(), match.group().lower() != name, match.start(), name)
         for name in field_names
         for match in _label_re(name).finditer(text)
     ]
     kept: list[_Mention] = []
-    for mention in sorted(found, key=lambda m: (m.start - m.end, m.start)):
+    for negative_length, _, start, name in sorted(found):
+        mention = _Mention(start, start - negative_length, name)
         if all(mention.end <= other.start or mention.start >= other.end for other in kept):
             kept.append(mention)
     return sorted(kept, key=lambda m: m.start)
+
+
+# A field named after a preposition is a reference, not the start of an
+# instruction about it: "the date printed next to the Total", "the start date of
+# the project". After "and" or a comma it starts one ("and for the delivery date").
+_REFERENCE_LEAD_RE = re.compile(
+    r"(?:^|[^a-z])(?P<preposition>of|for|to|next\s+to|near|beside|by|from|in|on|at|under|above|below"
+    r"|after|before|per|with|without|than|between|within|behind|across|over)\s+"
+    r"(?:(?:the|a|an|each|every|its|their|this|that|these|those|all|any)\s+)?[`*_\"']*$",
+    re.IGNORECASE,
+)
+_NEW_INSTRUCTION_TAIL_RE = re.compile(
+    r"(?:\b(?:and|or|then|also|but|while)|[,;:.!?]|^)\s*$", re.IGNORECASE
+)
+# A format written just before a date field's name is that field's: "Use DD/MM/YYYY
+# for the order date and YYYY-MM-DD for the delivery date".
+_FORMAT_TOKEN = "|".join(
+    re.escape(pattern) for pattern in sorted(DATE_FORMAT_PATTERNS, key=len, reverse=True)
+)
+_FORMAT_LEAD_RE = re.compile(
+    rf"({_FORMAT_TOKEN})[)`*_\"']*\s+(?:for|to|on)\s+"
+    r"(?:(?:the|all|each|every|any)\s+)?[`*_\"']*$",
+    re.IGNORECASE,
+)
 
 
 def _clause_end(text: str, start: int, limit: int) -> int:
@@ -1656,17 +1725,20 @@ def _field_specific_contexts(field_names: list[str], original_text: str) -> dict
     Inside a field's own item, a name that is part of the field's own ("the
     date" in the delivery date's item) refers back to it, and a one-word name
     followed by a format ("Use the format DD.MM.YYYY" beside a ``format``
-    field) names the format; neither is about another field. The text is
-    matched with letters in ASCII (see :func:`field_key`).
+    field) names the format; neither is about another field. A name after a
+    preposition is a reference ("next to the Total", "the start date of the
+    project") and ends nothing. A format just before a date field's name is
+    that field's ("Use DD/MM/YYYY for the order date and YYYY-MM-DD for the
+    delivery date"). The text is matched with letters in ASCII (see
+    :func:`field_key`).
 
     Known limits, which need the sentence's meaning:
 
     - Following lines of an item belong to it until a blank line or the next
       item, so a line about the source ("The log file prints its timestamps as
       DD/MM/YYYY.") gives the field that format.
-    - A format written before the field's name in a line that names several
-      fields ("Use DD/MM/YYYY for the order date and YYYY-MM-DD for the
-      delivery date") goes to the field named before it.
+    - A format written before the field's name in other words ("DD/MM/YYYY is
+      used for the order date") goes to the field named before it, if any.
     - A format named in a field's own item for another field that is not in the
       schema ("not the delivery date (DD/MM/YYYY)" without a ``delivery_date``
       field) stays with the field.
@@ -1713,11 +1785,34 @@ def _field_specific_contexts(field_names: list[str], original_text: str) -> dict
             for later in [index, *continuation(index)]:
                 item_lines.setdefault(later, mention)
 
+    def before(mention: _Mention) -> tuple[int, str]:
+        line_start, _ = lines[line_of(mention.start)]
+        start = max(line_start, mention.start - 80)
+        return start, text[start : mention.start]
+
+    # Where a date field's own format is written before its name.
+    leads: dict[_Mention, int] = {}
+    for mention in mentions:
+        if _has_date_keyword(mention.field_name, in_name=True):
+            start, prefix = before(mention)
+            found = _FORMAT_LEAD_RE.search(prefix)
+            if found:
+                leads[mention] = start + found.start(1)
+
+    def is_reference(mention: _Mention) -> bool:
+        _, prefix = before(mention)
+        found = _REFERENCE_LEAD_RE.search(prefix)
+        return bool(found) and not _NEW_INSTRUCTION_TAIL_RE.search(
+            prefix[: found.start("preposition")]
+        )
+
     # Inside another field's item, a mention that refers back to that field is
     # dropped, and one that names a format counts for its own field only: it
-    # does not end the item's piece.
+    # does not end the item's piece. Nor does a reference ("next to the
+    # Total"), anywhere. A field with its format written before its name ends
+    # the other fields' pieces where that format starts.
     own: list[_Mention] = []
-    boundaries: list[_Mention] = []
+    boundaries: dict[_Mention, int] = {}
     for mention in mentions:
         head = item_lines.get(line_of(mention.start))
         if head is not None and head is not mention:
@@ -1727,13 +1822,18 @@ def _field_specific_contexts(field_names: list[str], original_text: str) -> dict
                 own.append(mention)
                 continue
         own.append(mention)
-        boundaries.append(mention)
+        if mention in leads:
+            boundaries[mention] = leads[mention]
+        elif head is mention or not is_reference(mention):
+            boundaries[mention] = mention.start
 
     def cut(mention: _Mention, start: int, end: int) -> int:
-        for other in boundaries:
-            if start < other.start < end and other.field_name != mention.field_name:
-                return other.start
-        return end
+        inside = [
+            position
+            for other, position in boundaries.items()
+            if start < position < end and other.field_name != mention.field_name
+        ]
+        return min(inside, default=end)
 
     first: dict[str, list[str]] = {name: [] for name in field_names}
     rest: dict[str, list[str]] = {name: [] for name in field_names}
@@ -1750,14 +1850,17 @@ def _field_specific_contexts(field_names: list[str], original_text: str) -> dict
                 start, stop = lines[line_index]
                 start = max(start, mention.start)
                 kept: list[str] = []
-                for other in boundaries:
-                    if other.field_name == mention.field_name or not start <= other.start < stop:
+                for other, position in sorted(boundaries.items(), key=lambda item: item[1]):
+                    if other.field_name == mention.field_name or not start <= position < stop:
                         continue
-                    kept.append(text[start : other.start])
+                    kept.append(text[start:position])
                     start = max(start, _clause_end(text, other.start, stop))
                 kept.append(text[start:stop])
                 pieces.append("".join(kept))
         else:
+            if mention in leads:
+                # "DD/MM/YYYY for the order date": the format before the name.
+                pieces.append(text[leads[mention] : mention.end])
             end = _clause_end(text, mention.start, cut(mention, mention.start, line_end))
             pieces.append(text[mention.start : end])
             if index not in heads:
@@ -1879,6 +1982,25 @@ _CONVERT_DATES_RE = re.compile(
 )
 
 
+# A rule scoped to part of the document ("For shipments only, keep dates as
+# written", "In the line items table, ...") is no rule for every date field: the
+# parent's parse reads the whole task. A scope that is the whole task is no scope.
+_KEEP_SCOPE_RE = re.compile(
+    r"^\s*(?:only\s+)?(?:for|in|within|under)\s+"
+    r"(?!(?:(?:this|these|the|all|every|each|any|both)\s+)?(?:tasks?|documents?|extractions?"
+    r"|files?|outputs?|reports?|drawings?|sources?|texts?|fields?|values?|dates?|cases?)\b)"
+    r"[^,]{1,60},"
+    r"|\bonly\s+(?:for|in|within)\b"
+    r"|\b(?:for|in|within)\s+(?:the\s+)?\w+(?:\s+\w+)?\s+only\b"
+    r"|\bin\s+(?:the\s+)?\w+(?:\s+\w+)?\s+(?:section|table|list|collection|rows?)\b"
+)
+# A negation before a colon that introduces the rule governs it: "Do not do the
+# following: keep dates as written". One before any other colon does not: "Do
+# not guess: keep dates as written".
+_NEGATED_INTRO_RE = re.compile(r"^[^:]*:")
+_INTRODUCES_RE = re.compile(r"\b(?:following|these|this|below)(?:\s+\w+)?\s*:$")
+
+
 def _negated_before(clause: str, position: int) -> bool:
     """Whether a negation governs the words at ``position`` of ``clause``."""
     segments = clause[:position].split(",")
@@ -1902,7 +2024,10 @@ def _keep_dates_rule(text: str) -> frozenset[str]:
     dimensions, dates, and labels", "Keep the original date format", "Do not
     convert dates", "Säilytä päivämäärät sellaisinaan". Not a rule:
 
-    - a negated one ("You don't have to keep the dates as written");
+    - a negated one ("You don't have to keep the dates as written", "Do not do
+      the following: keep dates as written");
+    - one scoped to part of the document ("For shipments only, keep dates as
+      written"), which would also reach the parent's dates;
     - one where the as-written phrase is about something else ("Keep all dates
       and quote the remarks exactly as written", "Preserve the chronological
       order of dates", "Leave dates empty if they are missing");
@@ -1911,8 +2036,9 @@ def _keep_dates_rule(text: str) -> frozenset[str]:
 
     Known limits: a singular "date" ("Keep the date as written") and dates
     joined to other words ("Keep dates and amounts as written") are no rule;
-    and a rule written in one child collection's section covers the parent's
-    dates as well, since the parent's parse reads the whole task.
+    and a rule under one child collection's heading, in a sentence that does
+    not name the scope, covers the parent's dates as well, since the parent's
+    parse reads the whole task.
     """
     covered: set[str] = set()
 
@@ -1922,6 +2048,15 @@ def _keep_dates_rule(text: str) -> frozenset[str]:
     folded = _fold_letters(text).lower().replace("’", "'")
     for sentence in _KEEP_SENTENCE_SPLIT_RE.split(folded):
         if _detect_date_format(sentence) or _ISO_RE.search(sentence):
+            continue
+        if _KEEP_SCOPE_RE.search(sentence):
+            continue
+        intro = _NEGATED_INTRO_RE.match(sentence)
+        if (
+            intro
+            and _INTRODUCES_RE.search(intro.group())
+            and _KEEP_NEGATION_RE.search(intro.group())
+        ):
             continue
         if any(
             not _negated_before(sentence, match.start())

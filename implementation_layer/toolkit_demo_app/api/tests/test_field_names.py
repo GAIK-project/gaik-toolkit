@@ -108,6 +108,25 @@ def test_names_with_letters_that_do_not_decompose_are_restored():
     ) == {"grosse": "größe", "oresund": "øresund", "lodz": "łódź", "isik": "ışık"}
 
 
+def test_a_camel_case_name_is_restored_from_the_phrase_as_written():
+    from api.utils import field_names
+
+    if field_names._gaik_field_key is None:
+        pytest.skip("the installed gaik has no field_key yet")
+    assert restore_field_names({"tarkastus_paiva"}, ["Kirjaa tarkastusPäivä"]) == {
+        "tarkastus_paiva": "tarkastuspäivä"
+    }
+
+
+def test_an_older_spelling_does_not_claim_a_second_field():
+    from api.utils import field_names
+
+    if field_names._gaik_field_key is None:
+        pytest.skip("the installed gaik has no field_key yet")
+    # "gr_e" is a field of its own (a product code), not the old key of "Größe".
+    assert restore_field_names({"gr_e", "grosse"}, ["Größe"]) == {"grosse": "größe"}
+
+
 def test_names_from_an_older_gaik_are_still_restored():
     assert restore_field_names({"p_iv_m_r", "gr_e"}, ["Päivämäärä, Größe"]) == {
         "p_iv_m_r": "päivämäärä",

@@ -60,6 +60,27 @@ def test_a_key_is_its_own_key_for_every_character():
             assert key.isascii() and field_key(key) == key, (hex(code_point), key)
 
 
+def test_a_name_gets_one_key_however_its_accents_are_encoded():
+    import unicodedata
+
+    decomposed = unicodedata.normalize("NFD", "déjàVu")
+    assert decomposed != "déjàVu"
+    assert field_key(decomposed) == field_key("déjàVu") == "deja_vu"
+
+
+@pytest.mark.parametrize("name", ["modelDump", "model_validate", "model_config"])
+def test_a_key_pydantic_reserves_is_refused_where_the_name_is_given(name):
+    with pytest.raises(ValueError, match="reserved by Pydantic"):
+        FieldSpec(field_name=name, field_type="str", description="x")
+
+
+@pytest.mark.parametrize("name", ["model_number", "model_name", "modelYear"])
+def test_other_model_names_are_keys_as_usual(name):
+    assert FieldSpec(field_name=name, field_type="str", description="x").field_name == (
+        field_key(name)
+    )
+
+
 def test_fieldspec_uses_the_key():
     spec = FieldSpec(field_name="toimituspäivämäärä", field_type="date", description="x")
     assert spec.field_name == "toimituspaivamaara"

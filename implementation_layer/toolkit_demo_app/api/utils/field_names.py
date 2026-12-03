@@ -65,8 +65,15 @@ def restore_field_names(names: set[str], texts: list[str]) -> dict[str, str]:
                     restored = _snake(phrase)
                     if restored.isascii():
                         continue
-                    # A schema saved by an older gaik keeps its older names.
-                    keys = (field_key(restored), _generator_name(restored), _ascii_name(restored))
+                    # The key comes from the phrase as written, so "tarkastusPäivä"
+                    # gives "tarkastus_paiva". A schema saved by an older gaik keeps
+                    # its older names, tried only when the key is not a field of its
+                    # own: "Größe" is "grosse", not also a field "gr_e".
+                    key = field_key("_".join(phrase))
+                    if key in wanted:
+                        keys: tuple[str, ...] = (key,)
+                    else:
+                        keys = (_generator_name(restored), _ascii_name(restored))
                     for key in keys:
                         if key in wanted and key not in found:
                             found[key] = restored
