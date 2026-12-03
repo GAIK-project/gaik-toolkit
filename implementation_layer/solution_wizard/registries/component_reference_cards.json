@@ -1942,7 +1942,7 @@
         "name": "chunk_overlap_seconds",
         "type": "float",
         "default": 15.0,
-        "effect": "TranscriptionConfig field. Seconds of audio duplicated between adjacent chunk boundaries so a word or sentence spoken across a cut is not lost. Larger overlap improves boundary accuracy at the cost of slightly more audio processed (and, for GPT4O_DIARIZE, more tokens billed) per chunk.",
+        "effect": "TranscriptionConfig field. Seconds of audio duplicated between adjacent chunk boundaries so a word or sentence spoken across a cut is not lost. Larger overlap improves boundary accuracy at the cost of slightly more audio processed (and, for GPT4O_DIARIZE, more tokens billed) per chunk. 0 or more: since the gaik release after 0.12.0 a negative value raises ValueError.",
         "selection_relevant": false,
         "infer_from": "leave default unless boundary-accuracy issues are observed (raise) or cost is tight and chunks are long (lower)"
       },

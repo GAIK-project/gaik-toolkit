@@ -103,3 +103,22 @@ def test_a_tail_the_overlap_already_holds_adds_no_chunk(tmp_path: Path):
         (45.0, 120.5),
     ]
     assert specs[-1].is_last and specs[-1].overlap_end == 0
+
+
+@pytest.mark.parametrize("overlap_seconds", [-0.5, -15.0, float("nan"), float("inf")])
+def test_an_overlap_below_zero_is_refused(monkeypatch, overlap_seconds: float):
+    # -15 s would start each chunk 15 s after the one before it ended: those 15 s
+    # were never transcribed.
+    with pytest.raises(ValueError, match="chunk_overlap_seconds"):
+        TranscriptionConfig(chunk_overlap_seconds=overlap_seconds)
+
+    monkeypatch.setattr(
+        "gaik.software_components.parallel_transcriber.config.load_env_file", lambda: None
+    )
+    monkeypatch.setenv("CHUNK_OVERLAP_SECONDS", str(overlap_seconds))
+    with pytest.raises(ValueError, match="CHUNK_OVERLAP_SECONDS"):
+        TranscriptionConfig.from_env()
+
+
+def test_no_overlap_is_still_allowed():
+    assert TranscriptionConfig(chunk_overlap_seconds=0).chunk_overlap_seconds == 0

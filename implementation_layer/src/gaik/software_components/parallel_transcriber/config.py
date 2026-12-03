@@ -7,6 +7,7 @@ are provided; override via constructor kwargs or :meth:`from_env`.
 
 from __future__ import annotations
 
+import math
 import os
 from dataclasses import dataclass
 from typing import Literal
@@ -81,6 +82,17 @@ class TranscriptionConfig:
     # takes json or text only). None decides by the name: "json" when it contains
     # "gpt" and not "whisper". Set it for a deployment whose name says neither.
     whisper_request_format: Literal["srt", "json"] | None = None
+
+    def __post_init__(self) -> None:
+        # A negative overlap starts each chunk after the end of the one before it, so
+        # the audio between them is never transcribed (and the GPT-4o chunk cap,
+        # 1400 s - 2 x overlap, passes the API limit). NaN and infinity are refused too.
+        if not math.isfinite(self.chunk_overlap_seconds) or self.chunk_overlap_seconds < 0:
+            raise ValueError(
+                "chunk_overlap_seconds (CHUNK_OVERLAP_SECONDS) must be a finite number of "
+                f"seconds, 0 or more, not {self.chunk_overlap_seconds}. A negative overlap "
+                "leaves the audio between chunks untranscribed."
+            )
 
     @classmethod
     def from_env(cls) -> TranscriptionConfig:
