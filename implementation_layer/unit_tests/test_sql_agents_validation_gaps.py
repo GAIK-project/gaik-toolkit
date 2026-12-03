@@ -373,10 +373,25 @@ def test_postgres_keeps_arguments_sqlglot_rewrites(sqlglot_build, sql):
         ("SELECT string_agg(name, ',', NULL) FROM orders", "LISTAGG(name, ',')"),
         ("SELECT string_agg(name, ',', TRUE) FROM orders", "LISTAGG(name, ',')"),
         ("SELECT string_agg(NULL, NULL, NULL) FROM orders", "LISTAGG(NULL, NULL)"),
+        # Neither do these, which the call holds as written.
+        ("SELECT string_agg(name, ',', CURRENT_DATE) FROM orders", "LISTAGG(name, ',')"),
+        ("SELECT string_agg(name, ',', []) FROM orders", "LISTAGG(name, ',')"),
+        ("SELECT string_agg(name, ',', NULL::VARCHAR) FROM orders", "LISTAGG(name, ',')"),
+        # The first token string_agg holds is inside lower(), a call of its own.
+        (
+            "SELECT string_agg(lower(name), ',', CURRENT_DATE) FROM orders",
+            "LISTAGG(LOWER(name), ',')",
+        ),
         # Bare, the quoted name would read as a subtraction.
         (
             "SELECT time_bucket(INTERVAL '1 day', ts, \"origin-offsets\") FROM orders",
             "TIME_BUCKET(INTERVAL '1' DAY, ts, ORIGIN-OFFSETS)",
+        ),
+        # sqlglot writes the name in capitals, and DuckDB folds only ASCII letters, so
+        # MÄÄRÄ is not the column "määrä".
+        (
+            "SELECT time_bucket(INTERVAL '1 day', ts, \"määrä\") FROM orders",
+            "TIME_BUCKET(INTERVAL '1' DAY, ts, MÄÄRÄ)",
         ),
     ],
 )
@@ -403,10 +418,17 @@ def test_duckdb_refuses_an_argument_the_render_loses(sqlglot_build, sql, runs_as
         ),
         ("SELECT string_agg(name, ',', NULL) FROM orders", "STRING_AGG(name, ',')"),
         ("SELECT string_agg(NULL, NULL, NULL) FROM orders", "STRING_AGG(NULL, NULL)"),
+        ("SELECT round(amount, 1, CURRENT_DATE) FROM orders", "ROUND(amount, 1)"),
+        ("SELECT string_agg(name, ',', NULL::text) FROM orders", "STRING_AGG(name, ',')"),
         # A bare USER is the session user, not the column "user".
         (
             "SELECT date_bin('15 minutes', ts, \"user\") FROM orders",
             "DATE_BIN('15 minutes', ts, USER)",
+        ),
+        # Postgres folds only ASCII letters, so MÄÄRÄ is not the column "määrä".
+        (
+            "SELECT date_bin('15 minutes', ts, \"määrä\") FROM orders",
+            "DATE_BIN('15 minutes', ts, MÄÄRÄ)",
         ),
         (
             "SELECT region, sum(round(amount, 1, 2)) OVER (PARTITION BY region) FROM orders",
@@ -418,6 +440,23 @@ def test_postgres_refuses_an_argument_the_render_loses(sqlglot_build, sql, runs_
     with pytest.raises(UnsafeSQLError, match=_LOSES) as refused:
         validate_pg(sql)
     assert f"would run as {runs_as}." in str(refused.value)
+
+
+def test_duckdb_refuses_an_argument_written_before_order_by(sqlglot_build):
+    # The parse drops 'x'; the ORDER BY's column inside the same argument must not
+    # count as the argument being used.
+    with pytest.raises(TabularUnsafeSQLError, match=_LOSES) as refused:
+        validate_duckdb(
+            "SELECT string_agg(name, ',', 'x' ORDER BY name) FROM orders",
+            allowed_tables=["orders"],
+        )
+    assert "would run as LISTAGG(name, ',' ORDER BY name)." in str(refused.value)
+
+
+def test_postgres_refuses_an_argument_written_before_order_by(sqlglot_build):
+    with pytest.raises(UnsafeSQLError, match=_LOSES) as refused:
+        validate_pg("SELECT string_agg(name, ',', 'x' ORDER BY name, ts DESC) FROM orders")
+    assert "would run as STRING_AGG(name, ',' ORDER BY name, ts DESC)." in str(refused.value)
 
 
 def test_the_read_only_refusals_come_first_in_a_lossy_call(sqlglot_build):
@@ -463,8 +502,14 @@ def test_duckdb_keeps_every_argument_of_round(sqlglot_build):
         "SELECT time_bucket(INTERVAL '1 day', ts, TIMESTAMP '2000-01-03') FROM orders",
         "SELECT time_bucket(INTERVAL '1 day', ts, INTERVAL '6 hours') FROM orders",
         "SELECT time_bucket(INTERVAL '1 day', ts, origin) FROM orders",
-        # DuckDB reads a bare ORIGIN as the column "Origin".
+        # DuckDB reads a bare ORIGIN as the column "Origin", and MÄÄRÄ as "MÄÄRÄ".
         "SELECT time_bucket(INTERVAL '1 day', ts, \"Origin\") FROM orders",
+        "SELECT time_bucket(INTERVAL '1 day', ts, \"MÄÄRÄ\") FROM orders",
+        "SELECT string_agg(name, ',' ORDER BY ts DESC, name), list(name ORDER BY ts, name) "
+        "FROM orders",
+        # sqlglot reads these arguments without a position; each one is kept.
+        "SELECT coalesce(ts, CURRENT_DATE), date_diff('day', CURRENT_DATE, ts), "
+        "coalesce(tags, []), coalesce(name, NULL::VARCHAR) FROM orders",
         # The render keeps only the flag letters it knows, so a string probe alone
         # would read the flag as unused.
         "SELECT regexp_extract(name, 'a+', 0, 'i'), regexp_extract_all(name, 'a', 0, 'i') "
@@ -486,8 +531,17 @@ def test_duckdb_still_accepts_these_calls_written_right(sqlglot_build, sql):
         "SELECT string_agg(name, ','), string_agg(name, ', ' ORDER BY ts) FROM orders",
         "SELECT split_part(name, ',', 1), make_date(2024, 1, 1), round(amount, 2) FROM orders",
         "SELECT date_bin('15 minutes', ts, origin) FROM orders",
+        # Bare, these read as the same columns: Postgres folds them to lower case.
+        "SELECT date_bin('15 minutes', ts, \"origin\"), date_bin('1 hour', ts, \"start_ts\") "
+        "FROM orders",
+        "SELECT string_agg(name, ',' ORDER BY ts DESC, name), array_agg(name ORDER BY ts, name) "
+        "FROM orders",
         "SELECT coalesce(amount, NULL), nullif(amount, NULL), jsonb_set(doc, '{a}', '1', TRUE) "
         "FROM orders",
+        # sqlglot reads these arguments without a position; each one is kept.
+        "SELECT coalesce(ts, CURRENT_DATE), date_trunc('month', CURRENT_DATE), "
+        "coalesce(name, NULL::text), generate_series(CURRENT_DATE - 7, CURRENT_DATE, "
+        "INTERVAL '1 day') FROM orders",
         "SELECT date_part('epoch', ts), extract(epoch FROM ts), age(ts, ts) FROM orders",
         "SELECT percentile_disc(0.5) WITHIN GROUP (ORDER BY amount) FROM orders",
         "SELECT region, sum(amount) FILTER (WHERE amount > 0) OVER (PARTITION BY region) "

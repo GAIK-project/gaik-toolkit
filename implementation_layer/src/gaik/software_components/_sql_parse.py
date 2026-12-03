@@ -22,7 +22,9 @@ string, a JSON path, or a sort order that picks another function.
   the built node holds is used; any other one is replaced with a probe and the call
   built again from copies, so the parsed tree is not touched.
 * **The written-call check** reads the calls from the tokens: each name followed by a
-  parenthesis, with its top-level arguments split at the commas between them. An
+  parenthesis, with its top-level arguments split at the commas between them and
+  ended by an ``ORDER BY`` directly inside the parenthesis, so the ``'x'`` of
+  ``string_agg(name, ',', 'x' ORDER BY name)`` is an argument of its own. An
   argument is used when a node of the parsed tree comes from one of its tokens. Any
   other one is replaced in the call's text with a probe (a string and a column, in
   turn), and the call alone is parsed again; when every probe parses to the same
@@ -39,10 +41,11 @@ the same lossy calls.
 
 from __future__ import annotations
 
-from bisect import bisect_left
-from collections.abc import Callable, Collection, Iterator, Sequence
+from bisect import bisect_left, bisect_right
+from collections.abc import Callable, Collection, Sequence
 from functools import cache
-from typing import Any
+from operator import attrgetter
+from typing import Any, NamedTuple
 
 from sqlglot import exp
 from sqlglot.dialects.dialect import Dialect
@@ -89,15 +92,42 @@ _QUOTED = frozenset(
     if hasattr(TokenType, name)
 )
 
-# Keyword arguments sqlglot reads without a position in the written query.
-_KEYWORDS: dict[Any, type] = {
-    TokenType.NULL: exp.Null,
-    TokenType.TRUE: exp.Boolean,
-    TokenType.FALSE: exp.Boolean,
-}
+# NULL, TRUE and FALSE: sqlglot reads them without a position in the written query.
+_KEYWORD_VALUES = (exp.Null, exp.Boolean)
 
 # The render check puts this bare word in place of a bare word the tree holds.
 _WORD_PROBE = "GAIK_PROBE_WORD"
+
+# Bare words Postgres reads as a value, not as a column. sqlglot reads some of them
+# (USER, SYSTEM_USER, CURRENT_ROLE) as columns.
+_POSTGRES_VALUE_WORDS = frozenset(
+    "USER CURRENT_USER SESSION_USER SYSTEM_USER CURRENT_ROLE CURRENT_CATALOG CURRENT_SCHEMA "
+    "CURRENT_DATE CURRENT_TIME CURRENT_TIMESTAMP LOCALTIME LOCALTIMESTAMP".split()
+)
+
+
+class _Call(NamedTuple):
+    """A call written in the query, with the arguments no node of the tree comes from."""
+
+    name: str  # in upper case
+    start: int  # the first character of the name
+    end: int  # the closing parenthesis
+    # (first character, last character, the token of a one-token argument or None)
+    unheld: list[tuple[int, int, Any]]
+
+
+class _Source(NamedTuple):
+    """A written call as the render check reads it; see ``_keep_written_calls``."""
+
+    start: int
+    end: int
+    parent: int  # the index of the call around this one, or -1
+    quoted: tuple[tuple[Any, str], ...]
+    values: frozenset[exp.Expression]
+
+
+# For a node with a position that no written call is around.
+_NO_SOURCE = _Source(-1, -1, -1, (), frozenset())
 
 
 def parse(sql: str, dialect: str) -> list[exp.Expression | None]:
@@ -114,8 +144,11 @@ def parse(sql: str, dialect: str) -> list[exp.Expression | None]:
         unchecked = None  # the compiled build: every call is checked from its text
     tokens = reader.tokenize(sql)
     trees = parser.parse(tokens, sql)
-    _mark_written_calls(sql, tokens, trees, reader, parser_class, unchecked)
-    _keep_written_calls(tokens, trees, parser_class)
+    roots = [tree for tree in trees if tree is not None]
+    if roots:
+        calls = _written_calls(tokens, parser_class.FUNC_TOKENS, _starts(roots))
+        _mark_written_calls(sql, calls, roots, reader, unchecked)
+        _keep_written_calls(sql, calls, roots, reader)
     return trees
 
 
@@ -200,30 +233,17 @@ def _parsed_without_builder(parser_class: type) -> frozenset[str]:
 
 def _mark_written_calls(
     sql: str,
-    tokens: Sequence[Any],
-    trees: list[exp.Expression | None],
+    calls: list[_Call],
+    roots: list[exp.Expression],
     reader: Dialect,
-    parser_class: type,
     names: frozenset[str] | None,
 ) -> None:
     """Mark each call, of ``names`` or of any name, that ignores a written argument."""
-    roots = [tree for tree in trees if tree is not None]
-    if not roots:
-        return
-    starts = _starts(roots)
-    for name, arguments, close in _written_calls(tokens, parser_class.FUNC_TOKENS):
-        if names is not None and tokens[name].text.upper() not in names:
-            continue
-        unheld = [
-            (tokens[first].start, tokens[last].end)
-            for first, last in arguments
-            if not _holds(starts, tokens[first].start, tokens[last].end)
-        ]
-        if not unheld:
-            continue
-        built = _ignoring_call(sql, tokens[name].start, tokens[close].end, unheld, reader)
-        if built is not None:
-            _mark(roots, built)
+    for call in calls:
+        if call.unheld and (names is None or call.name in names):
+            built = _ignoring_call(sql, call, reader)
+            if built is not None:
+                _mark(roots, built)
 
 
 def _starts(roots: list[exp.Expression]) -> list[int]:
@@ -239,23 +259,26 @@ def _starts(roots: list[exp.Expression]) -> list[int]:
 
 
 def _written_calls(
-    tokens: Sequence[Any], func_tokens: Collection[Any]
-) -> Iterator[tuple[int, list[tuple[int, int]], int]]:
-    """``(name, [(first, last) token of each top-level argument], closing parenthesis)``.
+    tokens: Sequence[Any], func_tokens: Collection[Any], starts: list[int]
+) -> list[_Call]:
+    """The calls written in ``tokens``, each with its top-level arguments that no node
+    of the tree comes from (``starts``, see ``_starts``).
 
-    One pass: each opening bracket collects the commas directly inside it.
+    One pass: each opening bracket collects the commas directly inside it, and an
+    ``ORDER BY`` directly inside it, which ends its arguments.
     """
-    # (index of the opening bracket, indices of the commas directly inside it)
-    open_brackets: list[tuple[int, list[int]]] = []
+    calls = []
+    # Per open bracket: its index, then each comma or ORDER BY directly inside it.
+    open_brackets: list[list[int]] = []
     for index, token in enumerate(tokens):
         kind = token.token_type
         if kind in _OPENING:
-            open_brackets.append((index, []))
-        elif kind == TokenType.COMMA and open_brackets:
-            open_brackets[-1][1].append(index)
-        elif kind in _CLOSING and open_brackets:
-            opening, commas = open_brackets.pop()
-            name = opening - 1
+            open_brackets.append([index])
+        elif not open_brackets:
+            continue
+        elif kind in _CLOSING:
+            bounds = open_brackets.pop()
+            opening, name = bounds[0], bounds[0] - 1
             if (
                 tokens[opening].token_type != TokenType.L_PAREN
                 or name < 0
@@ -264,11 +287,19 @@ def _written_calls(
                 or (name and tokens[name - 1].token_type == TokenType.DOT)
             ):
                 continue
-            bounds = [opening, *commas, index]
-            arguments = [
-                (start + 1, end - 1) for start, end in zip(bounds, bounds[1:]) if start + 1 < end
-            ]
-            yield name, arguments, index
+            if tokens[bounds[-1]].token_type != TokenType.ORDER_BY:
+                bounds.append(index)
+            unheld = []
+            for before, after in zip(bounds, bounds[1:]):
+                first, last = tokens[before + 1], tokens[after - 1]
+                if before + 1 < after and not _holds(starts, first.start, last.end):
+                    unheld.append((first.start, last.end, first if first is last else None))
+            calls.append(_Call(tokens[name].text.upper(), tokens[name].start, token.end, unheld))
+        elif tokens[open_brackets[-1][-1]].token_type == TokenType.ORDER_BY:
+            continue  # the commas of the ORDER BY list do not split arguments
+        elif kind in (TokenType.COMMA, TokenType.ORDER_BY):
+            open_brackets[-1].append(index)
+    return calls
 
 
 def _holds(starts: list[int], start: int, end: int) -> bool:
@@ -277,15 +308,14 @@ def _holds(starts: list[int], start: int, end: int) -> bool:
     return at < len(starts) and starts[at] <= end
 
 
-def _ignoring_call(
-    sql: str, start: int, end: int, unheld: list[tuple[int, int]], reader: Dialect
-) -> exp.Expression | None:
-    """The call at ``sql[start:end + 1]`` as built, if it ignores one of ``unheld``."""
-    text = sql[start : end + 1]
+def _ignoring_call(sql: str, call: _Call, reader: Dialect) -> exp.Expression | None:
+    """``call`` as built, if it ignores one of its unheld arguments."""
+    start = call.start
+    text = sql[start : call.end + 1]
     built = _parse_call(text, reader)
     if built is None:
         return None
-    for arg_start, arg_end in unheld:
+    for arg_start, arg_end, _ in call.unheld:
         before, written, after = (
             text[: arg_start - start],
             text[arg_start - start : arg_end - start + 1],
@@ -323,29 +353,33 @@ def _mark(roots: list[exp.Expression], built: exp.Expression) -> None:
 
 
 def _keep_written_calls(
-    tokens: Sequence[Any], trees: list[exp.Expression | None], parser_class: type
+    sql: str, calls: list[_Call], roots: list[exp.Expression], reader: Dialect
 ) -> None:
-    """Keep, on each statement, every written call with its arguments the tree lost track of.
+    """Keep, on each statement, every written call with the arguments the tree lost track of.
 
-    An argument of one token that no node of the tree comes from is a string or quoted
-    name sqlglot rewrote, or a ``NULL``, ``TRUE`` or ``FALSE``, which sqlglot reads
-    without a position. The render check reads these: ``(first character, last
-    character, ((token type, text), ...))`` per call.
+    An argument no node of the tree comes from is one sqlglot reads without a position
+    (``NULL``, ``TRUE``, ``CURRENT_DATE``, ``[]``) or a string or quoted name it
+    rewrote. The render check reads, per call: the token type and text of each such
+    string or quoted name (``quoted``), and each such argument as sqlglot reads it
+    alone (``values``). The calls are sorted by where they start, each with the index
+    of the call around it.
     """
-    roots = [tree for tree in trees if tree is not None]
-    if not roots:
-        return
-    starts = _starts(roots)
-    calls = []
-    for name, arguments, close in _written_calls(tokens, parser_class.FUNC_TOKENS):
-        lost = tuple(
-            (tokens[first].token_type, tokens[first].text)
-            for first, last in arguments
-            if first == last and not _holds(starts, tokens[first].start, tokens[last].end)
+    kept: list[_Source] = []
+    around: list[int] = []  # the calls around the next one, innermost last
+    for call in sorted(calls, key=attrgetter("start")):
+        while around and kept[around[-1]].end < call.start:
+            around.pop()
+        quoted = tuple(
+            (token.token_type, token.text)
+            for _, _, token in call.unheld
+            if token is not None and token.token_type in _QUOTED
         )
-        calls.append((tokens[name].start, tokens[close].end, lost))
+        read = (_parse_call(sql[start : end + 1], reader) for start, end, _ in call.unheld)
+        values = frozenset(value for value in read if value is not None)
+        kept.append(_Source(call.start, call.end, around[-1] if around else -1, quoted, values))
+        around.append(len(kept) - 1)
     for root in roots:
-        root.meta[_WRITTEN_CALLS] = calls
+        root.meta[_WRITTEN_CALLS] = kept
 
 
 def _lost_in_render(tree: exp.Expression, dialect: str) -> exp.Expression | None:
@@ -358,16 +392,18 @@ def _lost_in_render(tree: exp.Expression, dialect: str) -> exp.Expression | None
     the tree; when the call renders the same with each probe, the argument is lost.
     The call is rendered with the ``WITHIN GROUP``, ``FILTER`` or ``OVER`` clause
     around it, which can change how it renders. An argument is written when a node of
-    it comes from the written query, or when it is a ``NULL``, ``TRUE`` or ``FALSE``
-    written as an argument of the call; arguments sqlglot adds itself, such as a
+    it comes from the written query, or when it reads the same as an argument of the
+    written call that no node comes from (``NULL``, ``CURRENT_DATE``, ``[]``,
+    ``NULL::VARCHAR``). When no node of the call has a position, only a ``NULL``,
+    ``TRUE`` or ``FALSE`` counts as written. Arguments sqlglot adds itself, such as a
     default it fills in, are not probed.
 
     A string sqlglot holds as a bare word is lost too when the render writes the word
     as a whole call argument, where the database reads it as a column name: DuckDB's
     ``time_bucket(INTERVAL '1 day', ts, 'Europe/Helsinki')`` would run as
-    ``TIME_BUCKET(INTERVAL '1' DAY, ts, EUROPE/HELSINKI)``. So is a quoted Postgres
-    name with capitals, which a bare word no longer matches. A column written bare
-    renders as written and passes.
+    ``TIME_BUCKET(INTERVAL '1' DAY, ts, EUROPE/HELSINKI)``. So is a quoted name the
+    bare word does not read back as (``_reads_as``). A column written bare renders as
+    written and passes.
     """
     work = tree.copy()
     written_calls = tree.meta.get(_WRITTEN_CALLS, ())
@@ -388,7 +424,7 @@ def _lost_in_render(tree: exp.Expression, dialect: str) -> exp.Expression | None
                 )
                 lost = lost or (
                     isinstance(value, exp.Var)
-                    and _rewritten_word(source, dialect)
+                    and _rewritten_word(value.name, source, dialect)
                     and _stands_alone(
                         _render_with(context, call, key, None, exp.var(_WORD_PROBE), dialect),
                         dialect,
@@ -401,10 +437,8 @@ def _lost_in_render(tree: exp.Expression, dialect: str) -> exp.Expression | None
     return None
 
 
-def _source_arguments(
-    node: exp.Expression, written_calls: Sequence[tuple[int, int, tuple]]
-) -> tuple | None:
-    """The lost one-token arguments of the written call ``node`` comes from.
+def _source_arguments(node: exp.Expression, written_calls: Sequence[_Source]) -> _Source | None:
+    """The written call ``node`` comes from, as ``_keep_written_calls`` keeps it.
 
     That call is the innermost one around every token a node of ``node`` comes from.
     ``None`` when no node of ``node`` has a position, as in ``string_agg(NULL, NULL)``.
@@ -413,53 +447,58 @@ def _source_arguments(
     if not starts:
         return None
     first, last = min(starts), max(starts)
-    around = [call for call in written_calls if call[0] <= first and last <= call[1]]
-    if not around:
-        return ()
-    return min(around, key=lambda call: call[1] - call[0])[2]
+    # The calls nest, sorted by where they start. The last one that starts at or before
+    # ``first`` is the call around ``node`` or lies inside that call: follow the calls
+    # around it until one ends at or after ``last``.
+    at = bisect_right(written_calls, first, key=attrgetter("start")) - 1
+    while at >= 0 and written_calls[at].end < last:
+        at = written_calls[at].parent
+    return written_calls[at] if at >= 0 else _NO_SOURCE
 
 
-def _written(arg: exp.Expression, source: tuple | None) -> bool:
+def _written(arg: exp.Expression, source: _Source | None) -> bool:
     """Whether ``arg`` is written in the query, not added by sqlglot.
 
-    A ``NULL``, ``TRUE`` or ``FALSE`` is written when the call has one among its
-    written arguments, or when no node of the call has a position to find it by.
+    It is when a node of it has a position, or when it reads the same as an argument
+    of its written call that no node has a position for. When no node of the call has
+    a position to find that call by, a ``NULL``, ``TRUE`` or ``FALSE`` is written.
     """
     if any(isinstance(node.meta.get("start"), int) for node in arg.walk()):
         return True
     if source is None:
-        return type(arg) in _KEYWORDS.values()
-    return any(_KEYWORDS.get(kind) is type(arg) for kind, _ in source)
+        return type(arg) in _KEYWORD_VALUES
+    return arg in source.values
 
 
-def _rewritten_word(source: tuple | None, dialect: str) -> bool:
-    """Whether the call was written with a string, or a quoted name a bare word changes.
+def _rewritten_word(word: str, source: _Source | None, dialect: str) -> bool:
+    """Whether the bare word ``word`` may stand for a string or a quoted name it changes.
 
-    Postgres reads a bare word folded to lower case and some bare words as session
-    details (``user``), so every quoted name counts. DuckDB keeps a bare word's
-    meaning only for a plain name: ``"origin-offsets"`` comes out as a subtraction.
+    ``source.quoted`` holds the strings and quoted names of the written call that no
+    node comes from. A string written bare reads as a column name; a quoted name
+    passes when ``word`` reads back as it (``_reads_as``).
     """
-    return any(
-        kind != TokenType.IDENTIFIER or dialect != "duckdb" or not _plain_name(text, dialect)
-        for kind, text in source or ()
-        if kind in _QUOTED
-    )
+    quoted = source.quoted if source else ()
+    if any(kind != TokenType.IDENTIFIER for kind, _ in quoted):
+        return True
+    return bool(quoted) and not any(_reads_as(word, name, dialect) for _, name in quoted)
 
 
-def _plain_name(text: str, dialect: str) -> bool:
-    """Whether ``text`` written bare reads as the one name ``text`` in ``dialect``."""
-    try:
-        tokens = Dialect.get_or_raise(dialect).tokenize(text)
-    except Exception:
+def _reads_as(word: str, name: str, dialect: str) -> bool:
+    """Whether ``word`` written bare reads as the quoted name ``name`` in ``dialect``.
+
+    Both databases fold only ASCII letters: Postgres folds a bare word to lower case,
+    DuckDB compares names without their case. sqlglot writes these words in capitals,
+    so ``"start_ts"`` passes in both and ``"Origin"`` in DuckDB only, while
+    ``"määrä"``, written ``MÄÄRÄ``, passes in neither. A word sqlglot does not read
+    back as one column (``"origin-offsets"``, a subtraction) is refused, and so is one
+    Postgres reads as a value (``user``).
+    """
+    bare = _parse_call(word, Dialect.get_or_raise(dialect))
+    if not (isinstance(bare, exp.Column) and not bare.table and bare.name == word):
         return False
-    return (
-        len(tokens) == 1
-        and tokens[0].token_type == TokenType.VAR
-        and tokens[0].text == text
-        and text.isascii()
-        and text.replace("_", "a").isalnum()
-        and not text[0].isdigit()
-    )
+    if dialect == "postgres":
+        return word.encode().lower() == name.encode() and word.upper() not in _POSTGRES_VALUE_WORDS
+    return word.encode().lower() == name.encode().lower()
 
 
 def _ignored(
@@ -483,7 +522,7 @@ def _lost_items(
     call: exp.Expression,
     key: str,
     items: list,
-    source: tuple,
+    source: _Source | None,
     rendered: str,
     dialect: str,
 ) -> bool:
