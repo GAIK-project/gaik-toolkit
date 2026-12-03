@@ -155,7 +155,7 @@ def test_a_utf8_csv_with_a_damaged_byte_stays_utf8_without_a_byte_order_mark(
         lines = SpreadsheetParser().parse_spreadsheet(path).splitlines()
 
     assert lines[2] == "| 2 | Ada | Hämeenlinna |"
-    assert lines[3].startswith("| 3 | Bo | Pääkaupunkiseutu �")
+    assert lines[3].startswith("| 3 | Bo | Pääkaupunkiseutu \ufffd")
     assert "mostly UTF-8" in caplog.text
 
 
@@ -167,6 +167,16 @@ def test_finnish_cp1252_csv_with_quotes_and_dashes_is_read_as_cp1252(tmp_path):
     lines = SpreadsheetParser().parse_spreadsheet(path).splitlines()
 
     assert lines[2] == "| 2 | Åke | “Hinta” – 4,90 €, café |"
+
+
+def test_cp1252_csv_whose_accent_and_symbol_form_a_utf8_pair_stays_cp1252(tmp_path):
+    # "É™" is C9 99 in cp1252, a valid UTF-8 pair ("ə"); the "€" (80) is no UTF-8.
+    path = tmp_path / "wines.csv"
+    path.write_bytes("name;price\nCAFÉ™;4\nROSÉ™;9 €\n".encode("cp1252"))
+
+    lines = SpreadsheetParser().parse_spreadsheet(path).splitlines()
+
+    assert lines[2:] == ["| 2 | CAFÉ™ | 4 |", "| 3 | ROSÉ™ | 9 € |"]
 
 
 def test_binary_content_with_nul_bytes_after_the_first_8_kib_is_refused(tmp_path):

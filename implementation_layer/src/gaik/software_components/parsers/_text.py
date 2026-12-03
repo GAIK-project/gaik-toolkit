@@ -66,32 +66,27 @@ def decode_text(
                 f"{name}: the content is not {encoding} text (byte {exc.start}); "
                 "pass the file's own encoding"
             ) from None
-    # The UTF-32 little-endian mark starts with the UTF-16 one, so it is checked first.
+    # The UTF-32 little-endian mark starts with the UTF-16 one, so it is checked first; a
+    # UTF-8 mark is taken at its word before the guess at UTF-16 without a mark.
+    marked = data.startswith(codecs.BOM_UTF8)
     if data.startswith((codecs.BOM_UTF32_LE, codecs.BOM_UTF32_BE)):
         codec = "utf-32"
     elif data.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
         codec = "utf-16"
     else:
-        codec = _utf16_codec(data[:8192]) or "utf-8-sig"
+        codec = ("utf-8-sig" if marked else None) or _utf16_codec(data[:8192]) or "utf-8-sig"
     try:
         return data.decode(codec)
     except UnicodeDecodeError as exc:
         if codec != "utf-8-sig":
             label = "UTF-32" if codec == "utf-32" else "UTF-16"
             raise ValueError(f"{name}: the content is not valid {label} text; {advice}") from None
-        first_bad = exc.start
-    marked = data.startswith(codecs.BOM_UTF8)
-    if marked:
-        first_bad += len(codecs.BOM_UTF8)  # utf-8-sig counts from after the mark
+        # utf-8-sig counts from after the mark.
+        first_bad = exc.start + (len(codecs.BOM_UTF8) if marked else 0)
     if not marked and b"\x00" in data:
         # Text in an 8-bit code page has no NUL bytes; binary data has them.
         raise ValueError(f"{name}: the content holds NUL bytes, so it is not text; {advice}")
-    text = data.decode("utf-8-sig", "replace")
-    replaced = text.count("�")
-    # Windows-1252 text decoded as UTF-8 gives almost only U+FFFD for its letters; UTF-8
-    # with a damaged byte (a truncated last character, a pasted cp1252 "€") gives mostly
-    # real ones.
-    if marked or sum(ch > "\x7f" for ch in text) - replaced > replaced:
+    if marked or _mostly_utf8(data):
         if strict:
             raise ValueError(
                 f"{name}: the content is UTF-8 with a byte that is no UTF-8 "
@@ -101,7 +96,7 @@ def decode_text(
         logger.warning(
             "%s: %s; bytes in it that are no UTF-8 are read as U+FFFD", file_tag(path), why
         )
-        return text
+        return data.decode("utf-8-sig", "replace")
     try:
         text = data.decode(FALLBACK_ENCODING)
     except UnicodeDecodeError:
@@ -110,3 +105,27 @@ def decode_text(
         ) from None
     logger.warning("%s is not UTF-8; read it as Windows-1252 (cp1252)", file_tag(path))
     return text
+
+
+def _mostly_utf8(data: bytes) -> bool:
+    """Whether content that is no valid UTF-8 is still UTF-8 with a few damaged bytes.
+
+    Windows-1252 text read as UTF-8 gives U+FFFD for almost every letter: its lowercase
+    letters are followed by ASCII, which no UTF-8 sequence is. Only an uppercase accented
+    letter followed by a symbol ("É™", "Ä”") happens to be a valid pair. UTF-8 with a
+    damaged byte (a truncated last character, a "€" pasted from a cp1252 file) gives
+    mostly real characters: here, at least three for each U+FFFD.
+
+    The content is decoded in 1 MiB steps, so a large Windows-1252 file is not held
+    twice.
+    """
+    decoder = codecs.getincrementaldecoder("utf-8-sig")("replace")
+    real = replaced = 0
+    step = 1 << 20
+    view = memoryview(data)
+    for start in range(0, len(data), step):
+        chunk = decoder.decode(view[start : start + step], final=start + step >= len(data))
+        bad = chunk.count("\ufffd")
+        replaced += bad
+        real += len(chunk) - len(chunk.encode("ascii", "ignore")) - bad
+    return real >= 3 * replaced

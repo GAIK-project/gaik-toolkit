@@ -358,6 +358,23 @@ def test_utf8_text_with_a_damaged_byte_raises(tmp_path, prefix, damage, byte):
         SourceNormalizer().normalize([path])
 
 
+def test_a_utf8_byte_order_mark_is_taken_before_a_guess_at_utf16(tmp_path):
+    # UTF-16-looking content (every other byte NUL) after a UTF-8 mark is still UTF-8,
+    # and its stray byte is damage, not a reason to read it as UTF-16.
+    path = tmp_path / "notes.txt"
+    path.write_bytes(b"\xef\xbb\xbf" + "Katto kunnossa".encode("utf-16-le") + b"\xff")
+
+    with pytest.raises(ValueError, match=r"notes\.txt: the content is UTF-8 with a byte"):
+        SourceNormalizer().normalize([path])
+
+
+def test_cp1252_text_whose_accent_and_symbol_form_a_utf8_pair_is_read_as_cp1252(tmp_path):
+    path = tmp_path / "notes.txt"
+    path.write_bytes("CAFÉ™ ja ROSÉ™: 4 €.".encode("cp1252"))
+
+    assert SourceNormalizer().normalize([path]).get("notes.txt").text == "CAFÉ™ ja ROSÉ™: 4 €."
+
+
 @pytest.mark.parametrize("ending", ["\r\n", "\r"])
 def test_text_file_line_ends_survive_save_and_load(tmp_path, ending):
     path = tmp_path / "notes.md"
