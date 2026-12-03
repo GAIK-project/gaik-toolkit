@@ -1,4 +1,4 @@
-"""Parse SQL with sqlglot and notice a function call that ignores one of its arguments.
+"""Parse SQL with sqlglot and notice a function call that loses one of its arguments.
 
 sqlglot builds many functions from their written arguments by position and ignores
 any argument it has no slot for. DuckDB's ``date_trunc('month', ts, 'Europe/Helsinki')``
@@ -7,9 +7,15 @@ and the query would run with a different meaning than the one written. ``parse``
 marks every such call, and ``dropped_argument`` finds the mark in the finished tree,
 so the SQL validators can refuse the query and the agent can write it another way.
 
-Two checks find these calls; both treat an argument as ignored only when the call
-comes out the same with a probe value in its place, so a value sqlglot rewrites on
-the way in still counts as used: a date part (``'d'`` becomes ``DAY``), a format
+An argument can also be lost after the parse: the tree keeps it in a slot that the
+render for the dialect leaves out (``string_agg(name, ',', 'x')`` runs as
+``LISTAGG(name, ',')``) or reads only as a flag, or a string the tree holds as a bare
+word (DuckDB's ``time_bucket`` time zone) comes out as a column name. The render
+check in ``dropped_argument`` finds those; see ``_lost_in_render``.
+
+Two checks find the calls the parse loses; both treat an argument as ignored only when
+the call comes out the same with a probe value in its place, so a value sqlglot rewrites
+on the way in still counts as used: a date part (``'d'`` becomes ``DAY``), a format
 string, a JSON path, or a sort order that picks another function.
 
 * **The builder check** wraps the parser's table of function builders. An argument
@@ -40,9 +46,13 @@ from typing import Any
 
 from sqlglot import exp
 from sqlglot.dialects.dialect import Dialect
+from sqlglot.errors import ErrorLevel
 from sqlglot.tokens import TokenType
 
 _DROPPED = "gaik_dropped_argument"
+
+# The words of the query written outside quotes, kept on each parsed statement.
+_BARE_WORDS = "gaik_bare_words"
 
 # Two probes, so one of them always differs from the argument it replaces.
 _PROBES = (exp.Literal.string("gaik_probe_a"), exp.Literal.string("gaik_probe_b"))
@@ -53,6 +63,26 @@ _TEXT_PROBES = (("'gaik_probe_a'", "gaik_probe_a"), ("'gaik_probe_b'", "gaik_pro
 
 _OPENING = frozenset({TokenType.L_PAREN, TokenType.L_BRACKET, TokenType.L_BRACE})
 _CLOSING = frozenset({TokenType.R_PAREN, TokenType.R_BRACKET, TokenType.R_BRACE})
+
+# Tokens whose text is quoted: strings of every kind and quoted identifiers.
+_QUOTED = frozenset(
+    getattr(TokenType, name)
+    for name in (
+        "STRING",
+        "NATIONAL_STRING",
+        "RAW_STRING",
+        "BIT_STRING",
+        "HEX_STRING",
+        "BYTE_STRING",
+        "HEREDOC_STRING",
+        "UNICODE_STRING",
+        "IDENTIFIER",
+    )
+    if hasattr(TokenType, name)
+)
+
+# The render check puts this bare word in place of a bare word the tree holds.
+_WORD_PROBE = "GAIK_PROBE_WORD"
 
 
 def parse(sql: str, dialect: str) -> list[exp.Expression | None]:
@@ -70,12 +100,27 @@ def parse(sql: str, dialect: str) -> list[exp.Expression | None]:
     tokens = reader.tokenize(sql)
     trees = parser.parse(tokens, sql)
     _mark_written_calls(sql, tokens, trees, reader, parser_class, unchecked)
+    bare_words = frozenset(
+        token.text.upper() for token in tokens if token.token_type not in _QUOTED
+    )
+    for tree in trees:
+        if tree is not None:
+            tree.meta[_BARE_WORDS] = bare_words
     return trees
 
 
-def dropped_argument(tree: exp.Expression) -> exp.Expression | None:
-    """Return the first call in ``tree`` that was built without one of its arguments."""
-    return next((node for node in tree.walk() if node.meta.get(_DROPPED)), None)
+def dropped_argument(tree: exp.Expression, dialect: str) -> exp.Expression | None:
+    """Return the first call in ``tree`` that loses one of its written arguments.
+
+    ``tree`` is a statement from ``parse``. A call loses an argument when the parse
+    ignored it, or when the render of ``tree`` for ``dialect`` does (``_lost_in_render``).
+    The call is returned with the ``WITHIN GROUP``, ``FILTER`` or ``OVER`` clause
+    around it, which can change how it renders.
+    """
+    marked = next((node for node in tree.walk() if node.meta.get(_DROPPED)), None)
+    if marked is not None:
+        return _in_context(marked)
+    return _lost_in_render(tree, dialect)
 
 
 # ---------------------------------------------------------------- builder check
@@ -258,3 +303,113 @@ def _mark(roots: list[exp.Expression], built: exp.Expression) -> None:
                 node.meta[_DROPPED] = True
                 return
     roots[0].meta[_DROPPED] = True
+
+
+# ----------------------------------------------------------------- render check
+
+
+def _lost_in_render(tree: exp.Expression, dialect: str) -> exp.Expression | None:
+    """The first call whose argument the tree keeps but its render for ``dialect`` loses.
+
+    The tree can hold an argument in a slot the dialect's render leaves out, or reads
+    only as a flag: ``string_agg(name, ',', 'x')`` is held with ``'x'`` as its
+    overflow text, which neither DuckDB's nor Postgres's render writes. Each argument
+    that comes from the written query is replaced with a probe value, on a copy of
+    the tree, and when the call renders the same, the argument is lost. The call is
+    rendered with the ``WITHIN GROUP``, ``FILTER`` or ``OVER`` clause around it, which
+    can change how it renders. Arguments sqlglot adds itself, such as a default it
+    fills in, carry no position in the written query and are not probed.
+
+    A bare word the tree holds where a string was written is lost too when the render
+    writes it as a whole call argument, where the database reads it as a column name:
+    DuckDB's ``time_bucket(INTERVAL '1 day', ts, 'Europe/Helsinki')`` would run as
+    ``TIME_BUCKET(INTERVAL '1' DAY, ts, EUROPE/HELSINKI)``. A word written bare, such
+    as a column, renders as written and passes.
+    """
+    work = tree.copy()
+    bare_words = tree.meta.get(_BARE_WORDS, frozenset())
+    calls = [node for node in work.walk() if isinstance(node, exp.Func)]
+    for call in calls:
+        context = _in_context(call)
+        rendered = _render(context, dialect)
+        if rendered is None:
+            continue  # the validator's own render refuses the query
+        for key, value in list(call.args.items()):
+            items = value if isinstance(value, list) else [value]
+            for index, arg in enumerate(items):
+                if not isinstance(arg, exp.Expression):
+                    continue
+                if _written(arg):
+                    probe = _PROBES[1] if arg == _PROBES[0] else _PROBES[0]
+                    if _render_with(context, call, key, index, probe, dialect) == rendered:
+                        return context
+                if (
+                    isinstance(arg, exp.Var)
+                    and not isinstance(value, list)
+                    and arg.name.upper() not in bare_words
+                    and _stands_alone(
+                        _render_with(context, call, key, None, exp.var(_WORD_PROBE), dialect),
+                        dialect,
+                    )
+                ):
+                    return context
+    return None
+
+
+def _written(arg: exp.Expression) -> bool:
+    """Whether a node of ``arg`` comes from a token of the written query."""
+    return any(isinstance(node.meta.get("start"), int) for node in arg.walk())
+
+
+def _render(tree: exp.Expression, dialect: str) -> str | None:
+    try:
+        return tree.sql(dialect=dialect, unsupported_level=ErrorLevel.IGNORE)
+    except Exception:
+        return None
+
+
+def _render_with(
+    tree: exp.Expression,
+    call: exp.Expression,
+    key: str,
+    index: int | None,
+    probe: exp.Expression,
+    dialect: str,
+) -> str | None:
+    """``tree`` rendered with ``probe`` in place of argument ``key`` (item ``index``)."""
+    original = call.args[key]
+    if isinstance(original, list):
+        trial = list(original)
+        trial[index] = probe.copy()
+        call.set(key, trial)
+    else:
+        call.set(key, probe.copy())
+    try:
+        return _render(tree, dialect)
+    finally:
+        call.set(key, original)
+
+
+def _stands_alone(rendered: str | None, dialect: str) -> bool:
+    """Whether ``rendered`` writes the word probe bare as a whole call argument."""
+    if rendered is None:
+        return False
+    tokens = Dialect.get_or_raise(dialect).tokenize(rendered)
+    for at, token in enumerate(tokens):
+        if token.token_type in _QUOTED or token.text.upper() != _WORD_PROBE:
+            continue
+        before = tokens[at - 1].token_type if at else None
+        after = tokens[at + 1].token_type if at + 1 < len(tokens) else None
+        if before in (TokenType.L_PAREN, TokenType.COMMA) and after in (
+            TokenType.R_PAREN,
+            TokenType.COMMA,
+        ):
+            return True
+    return False
+
+
+def _in_context(call: exp.Expression) -> exp.Expression:
+    """The call with the clauses around it that change how it renders."""
+    while isinstance(call.parent, (exp.WithinGroup, exp.Filter, exp.Window)):
+        call = call.parent
+    return call

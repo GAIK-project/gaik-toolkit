@@ -1,5 +1,6 @@
 """Valid queries the SQL validators used to refuse or render wrongly (issue #146),
-and calls whose arguments sqlglot drops while parsing (issues #146 and #219).
+calls whose arguments sqlglot drops while parsing (issues #146 and #219), and calls
+whose arguments the parsed tree keeps but the render loses (issue #319).
 
 Each accepted form is paired with a check that the read-only refusals still
 hold inside it.
@@ -335,6 +336,132 @@ def test_duckdb_keeps_arguments_sqlglot_rewrites(sqlglot_build, sql):
     ],
 )
 def test_postgres_keeps_arguments_sqlglot_rewrites(sqlglot_build, sql):
+    validate_pg(sql)
+
+
+# --- An argument the tree keeps but the render loses is refused (#319) ------
+#
+# The parse keeps these arguments in a slot of the built node, so the parse checks
+# see them as used; the render for the dialect leaves them out, reads them only as a
+# flag, or writes a string as a bare word that the database reads as a column.
+
+
+@pytest.mark.parametrize(
+    ("sql", "runs_as"),
+    [
+        ("SELECT string_agg(name, ',', 'x') FROM orders", "LISTAGG(name, ',')"),
+        (
+            "SELECT percentile_cont(0.5, 9) WITHIN GROUP (ORDER BY amount) FROM orders",
+            "QUANTILE_CONT(amount, 0.5 ORDER BY amount)",
+        ),
+        ("SELECT split_part(name, ',', 1, 2) FROM orders", None),
+        ("SELECT make_date(2024, 1, 1, 5) FROM orders", None),
+        (
+            "SELECT time_bucket(INTERVAL '1 day', ts::TIMESTAMPTZ, 'Europe/Helsinki') FROM orders",
+            "TIME_BUCKET(INTERVAL '1' DAY, CAST(ts AS TIMESTAMPTZ), EUROPE/HELSINKI)",
+        ),
+        (
+            "SELECT time_bucket(INTERVAL '1 day', ts::TIMESTAMPTZ, 'UTC') FROM orders",
+            "TIME_BUCKET(INTERVAL '1' DAY, CAST(ts AS TIMESTAMPTZ), UTC)",
+        ),
+        ("SELECT time_bucket(INTERVAL '1 day', ts, 'shift') FROM orders", None),
+        ("SELECT time_bucket(INTERVAL '1 day', ts, \"Origin\") FROM orders", None),
+        ("SELECT upper(string_agg(name, ',', 'x')) FROM orders", "LISTAGG(name, ',')"),
+    ],
+)
+def test_duckdb_refuses_an_argument_the_render_loses(sqlglot_build, sql, runs_as):
+    with pytest.raises(TabularUnsafeSQLError, match=_LOSES) as refused:
+        validate_duckdb(sql, allowed_tables=["orders"])
+    if runs_as:
+        assert f"would run as {runs_as}." in str(refused.value)
+
+
+@pytest.mark.parametrize(
+    ("sql", "runs_as"),
+    [
+        ("SELECT string_agg(name, ',', 'x') FROM orders", "STRING_AGG(name, ',')"),
+        ("SELECT round(amount, 1, 2) FROM orders", "ROUND(amount, 1)"),
+        (
+            "SELECT date_bin('15 minutes', ts, '2001-01-01') FROM orders",
+            "DATE_BIN('15 minutes', ts, 2001-01-01)",
+        ),
+        (
+            "SELECT region, sum(round(amount, 1, 2)) OVER (PARTITION BY region) FROM orders",
+            "ROUND(amount, 1)",
+        ),
+    ],
+)
+def test_postgres_refuses_an_argument_the_render_loses(sqlglot_build, sql, runs_as):
+    with pytest.raises(UnsafeSQLError, match=_LOSES) as refused:
+        validate_pg(sql)
+    assert f"would run as {runs_as}." in str(refused.value)
+
+
+def test_the_read_only_refusals_come_first_in_a_lossy_call(sqlglot_build):
+    with pytest.raises(TabularUnsafeSQLError, match="not in the allowed table list"):
+        validate_duckdb("SELECT string_agg(name, ',', 'x') FROM secrets", allowed_tables=["orders"])
+    with pytest.raises(TabularUnsafeSQLError, match="'read_text' is not allowed"):
+        validate_duckdb("SELECT string_agg(read_text('/etc/passwd'), ',', 'x')")
+    with pytest.raises(UnsafeSQLError, match="'pg_read_file' is not allowed"):
+        validate_pg("SELECT round(pg_read_file('x')::numeric, 1, 2)")
+    with pytest.raises(UnsafeSQLError, match="Cross-schema reference"):
+        validate_pg("SELECT string_agg(name, ',', 'x') FROM other.secrets")
+
+
+@pytest.mark.parametrize(
+    ("sql", "kept"),
+    [
+        # Postgres renders these with every written argument; the database judges them.
+        (
+            "SELECT percentile_cont(0.5, 9) WITHIN GROUP (ORDER BY amount) FROM orders",
+            "PERCENTILE_CONT(0.5, 9)",
+        ),
+        ("SELECT split_part(name, ',', 1, 2) FROM orders", "SPLIT_PART(name, ',', 1, 2)"),
+        ("SELECT make_date(2024, 1, 1, 5) FROM orders", "MAKE_DATE(2024, 1, 1, 5)"),
+    ],
+)
+def test_postgres_keeps_every_argument_of_these_calls(sqlglot_build, sql, kept):
+    assert kept in validate_pg(sql)
+
+
+def test_duckdb_keeps_every_argument_of_round(sqlglot_build):
+    out = validate_duckdb("SELECT round(amount, 1, 2) FROM orders", allowed_tables=["orders"])
+    assert "ROUND(amount, 1, 2)" in out
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "SELECT string_agg(name, ','), string_agg(name, ', ' ORDER BY ts) FROM orders",
+        "SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY amount) FROM orders",
+        "SELECT percentile_disc(0.5) WITHIN GROUP (ORDER BY amount) FROM orders",
+        "SELECT split_part(name, ',', 1), make_date(2024, 1, 1), round(amount, 2) FROM orders",
+        "SELECT time_bucket(INTERVAL '1 day', ts), time_bucket(INTERVAL '1 hour', ts) FROM orders",
+        "SELECT time_bucket(INTERVAL '1 day', ts, TIMESTAMP '2000-01-03') FROM orders",
+        "SELECT time_bucket(INTERVAL '1 day', ts, INTERVAL '6 hours') FROM orders",
+        "SELECT time_bucket(INTERVAL '1 day', ts, origin) FROM orders",
+        "SELECT date_add(ts, INTERVAL 1 DAY), ts + INTERVAL '2 hours', date_diff('day', a, b) "
+        "FROM orders",
+        "SELECT region, sum(amount) OVER (PARTITION BY region ORDER BY ts) FROM orders",
+    ],
+)
+def test_duckdb_still_accepts_these_calls_written_right(sqlglot_build, sql):
+    validate_duckdb(sql, allowed_tables=["orders"])
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "SELECT string_agg(name, ','), string_agg(name, ', ' ORDER BY ts) FROM orders",
+        "SELECT split_part(name, ',', 1), make_date(2024, 1, 1), round(amount, 2) FROM orders",
+        "SELECT date_bin('15 minutes', ts, origin) FROM orders",
+        "SELECT date_part('epoch', ts), extract(epoch FROM ts), age(ts, ts) FROM orders",
+        "SELECT percentile_disc(0.5) WITHIN GROUP (ORDER BY amount) FROM orders",
+        "SELECT region, sum(amount) FILTER (WHERE amount > 0) OVER (PARTITION BY region) "
+        "FROM orders",
+    ],
+)
+def test_postgres_still_accepts_these_calls_written_right(sqlglot_build, sql):
     validate_pg(sql)
 
 
