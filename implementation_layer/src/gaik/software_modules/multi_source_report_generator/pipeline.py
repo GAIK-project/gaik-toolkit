@@ -34,6 +34,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 
 from gaik.software_components._log_names import file_tag
+from gaik.software_components._xlsx import sheet_rows
 from gaik.software_components.input_limits import InputLimits
 from gaik.software_components.source_material import (
     SourceMaterial,
@@ -293,11 +294,8 @@ def _xlsx_to_markdown(path: Path) -> str:
     blocks: list[str] = []
     try:
         for ws in wb.worksheets:
-            # Read-only mode trusts the size a sheet states (<dimension ref>), which a
-            # writer can leave stale ("A1" over six rows); read the rows themselves.
-            ws.reset_dimensions()
             rows = [
-                [("" if v is None else v) for v in row] for row in ws.iter_rows(values_only=True)
+                [("" if v is None else v) for v in row] for row in sheet_rows(ws, values_only=True)
             ]
             rows = [r for r in rows if any(str(c).strip() for c in r)]
             if not rows:

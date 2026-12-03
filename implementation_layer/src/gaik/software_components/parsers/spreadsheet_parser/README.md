@@ -65,8 +65,9 @@ single table with no sheet heading.
   split by text, or a negative section that would hide the sign, such as `0;0` or
   `0.00;[Red]0.0`, where only a colour or the decimals differ) stays
   next to the stored value: `0.5 (number format: # ?/?)`.
-- A workbook is read row by row, so a sheet whose stated size (`<dimension ref>`) is
-  stale is still read whole.
+- A workbook is read row by row, with each cell at the column its reference names, so a
+  sheet whose stated size (`<dimension ref>`) is stale is still read whole, and so is a
+  row whose cells are stored out of column order (B2 before A2).
 - Formula cells show the result stored in the file. A workbook whose formulas have no
   stored results (one written by a library such as openpyxl and never opened in Excel)
   raises `ValueError`; open and save it in Excel or LibreOffice first.

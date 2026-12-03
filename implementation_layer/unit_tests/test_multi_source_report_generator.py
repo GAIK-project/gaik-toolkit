@@ -18,6 +18,8 @@ from gaik.software_modules.multi_source_report_generator import (
 )
 from gaik.software_modules.multi_source_report_generator import pipeline as msrg
 
+from ._xlsx_files import rewrite_sheet1
+
 # ---------------------------------------------------------------------------
 # Fake LLM
 # ---------------------------------------------------------------------------
@@ -259,9 +261,30 @@ def test_xlsx_helper_reads_rows_past_a_stale_stated_size(tmp_path):
     assert all(f"| Item {n} | {n} |" in md for n in range(1, 6))
 
 
+@pytest.mark.parametrize("ref", [None, "A1"], ids=["stated-size-right", "stated-size-stale"])
+def test_xlsx_helper_reads_a_row_whose_cells_are_stored_out_of_column_order(tmp_path, ref):
+    openpyxl = pytest.importorskip("openpyxl")
+
+    source = tmp_path / "source.xlsx"
+    wb = openpyxl.Workbook()
+    for row in [["Item", "Cost"], ["Item 1", 1], ["Item 2", 2]]:
+        wb.active.append(row)
+    wb.save(str(source))
+    path = tmp_path / "out_of_order.xlsx"
+    rewrite_sheet1(source, path, ref=ref, reverse_row=2)  # B2 is stored before A2
+
+    md = msrg._xlsx_to_markdown(path)
+
+    assert md.splitlines()[2:] == [
+        "| Item | Cost |",
+        "| --- | --- |",
+        "| Item 1 | 1 |",
+        "| Item 2 | 2 |",
+    ]
+
+
 def test_xlsx_helper_closes_the_workbook_when_a_sheet_fails(monkeypatch, tmp_path):
     openpyxl = pytest.importorskip("openpyxl")
-    from openpyxl.worksheet._read_only import ReadOnlyWorksheet
 
     path = tmp_path / "book.xlsx"
     wb = openpyxl.Workbook()
@@ -279,7 +302,7 @@ def test_xlsx_helper_closes_the_workbook_when_a_sheet_fails(monkeypatch, tmp_pat
         raise RuntimeError("sheet cannot be read")
 
     monkeypatch.setattr(openpyxl, "load_workbook", recording_load)
-    monkeypatch.setattr(ReadOnlyWorksheet, "_cells_by_row", failing_rows)
+    monkeypatch.setattr(msrg, "sheet_rows", failing_rows)
 
     with pytest.raises(RuntimeError, match="sheet cannot be read"):
         msrg._xlsx_to_markdown(path)

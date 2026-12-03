@@ -12,6 +12,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any, NamedTuple
 
+from ..._xlsx import sheet_rows
 from ...file_type import TEXT_TYPES, check_file_type
 from ...input_limits import InputLimits, count_table_rows
 from .._text import decode_text
@@ -237,13 +238,9 @@ def _xlsx_blocks(path: Path, limits: InputLimits) -> list[str]:
     try:
         blocks, results = [], []
         for sheet, formula_sheet in zip(values.worksheets, formulas.worksheets):
-            # Read-only mode trusts the size a sheet states (<dimension ref>), which a
-            # writer can leave stale ("A1" over six rows); read the rows themselves.
-            sheet.reset_dimensions()
-            formula_sheet.reset_dimensions()
             rows, number_formats = [], []
-            sheet_rows = count_table_rows(sheet.iter_rows(), limits, f"{path.name} / {sheet.title}")
-            for row, formula_cells in zip(sheet_rows, formula_sheet.iter_rows()):
+            counted = count_table_rows(sheet_rows(sheet), limits, f"{path.name} / {sheet.title}")
+            for row, formula_cells in zip(counted, sheet_rows(formula_sheet)):
                 rows.append([cell.value for cell in row])
                 number_formats.append([cell.number_format for cell in row])
                 results += [

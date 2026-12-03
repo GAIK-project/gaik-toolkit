@@ -28,6 +28,8 @@ from gaik.software_components.tabular_agent.loader import (  # noqa: E402
 from gaik.software_components.tabular_agent.models import SheetLayout  # noqa: E402
 from openpyxl import Workbook  # noqa: E402
 
+from ._xlsx_files import rewrite_sheet1  # noqa: E402
+
 CLEAN_ROWS = [
     ("North", "Q1", 120, 14400.0),
     ("South", "Q1", 90, 10800.0),
@@ -322,6 +324,21 @@ def test_excel_rows_past_a_stale_stated_size_are_loaded(con, tmp_path, ref):
     assert list(_load(con, path)) == ["stale"]
     assert con.execute("SELECT count(*) FROM stale").fetchone()[0] == 4
     assert read_sheet_grid(path)[-1] == ["West", 60]
+
+
+@pytest.mark.parametrize("ref", [None, "A1"], ids=["stated-size-right", "stated-size-stale"])
+def test_excel_row_whose_cells_are_stored_out_of_column_order_is_loaded(con, tmp_path, ref):
+    source = tmp_path / "source.xlsx"
+    _write_clean_xlsx(
+        source, {"Sales": [("region", "units")] + [(r, u) for r, _, u, _ in CLEAN_ROWS]}
+    )
+    path = tmp_path / "out_of_order.xlsx"
+    rewrite_sheet1(source, path, ref=ref, reverse_row=2)  # B2 is stored before A2
+
+    assert read_sheet_grid(path)[1] == ["North", 120]
+    assert list(_load(con, path)) == ["out_of_order"]
+    rows = con.execute("SELECT region, units FROM out_of_order").fetchall()
+    assert sorted(rows) == sorted((r, u) for r, _, u, _ in CLEAN_ROWS)
 
 
 def test_single_sheet_workbook_is_named_after_the_file(con, tmp_path):
