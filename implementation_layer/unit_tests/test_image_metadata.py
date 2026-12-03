@@ -733,7 +733,7 @@ def test_without_pillow_a_png_the_walk_cannot_follow_names_pillow(monkeypatch):
     truncated = out.getvalue()[:-20]  # cut inside the image data
     _hide_pillow(monkeypatch)
 
-    with pytest.raises(UnreadableImageError, match="Pillow, which would save it again"):
+    with pytest.raises(UnreadableImageError, match="Pillow, which can save some such files"):
         strip_image_metadata(truncated, strict=True)
 
 

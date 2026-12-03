@@ -649,7 +649,8 @@ def _uncleaned(kind: str) -> str:
     if kind in _WALKED:
         return (
             f"the {kind} image could not be read to remove its metadata, "
-            f"and Pillow, which would save it again without it, is not installed: {install}"
+            "and Pillow, which can save some such files again without it, is not "
+            f"installed: {install}"
         )
     return f"Pillow is needed to remove the metadata of a {kind} image: {install}"
 
