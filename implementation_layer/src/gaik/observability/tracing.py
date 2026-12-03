@@ -25,35 +25,40 @@ returns. A streamed answer is read after that: its model call still names the
 module and belongs to the run's trace, but starts after the run's span has
 ended, so the run's duration does not include the streaming.
 
-Enabled by the standard environment variables:
+Tracing is off unless it is switched on, never by what is installed: the
+OpenTelemetry packages, gaik's ``gaik[otel]`` extra among them, are also
+brought by other packages (chromadb, for one). It is on when either is set:
 
 - ``OTEL_EXPORTER_OTLP_ENDPOINT`` (or ``OTEL_EXPORTER_OTLP_TRACES_ENDPOINT``):
-  where spans go, e.g. ``http://127.0.0.1:4318``. gaik then exports its spans
-  through a tracer provider of its own; it never sets the process-wide one, so
-  an application keeps its own OpenTelemetry setup.
+  where spans go, e.g. ``http://127.0.0.1:4318``.
+- ``GAIK_TRACING=true``: gaik's spans go to the application's own tracer
+  provider (see below), for an application that sends its spans elsewhere
+  than to an OTLP endpoint in its environment.
+
+``GAIK_TRACING=false`` keeps it off even with an endpoint set (one meant for
+the application's own spans, say), and so does ``OTEL_SDK_DISABLED=true``.
+The variables are read once, when gaik first makes a client or a span: set
+them before that. Also read:
+
 - ``OTEL_SERVICE_NAME``: the service the spans belong to.
 - ``OTEL_RESOURCE_ATTRIBUTES``: extra resource attributes, e.g.
   ``gaik.run.id=...,gaik.config.blueprint_version=3``.
-- ``OTEL_SDK_DISABLED=true`` turns gaik's spans off.
 
-When spans are emitted:
+Where the spans go once tracing is on:
 
-- With the extra and an endpoint: through gaik's own exporter, as above.
-- With the extra and no endpoint: to the application's tracer provider if it
-  has set one, at any time, and otherwise dropped at no cost.
-- Without the extra, when the application has set a real tracer provider of
-  its own (an OpenTelemetry SDK ``TracerProvider``, say) as the global one, at
-  any time: to that provider. An endpoint set for the application's own
-  exporter (gRPC, say) does not change this.
-- Never with the OpenTelemetry API alone, which other packages bring
-  (chromadb, for one): its global provider is a proxy or no-op one until an
-  application sets a real one, and gaik makes no spans until then. With an
-  endpoint set but neither the extra nor an application provider, a warning
-  says why.
-- Never with ``OTEL_SDK_DISABLED=true``.
+- With an endpoint and the OTLP/HTTP exporter (the ``gaik[otel]`` extra):
+  through a tracer provider of gaik's own, which exports to the endpoint. gaik
+  never sets the process-wide provider, so an application keeps its own
+  OpenTelemetry setup.
+- Otherwise to the application's tracer provider, once it has set a real one
+  (an OpenTelemetry SDK ``TracerProvider``, say) as the global one, at any
+  time; none are made until then. The OpenTelemetry API's own global provider
+  is a proxy or no-op one until an application sets one. With an endpoint set
+  but neither the exporter nor an application provider, a warning says why.
 
-When no spans are emitted, every call here is a no-op and gaik behaves as
-before. A fault in the instrumentation is logged and never reaches the caller.
+While tracing is off, ``create_llm_client()`` returns the adapter itself,
+every call here is a no-op and gaik behaves as before. A fault in the
+instrumentation is logged and never reaches the caller.
 
 If the collector cannot be reached, a short script waits up to the exporter's
 timeout (``OTEL_EXPORTER_OTLP_TIMEOUT``, 10 s by default) when it exits, while
@@ -65,7 +70,6 @@ The ``gaik.*`` attribute names are a draft until the event schema v1.
 from __future__ import annotations
 
 import hashlib
-import importlib.util
 import json
 import logging
 import os
@@ -86,7 +90,10 @@ _lock = threading.Lock()
 _tracer: Any = None
 _provider: Any = None  # gaik's own provider, when it exports by itself
 _resolved = False
-_extra: bool | None = None  # whether the gaik[otel] extra is installed, once known
+
+#: Values of ``GAIK_TRACING`` that switch tracing on and off; any other leaves it unset.
+_SWITCH_ON = frozenset({"true", "1", "yes", "on"})
+_SWITCH_OFF = frozenset({"false", "0", "no", "off"})
 
 #: The request settings a span records, by attribute name; any other key is left out.
 #: Providers name the token limit differently; all three are the same setting.
@@ -161,9 +168,13 @@ def _resolve_tracer() -> Any:
         return None
     if os.getenv("OTEL_SDK_DISABLED", "").strip().lower() == "true":
         return None
-    if not (
+    endpoint = bool(
         os.getenv("OTEL_EXPORTER_OTLP_ENDPOINT") or os.getenv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT")
-    ):
+    )
+    switch = _switch()
+    if switch is False or not (endpoint or switch):
+        return None  # off unless switched on, whatever is installed
+    if not endpoint:
         # The API's tracer follows whatever provider the application sets, even
         # later, and records nothing until then.
         return trace.get_tracer("gaik", _gaik_version())
@@ -182,7 +193,7 @@ def _resolve_tracer() -> Any:
                 "An OTLP endpoint is set but gaik's OTLP exporter is not installed. gaik's "
                 "spans go to the application's tracer provider once it sets one, and are "
                 "dropped until then. Install gaik[otel] only to have gaik export them by "
-                "itself instead."
+                "itself instead, or set GAIK_TRACING=false to turn gaik's tracing off."
             )
         return trace.get_tracer("gaik", _gaik_version())
 
@@ -194,13 +205,26 @@ def _resolve_tracer() -> Any:
     return provider.get_tracer("gaik", _gaik_version())
 
 
+def _switch() -> bool | None:
+    """``GAIK_TRACING`` as on (``True``), off (``False``) or unset (``None``)."""
+    value = os.getenv("GAIK_TRACING", "").strip().lower()
+    if value in _SWITCH_ON:
+        return True
+    if value in _SWITCH_OFF:
+        return False
+    if value:
+        logger.warning("GAIK_TRACING=%r is neither true nor false; it is ignored.", value)
+    return None
+
+
 def tracing_available() -> bool:
     """Whether gaik could make spans in this process, now or later.
 
-    True when OpenTelemetry can be imported and ``OTEL_SDK_DISABLED`` is not
-    set; ``tracing_enabled`` then tells whether spans are made now (the
-    application may set its provider later). For the client wrapper, which is
-    applied once, when a client is made. Never raises.
+    True when tracing is switched on (an OTLP endpoint or ``GAIK_TRACING=true``,
+    see the module's docstring), OpenTelemetry can be imported and
+    ``OTEL_SDK_DISABLED`` is not set; ``tracing_enabled`` then tells whether
+    spans are made now (the application may set its provider later). For the
+    client wrapper, which is applied once, when a client is made. Never raises.
     """
     try:
         return _get_tracer() is not None
@@ -209,34 +233,16 @@ def tracing_available() -> bool:
 
 
 def tracing_enabled() -> bool:
-    """Whether gaik makes spans: tracing is not off, and the ``gaik[otel]`` extra
-    is installed or the application has set a real global tracer provider.
+    """Whether gaik makes spans now: tracing is switched on, and gaik exports
+    them itself or the application has set a real global tracer provider.
 
-    The OpenTelemetry API alone, which other packages bring, is not enough.
-    True also when the spans are dropped because nothing collects them (the
-    extra without an endpoint or an application provider);
-    ``LLMCallSpan.recording`` tells. Never raises.
+    Never from what is installed alone. True also when the application's
+    sampler drops the spans; ``LLMCallSpan.recording`` tells. Never raises.
     """
     try:
-        return _get_tracer() is not None and (_extra_installed() or _app_provider_set())
+        return _get_tracer() is not None and (_provider is not None or _app_provider_set())
     except Exception:
         return False
-
-
-def _extra_installed() -> bool:
-    """Whether the OTLP exporter, which only the ``gaik[otel]`` extra brings, is present.
-
-    Looked up once per process: packages do not come and go while it runs, and
-    the lookup searches the installed packages, which costs on every model call.
-    """
-    global _extra
-    if _extra is None:
-        try:
-            spec = importlib.util.find_spec("opentelemetry.exporter.otlp.proto.http")
-            _extra = spec is not None
-        except (ImportError, ValueError):
-            _extra = False
-    return _extra
 
 
 def _app_provider_set() -> bool:
@@ -958,9 +964,8 @@ def _current(span: Any) -> Any:
 
 
 def _start(identity: dict[str, Any], operation: str = "chat") -> Any:
-    # The OpenTelemetry API alone, which other packages bring, is not enough:
-    # gaik traces with its own extra installed or into the application's own
-    # provider, as the client wrapper does (see tracing_enabled).
+    # Only when switched on, and into gaik's own exporter or the application's
+    # own provider, as the client wrapper does (see tracing_enabled).
     if not tracing_enabled():
         return None
     tracer = _get_tracer()
@@ -1070,10 +1075,9 @@ def _end(span: Any) -> None:
 
 
 def _reset_for_tests() -> None:
-    """Forget the resolved tracer and extra so the next call resolves them again."""
-    global _tracer, _provider, _resolved, _extra
+    """Forget the resolved tracer so the next call resolves it again."""
+    global _tracer, _provider, _resolved
     with _lock:
         _tracer = None
         _provider = None
         _resolved = False
-        _extra = None

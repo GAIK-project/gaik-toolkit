@@ -450,9 +450,9 @@ def test_no_component_span_with_only_the_opentelemetry_api(spans, monkeypatch):
     assert not spans()
 
 
-def test_without_the_extra_a_component_span_goes_to_the_application_s_provider(spans, monkeypatch):
+def test_with_the_switch_a_component_span_goes_to_the_application_s_provider(spans, monkeypatch):
     pytest.importorskip("langchain_core")
-    monkeypatch.setattr(tracing, "_extra", False)  # ``spans`` set the application's provider
+    # ``spans`` set GAIK_TRACING=true and the application's provider; no endpoint.
     generator = _answer_generator(_RawOpenAI(_completion()), stream=False)
 
     assert generator.generate("q", [_doc("x")]) == ANSWER

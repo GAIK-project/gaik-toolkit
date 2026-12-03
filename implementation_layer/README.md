@@ -82,6 +82,11 @@ pip install "gaik[rag-response-evaluator]"
 pip install "gaik[text-to-speech]"
 pip install "gaik[postgres-agent]"
 
+# OpenTelemetry spans for LLM calls. Installing it turns nothing on: gaik traces
+# only when OTEL_EXPORTER_OTLP_ENDPOINT is set or GAIK_TRACING=true
+# (see gaik.observability.tracing)
+pip install "gaik[otel]"
+
 # Report writing stages (each one also installs on its own)
 pip install "gaik[source-normalizer]"
 pip install "gaik[knowledge-curator]"

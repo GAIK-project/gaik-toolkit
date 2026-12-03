@@ -564,8 +564,35 @@ def test_without_the_extra_the_factory_returns_the_adapter_itself(monkeypatch, o
 @needs_otel
 def test_otel_sdk_disabled_returns_the_adapter_itself(monkeypatch, off):
     monkeypatch.setenv("OTEL_SDK_DISABLED", "true")
+    monkeypatch.setenv("GAIK_TRACING", "true")
+    monkeypatch.setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://127.0.0.1:9")
     client = create_llm_client({"provider": "openai", "api_key": "test-key", "model": "gpt-4.1"})
     assert type(client).__name__ == "OpenAIProvider"
+
+
+@needs_otel
+def test_without_the_switch_the_factory_returns_the_adapter_and_makes_no_span(monkeypatch, spans):
+    # The OpenTelemetry packages are installed (the exporter too, with the extra,
+    # or brought by another package) and the application has set its own
+    # provider; neither an endpoint nor GAIK_TRACING is set.
+    monkeypatch.delenv("GAIK_TRACING")
+    client = create_llm_client({"provider": "openai", "api_key": "test-key", "model": "gpt-4.1"})
+    assert type(client).__name__ == "OpenAIProvider"
+    client.raw = _openai_raw()
+
+    assert client.chat(MESSAGES).text == ANSWER
+    assert not spans()
+
+
+def test_with_the_switch_the_factory_wraps_the_adapter(spans):
+    # ``spans`` set GAIK_TRACING=true and the application's provider.
+    client = create_llm_client({"provider": "openai", "api_key": "test-key", "model": "gpt-4.1"})
+    assert isinstance(client, TracedProviderClient)
+    client.raw = _openai_raw()
+
+    assert client.chat(MESSAGES).text == ANSWER
+    (span,) = spans()
+    assert span.name == "chat gpt-4.1"
 
 
 @needs_otel
@@ -673,12 +700,11 @@ def test_putting_a_method_back_gives_the_client_its_own(spans, monkeypatch):
 
 @needs_otel
 def test_with_only_the_opentelemetry_api_a_wrapped_client_makes_no_spans(monkeypatch, spans):
-    # chromadb and others bring the API (and SDK) but not the extra's exporter,
-    # and set no tracer provider. The client is wrapped, since an application
-    # may set one later, but its calls make no spans and pass through.
+    # Tracing switched on, but no exporter of gaik's own and no tracer provider
+    # set. The client is wrapped, since an application may set one later, but
+    # its calls make no spans and pass through.
     monkeypatch.setitem(sys.modules, "opentelemetry.exporter.otlp.proto.http", None)
     tracing_tests.only_the_api(monkeypatch)
-    monkeypatch.setattr(tracing, "_extra", None)  # looked up again, with the exporter gone
     client = create_llm_client({"provider": "openai", "api_key": "test-key", "model": "gpt-4.1"})
     client.raw = _openai_raw()
 
@@ -689,7 +715,6 @@ def test_with_only_the_opentelemetry_api_a_wrapped_client_makes_no_spans(monkeyp
 @needs_otel
 def test_a_client_made_before_the_application_sets_its_provider_is_traced_after(monkeypatch, spans):
     monkeypatch.setitem(sys.modules, "opentelemetry.exporter.otlp.proto.http", None)
-    monkeypatch.setattr(tracing, "_extra", None)  # no extra
     real = trace.get_tracer_provider()  # the application's, set by ``spans``
     current = [trace.ProxyTracerProvider()]  # not set yet
     monkeypatch.setattr(trace, "get_tracer_provider", lambda: current[0])
@@ -707,7 +732,7 @@ def test_a_client_made_before_the_application_sets_its_provider_is_traced_after(
 
 def test_without_the_extra_the_factory_wraps_for_the_application_s_provider(monkeypatch, spans):
     monkeypatch.setitem(sys.modules, "opentelemetry.exporter.otlp.proto.http", None)
-    monkeypatch.setattr(tracing, "_extra", None)  # ``spans`` set the application's provider
+    # ``spans`` set GAIK_TRACING=true and the application's provider.
     client = create_llm_client({"provider": "openai", "api_key": "test-key", "model": "gpt-4.1"})
     assert isinstance(client, TracedProviderClient)
 
@@ -833,27 +858,6 @@ def test_gemini_s_thinking_tokens_count_as_output(spans):
     (span,) = spans()
     assert span.attributes["gen_ai.usage.output_tokens"] == 80
     assert span.attributes["gaik.usage.thinking_tokens"] == 50
-
-
-@needs_otel
-def test_the_extra_is_looked_up_once_not_on_every_call(monkeypatch, spans):
-    import importlib.util
-
-    calls = []
-    real = importlib.util.find_spec
-
-    def counting(name, *args, **kwargs):
-        calls.append(name)
-        return real(name, *args, **kwargs)
-
-    monkeypatch.setattr(importlib.util, "find_spec", counting)
-    client = TracedProviderClient(_FakeProvider(result="ok", chunks=["a"]))
-    for _ in range(3):
-        client.chat(MESSAGES)
-        list(client.chat_stream(MESSAGES))
-
-    assert calls.count("opentelemetry.exporter.otlp.proto.http") == 1
-    assert len(spans()) == 6
 
 
 # -- streams stay lazy -------------------------------------------------------------

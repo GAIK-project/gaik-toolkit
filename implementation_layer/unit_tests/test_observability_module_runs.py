@@ -228,10 +228,11 @@ def test_a_call_made_after_its_run_has_ended_names_no_module(spans):
 
 def test_a_call_in_a_run_that_is_not_recorded_names_no_module(monkeypatch, spans):
     # Tracing came on after the run started: the run has no span, so no trace shows it.
+    start_run = tracing._start_run
     monkeypatch.setattr(tracing, "_start_run", lambda module, operation: None)
     with module_span("ReportWriter") as run:
         assert not run.recorded
-        monkeypatch.undo()
+        monkeypatch.setattr(tracing, "_start_run", start_run)
         with llm_span("KnowledgeCurator", provider="openai", model="gpt-4.1"):
             pass
         chunks = iter(["Asiakas ", "valittaa"])
