@@ -18,7 +18,7 @@ result goes to GAIK ops as an ``error`` event when a check failed and as a ``log
 when all passed. It runs only where GAIK ops reporting is set up (``OPS_URL`` and
 ``OPS_INGEST_KEY``); ``DEMO_SMOKE_ON_START=0`` (or ``false``, ``no``, ``off``) turns it
 off, and ``DEMO_SMOKE_EXCEPT`` names checks a deployment leaves out on purpose
-(comma-separated; leaving out ``text_to_speech`` also skips ``transcribe``, which
+(comma-separated; leaving out ``text_to_speech`` also leaves out ``transcribe``, which
 transcribes that check's speech). A pod restart runs it again, so when a check crashes
 the API, turn it off until the crash is fixed.
 
@@ -381,9 +381,7 @@ def check_ai_act_screening(client) -> str:
     return "valid screening accepted, invented quote refused"
 
 
-# The checks this run selected, and the speech the text-to-speech check made in it,
-# which the transcription check reuses.
-_selected: set[str] = set()
+# Speech the text-to-speech check made in this run, reused by the transcription check.
 _speech: dict[str, tuple[bytes, str]] = {}
 
 
@@ -411,13 +409,7 @@ def check_text_to_speech(client) -> str:
 
 
 def check_transcribe(client) -> str:
-    """Transcriber: the speech the TTS route made is transcribed back to its words.
-
-    Skipped when the run leaves ``text_to_speech`` out, so that leaving it out makes no
-    speech call.
-    """
-    if "text_to_speech" not in _selected:
-        raise Skip("needs speech from the text_to_speech check, which this run leaves out")
+    """Transcriber: the speech the TTS route made is transcribed back to its words."""
     try:
         audio, filename = _synthesize(client)
     except Skip as skip:
@@ -502,12 +494,10 @@ def check_rag(client) -> str:
         )
     finally:
         cleared = client.delete(f"/rag/clear/{collection_id}")
+    _expect(cleared.status_code == 200, f"DELETE /rag/clear returned HTTP {cleared.status_code}")
     # The clear answers 200 whether or not it dropped anything; the status tells.
     status = _json(client.get(f"/rag/status/{collection_id}"), "GET /rag/status")
-    _expect(
-        status["collection_id"] is None,
-        f"the collection is still there after the clear (HTTP {cleared.status_code})",
-    )
+    _expect(status["collection_id"] is None, "the collection is still there after the clear")
     return "answer cites the warranty document, collection deleted"
 
 
@@ -668,17 +658,14 @@ def run_checks(
 ) -> list[dict]:
     """Run the named checks in order and return one report entry per check.
 
-    A skipped check has ``skipped`` set; it counts as passed unless ``strict``. The
-    selection and the speech made in the run are kept for the run only.
+    A skipped check has ``skipped`` set; it counts as passed unless ``strict``. Speech
+    made in the run is kept for the run only.
     """
     _speech.clear()
-    _selected.clear()
-    _selected.update(names)
     try:
         return [_run_check(client, name, attempts, strict) for name in names]
     finally:
         _speech.clear()
-        _selected.clear()
 
 
 def _run_check(client, name: str, attempts: int, strict: bool) -> dict:
@@ -867,6 +854,9 @@ def main(argv: list[str] | None = None) -> int:
         )
     names = _names(args.only) or list(CHECKS)
     leave_out = _names(args.leave_out)
+    if "text_to_speech" in leave_out:
+        # transcribe makes its speech with the TTS route: leaving TTS out leaves it out too.
+        leave_out.append("transcribe")
     unknown = [name for name in [*names, *leave_out] if name not in CHECKS]
     names = [name for name in names if name not in leave_out]
     if unknown or not names:
