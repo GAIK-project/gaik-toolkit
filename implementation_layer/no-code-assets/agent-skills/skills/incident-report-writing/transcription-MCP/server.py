@@ -9,10 +9,10 @@ approved:
   by ``;`` on Windows and ``:`` elsewhere;
 - only when neither names a folder: the folder the server starts in.
 
-A drive root or the home folder as a whole is never approved, nor a path relative to
-a drive's current folder such as ``C:`` or ``C:recordings``. A file outside these
-folders, with another extension or with content that is not audio or video, is
-refused before anything is sent to the provider.
+A drive root or the home folder as a whole is never approved, however the path is
+written, nor a path relative to a drive's current folder such as ``C:`` or
+``C:recordings``. A file outside these folders, with another extension or with
+content that is not audio or video, is refused before anything is sent to the provider.
 
 Credentials come from environment variables (``OPENAI_API_KEY``, or ``AZURE_API_KEY``
 with ``AZURE_ENDPOINT`` and ``AZURE_TRANSCRIPTION_MODEL``). ``OPENAI_API_TYPE``
@@ -24,13 +24,16 @@ older setups wrote, is read only when no key is found that way, with a warning.
 
 ``python server.py --check-folder PATH`` prints the folder as the server would approve
 it (absolute) and exits 1 when it would not, or when it overlaps this kit's own folder
-(holds it or lies inside it); setup.bat uses it.
+(holds it or lies inside it). ``--write-config FILE`` runs the same check on the folder
+in ``GAIK_SETUP_FOLDER`` and writes the Claude Desktop configuration for it; setup.bat
+uses it.
 """
 
 from __future__ import annotations
 
 import argparse
 import contextlib
+import json
 import logging
 import os
 import re
@@ -43,6 +46,8 @@ from mcp.server.fastmcp import FastMCP
 logger = logging.getLogger("gaik-transcriber")
 
 FOLDERS_ENV = "GAIK_TRANSCRIBE_FOLDERS"
+# The folder the user typed into setup.bat, for --write-config.
+SETUP_FOLDER_ENV = "GAIK_SETUP_FOLDER"
 SETTING_NAMES = (
     "OPENAI_API_KEY",
     "OPENAI_API_TYPE",
@@ -160,10 +165,38 @@ def _local_path(file_path: str) -> Path:
     return Path(path)
 
 
+def _resolved(text: str) -> Path:
+    """The absolute path ``text`` names, links followed, without a ``\\\\?\\`` prefix."""
+    path = str(_local_path(text).expanduser().resolve(strict=True))
+    if path.startswith("\\\\?\\UNC\\"):
+        path = "\\\\" + path[len("\\\\?\\UNC\\") :]
+    elif re.match(r"^\\\\\?\\[A-Za-z]:\\", path):
+        path = path[len("\\\\?\\") :]
+    return Path(path)
+
+
+def _same_folder(first: Path, second: Path) -> bool:
+    """Whether two paths name the same folder, however each is written."""
+    try:
+        return os.path.samefile(first, second)
+    except OSError:
+        return False
+
+
+def _inside(inner: Path, outer: Path) -> bool:
+    """Whether ``inner`` is ``outer`` or lies inside it, compared by folder identity."""
+    return any(_same_folder(folder, outer) for folder in (inner, *inner.parents))
+
+
 def _too_broad(folder: Path) -> bool:
-    """A drive root, the home folder or a folder above it: never approved as a whole."""
-    home = Path.home().resolve()
-    return folder == Path(folder.anchor) or folder == home or folder in home.parents
+    """A drive or share root, the home folder or a folder above it: never approved as a whole.
+
+    Folders are compared by identity, not by spelling, so another way of writing the
+    same folder is refused too.
+    """
+    if folder == Path(folder.anchor) or os.path.ismount(folder):
+        return True
+    return _inside(Path.home().resolve(), folder)
 
 
 def approved_folders(
@@ -194,7 +227,7 @@ def approved_folders(
             )
             continue
         try:
-            folder = _local_path(text).expanduser().resolve(strict=True)
+            folder = _resolved(text)
         except OSError:
             logger.warning("Ignoring %s %r: the folder does not exist.", source, text)
             continue
@@ -257,7 +290,7 @@ def checked_media_file(file_path: str, folders: list[Path]) -> Path:
             "(setup.bat does this) and restart Claude Desktop."
         )
     try:
-        path = _local_path(file_path).expanduser().resolve(strict=True)
+        path = _resolved(file_path)
     except OSError:
         raise FileRefusedError(f"File not found: {file_path}") from None
     if not any(path.is_relative_to(folder) for folder in folders):
@@ -348,6 +381,81 @@ def transcribe_audio(file_path: str, enhanced: bool = False) -> str:
     return result.raw_transcript
 
 
+def work_folder(text: str) -> Path | None:
+    """The folder Claude may work in as the server would approve it, or None if refused.
+
+    Besides what approved_folders() refuses, the folder must neither hold this kit nor
+    lie inside it: Claude's tools could then change this server and its virtual
+    environment.
+    """
+    checked = approved_folders([text], env_value="") if text.strip() else []
+    if not checked:
+        return None
+    kit = Path(__file__).resolve().parent.parent
+    if _inside(kit, checked[0]) or _inside(checked[0], kit):
+        return None
+    return checked[0]
+
+
+def desktop_config(folder: Path, provider: str, file_server: str = "") -> dict:
+    """The Claude Desktop configuration for the approved ``folder``.
+
+    ``provider`` is ``openai``, ``azure`` (the endpoint and deployment come from the
+    AZURE_ENDPOINT and AZURE_DEPLOYMENT variables setup.bat asked for) or ``none``;
+    ``file_server`` adds the filesystem server, limited to the same folder.
+    """
+    transcriber: dict = {
+        "command": sys.executable,
+        "args": [str(Path(__file__).resolve()), "--folder", str(folder)],
+    }
+    if provider == "azure":
+        transcriber["env"] = {
+            "OPENAI_API_TYPE": "azure",
+            "AZURE_ENDPOINT": os.environ.get("AZURE_ENDPOINT", "").strip(),
+            "AZURE_TRANSCRIPTION_MODEL": os.environ.get("AZURE_DEPLOYMENT", "").strip(),
+        }
+    elif provider == "openai":
+        transcriber["env"] = {"OPENAI_API_TYPE": "openai"}
+    transcriber["timeout"] = 600000
+    servers = {"gaik-transcriber": transcriber}
+    if file_server:
+        servers["filesystem"] = {"command": "node", "args": [file_server, str(folder)]}
+    return {"mcpServers": servers}
+
+
+def write_config(target: str, provider: str, file_server: str = "") -> bool:
+    """Write the configuration for the folder the user named in setup.bat; False if refused.
+
+    The answer arrives in the GAIK_SETUP_FOLDER variable rather than as an argument, so
+    cmd never parses it again (a ! or a quote in it would change the folder). The file
+    is JSON with ASCII escapes, so a folder such as C:\\Users\\Mäkelä stays valid whatever
+    code page the console uses. An empty answer means Documents\\GAIK in the home folder.
+    """
+    default = Path.home() / "Documents" / "GAIK"
+    answer = os.environ.get(SETUP_FOLDER_ENV, "").strip().strip('"').strip() or str(default)
+    if re.match(r"^[A-Za-z]:(?![\\/])", answer):
+        print(f'[ERROR] "{answer}" is not a full path. Name the folder with its full path,')
+        print(f"        for example {default}.")
+        return False
+    folder = _local_path(answer).expanduser().absolute()
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        print(f'[ERROR] Could not create "{folder}": {exc.strerror or exc}.')
+        return False
+    approved = work_folder(str(folder))
+    if approved is None:
+        print(f'[ERROR] "{folder}" is not a folder Claude can be limited to.')
+        print("        It must not be a whole drive or your whole user folder, hold this")
+        print("        setup folder or lie inside it.")
+        print(f"        Choose a folder of its own, for example {default}.")
+        return False
+    config = desktop_config(approved, provider, file_server)
+    Path(target).write_text(json.dumps(config, indent=2) + "\n", encoding="ascii")
+    print(f'[OK] Claude\'s tools will work in "{approved}"')
+    return True
+
+
 def main(argv: list[str] | None = None) -> None:
     logging.basicConfig(stream=sys.stderr, level=logging.INFO, format="%(levelname)s %(message)s")
     parser = argparse.ArgumentParser(description="GAIK transcriber MCP server")
@@ -362,17 +470,22 @@ def main(argv: list[str] | None = None) -> None:
         metavar="PATH",
         help="print PATH as an approved folder (absolute) and exit; exit 1 if it would be refused",
     )
+    parser.add_argument(
+        "--write-config",
+        metavar="FILE",
+        help=f"write the Claude Desktop configuration for the folder in {SETUP_FOLDER_ENV} "
+        "and exit; exit 1 if the folder is refused (setup.bat uses it)",
+    )
+    parser.add_argument("--provider", choices=("openai", "azure", "none"), default="none")
+    parser.add_argument("--file-server", default="", help="the filesystem server's index.js")
     args = parser.parse_args(argv)
+    if args.write_config is not None:
+        sys.exit(0 if write_config(args.write_config, args.provider, args.file_server) else 1)
     if args.check_folder is not None:
-        checked = (
-            approved_folders([args.check_folder], env_value="") if args.check_folder.strip() else []
-        )
-        kit = Path(__file__).resolve().parent.parent
-        # The folder Claude works in must neither hold this kit nor lie inside it: its
-        # tools could then change this server and its virtual environment.
-        if not checked or kit.is_relative_to(checked[0]) or checked[0].is_relative_to(kit):
+        checked = work_folder(args.check_folder)
+        if checked is None:
             sys.exit(1)
-        print(checked[0])
+        print(checked)
         sys.exit(0)
     load_settings()
     APPROVED[:] = approved_folders(args.folder)
