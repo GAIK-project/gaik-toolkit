@@ -60,7 +60,10 @@ def decode_text(
                 f"{name}: the content is not {encoding} text (byte {exc.start}); "
                 "pass the file's own encoding"
             ) from None
-    if data.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
+    # The UTF-32 little-endian mark starts with the UTF-16 one, so it is checked first.
+    if data.startswith((codecs.BOM_UTF32_LE, codecs.BOM_UTF32_BE)):
+        codec = "utf-32"
+    elif data.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
         codec = "utf-16"
     else:
         codec = _utf16_codec(data[:8192]) or "utf-8-sig"
@@ -68,7 +71,8 @@ def decode_text(
         return data.decode(codec)
     except UnicodeDecodeError:
         if codec != "utf-8-sig":
-            raise ValueError(f"{name}: the content is not valid UTF-16 text; {advice}") from None
+            label = "UTF-32" if codec == "utf-32" else "UTF-16"
+            raise ValueError(f"{name}: the content is not valid {label} text; {advice}") from None
     if data.startswith(codecs.BOM_UTF8):
         text = data.decode("utf-8-sig", "replace")
         logger.warning(

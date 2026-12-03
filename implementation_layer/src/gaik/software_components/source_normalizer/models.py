@@ -116,7 +116,8 @@ class NormalizedSources(BaseModel):
                 ``directory``.
         """
         root = Path(directory)
-        manifest = json.loads((root / "sources.json").read_text(encoding="utf-8"))
+        # utf-8-sig: a file saved by an editor that writes a byte order mark still loads.
+        manifest = json.loads((root / "sources.json").read_text(encoding="utf-8-sig"))
         if not isinstance(manifest, list) or not all(isinstance(e, dict) for e in manifest):
             raise ValueError("sources.json must be a list of source objects")
         sources = []
@@ -128,5 +129,6 @@ class NormalizedSources(BaseModel):
                     "(letters, digits, '_', '.' and '-', not starting with '.' or '-')"
                 )
             path = path_inside(f"{sid}.md", root, what="normalized source")
-            sources.append(NormalizedSource(**entry, text=path.read_text(encoding="utf-8")))
+            text = path.read_text(encoding="utf-8-sig")
+            sources.append(NormalizedSource(**entry, text=text))
         return cls(sources=sources)

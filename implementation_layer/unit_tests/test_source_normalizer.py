@@ -319,6 +319,45 @@ def test_save_load_round_trip(tmp_path):
     assert NormalizedSources.load(tmp_path / "out") == sources
 
 
+def test_load_reads_files_saved_with_a_utf8_byte_order_mark(tmp_path):
+    sources = SourceNormalizer().normalize([_text(tmp_path / "notes.txt", "Ääni ja kuva.")])
+    paths = sources.save(tmp_path / "out")
+    for path in paths.values():  # As an editor that writes a byte order mark saves them.
+        path.write_text(path.read_text(encoding="utf-8"), encoding="utf-8-sig")
+
+    assert NormalizedSources.load(tmp_path / "out") == sources
+
+
+@pytest.mark.parametrize("encoding", ["utf-8", "utf-8-sig", "utf-16", "utf-32", "cp1252"])
+def test_text_files_are_read_in_their_own_encoding(tmp_path, encoding):
+    path = tmp_path / "notes.txt"
+    path.write_bytes("Pääkäyttäjän muistio: €120.".encode(encoding))
+
+    text = SourceNormalizer().normalize([path]).get("notes.txt").text
+
+    assert text == "Pääkäyttäjän muistio: €120."
+
+
+def test_text_with_a_utf8_byte_order_mark_and_a_damaged_byte_raises(tmp_path):
+    path = tmp_path / "notes.txt"
+    path.write_bytes(b"\xef\xbb\xbfKatto \xff kunnossa.")
+
+    with pytest.raises(ValueError, match=r"notes\.txt: .*byte order mark.*not valid UTF-8"):
+        SourceNormalizer().normalize([path])
+
+
+@pytest.mark.parametrize("ending", ["\r\n", "\r"])
+def test_text_file_line_ends_survive_save_and_load(tmp_path, ending):
+    path = tmp_path / "notes.md"
+    path.write_bytes(ending.join(["- one", "- two", ""]).encode("utf-8"))
+
+    sources = SourceNormalizer().normalize([path])
+    sources.save(tmp_path / "out")
+
+    assert sources.get("notes.md").text == "- one\n- two\n"
+    assert NormalizedSources.load(tmp_path / "out") == sources
+
+
 @pytest.mark.parametrize("bad_id", ["../x", "a/b", r"a\b", ".hidden", ".."])
 def test_source_id_cannot_leave_the_folder(bad_id):
     with pytest.raises(ValueError, match="id"):

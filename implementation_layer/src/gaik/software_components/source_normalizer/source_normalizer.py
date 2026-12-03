@@ -6,6 +6,7 @@ Parsers, the transcriber and the vision parser are imported only when a file nee
 
 from __future__ import annotations
 
+import codecs
 import re
 import tempfile
 from collections.abc import Callable, Mapping, Sequence
@@ -164,8 +165,25 @@ class SourceNormalizer:
 
                 text = SpreadsheetParser(limits=self.limits).parse_spreadsheet(path)
             elif source_type == "text":
+                from gaik.software_components.parsers._text import decode_text
+
                 self.limits.check_file_size(path)
-                text = path.read_text(encoding="utf-8-sig")
+                data = path.read_bytes()
+                if data.startswith(codecs.BOM_UTF8):
+                    # Strict: decode_text would read a damaged byte as U+FFFD, and the
+                    # text is evidence for a report.
+                    try:
+                        text = data.decode("utf-8-sig")
+                    except UnicodeDecodeError as exc:
+                        raise ValueError(
+                            f"{path.name}: the content has a UTF-8 byte order mark but is "
+                            f"not valid UTF-8 (byte {exc.start}); save it as UTF-8"
+                        ) from None
+                else:
+                    # UTF-8, UTF-16 and Windows-1252 ("ANSI" from Notepad or Excel).
+                    text = decode_text(data, path)
+                # Line ends become "\n", as read_text() makes them, so save() writes no "\r\r\n".
+                text = text.replace("\r\n", "\n").replace("\r", "\n")
             elif source_type == "audio":
                 from gaik.software_components.transcriber.transcriber import Transcriber
 
