@@ -174,7 +174,20 @@ def test_claude_cached_input_counts_in_input_and_cost(spans):
     (span,) = spans()
     assert span.attributes["gen_ai.usage.input_tokens"] == 1900
     assert span.attributes["gen_ai.usage.cache_read.input_tokens"] == 1800
-    assert span.attributes["gaik.cost.usd"] > 0
+    # claude-sonnet-4-5 at 3.00 / 15.00, cache reads at a tenth of the input rate.
+    expected = 2 * (50 * 3.00 + 900 * 0.30 + 20 * 15.00) / 1e6
+    assert span.attributes["gaik.cost.usd"] == pytest.approx(expected)
+
+
+def test_openai_cached_input_keeps_the_input_rate_in_the_cost(spans):
+    usage = _ns(
+        prompt_tokens=1000, completion_tokens=10, prompt_tokens_details=_ns(cached_tokens=800)
+    )
+    with llm_span("DocumentClassifier", provider="openai", model="gpt-4.1"):
+        record_response(_ns(usage=usage))
+
+    (span,) = spans()
+    assert span.attributes["gaik.cost.usd"] == pytest.approx((1000 * 2.00 + 10 * 8.00) / 1e6)
 
 
 # -- components -----------------------------------------------------------------

@@ -80,7 +80,7 @@ from contextvars import ContextVar
 from functools import wraps
 from typing import Any
 
-from .pricing import lookup_price
+from .pricing import cached_input_correction_usd, lookup_price
 from .providers import sdk_usage
 from .usage import UsageRecord, build_usage_record
 
@@ -406,21 +406,33 @@ class LLMCallSpan:
         """Add the tokens a response reports, as ``sdk_usage`` gives them, and its model.
 
         Also takes ``prompt_tokens``/``completion_tokens``. The cost is
-        estimated for the span's provider and model, with cached input at the
-        base input price: cache reads cost less than that and Anthropic's
-        cache writes more. Chat and embeddings calls only; audio is billed
+        estimated for the span's provider and model. Claude's cached input is
+        priced at its cache rates (``cache_read_input_tokens`` at the read
+        rate, ``cache_creation_input_tokens`` at the 5-minute write rate, so a
+        1-hour write is underestimated); other providers' cached input stays
+        at the base input rate, which overestimates it, since their discounts
+        differ by model. Chat and embeddings calls only; audio is billed
         otherwise, so a transcription span has tokens but no cost. Responses
-        within one span add up: a
-        component that retries inside its span is billed for every attempt.
-        Never raises.
+        within one span add up: a component that retries inside its span is
+        billed for every attempt. Never raises.
         """
         if not self.recording:
             return
         try:
             counts = _token_counts(usage)
             if counts:
-                record = build_usage_record(
-                    self._identity.get("provider", ""), self._identity.get("model", ""), counts, 0.0
+                provider = self._identity.get("provider", "")
+                model = self._identity.get("model", "")
+                record = build_usage_record(provider, model, counts, 0.0)
+                record.cost_usd = round(
+                    record.cost_usd
+                    + cached_input_correction_usd(
+                        provider,
+                        model,
+                        _count(usage, "cache_read_input_tokens"),
+                        _count(usage, "cache_creation_input_tokens"),
+                    ),
+                    6,
                 )
                 self._usage = record if self._usage is None else self._usage + record
                 self._record_cache(usage)
@@ -918,23 +930,24 @@ def _reports_thinking(usage: Mapping[str, Any]) -> bool:
     return any(isinstance(usage.get(k), int) for k in ("thinking_tokens", "reasoning_tokens"))
 
 
+def _count(usage: Mapping[str, Any], *keys: str) -> int:
+    """The first of ``keys`` that holds an integer, else 0."""
+    for key in keys:
+        value = usage.get(key)
+        if isinstance(value, int) and not isinstance(value, bool):
+            return value
+    return 0
+
+
 def _token_counts(usage: Mapping[str, Any] | None) -> dict[str, int] | None:
     """The counts ``build_usage_record`` takes, or ``None`` when the response has none."""
     if not usage:
         return None
-
-    def count(*keys: str) -> int:
-        for key in keys:
-            value = usage.get(key)
-            if isinstance(value, int) and not isinstance(value, bool):
-                return value
-        return 0
-
     counts = {
-        "input_tokens": count("input_tokens", "prompt_tokens"),
-        "output_tokens": count("output_tokens", "completion_tokens"),
-        "thinking_tokens": count("thinking_tokens", "reasoning_tokens"),
-        "total_tokens": count("total_tokens"),
+        "input_tokens": _count(usage, "input_tokens", "prompt_tokens"),
+        "output_tokens": _count(usage, "output_tokens", "completion_tokens"),
+        "thinking_tokens": _count(usage, "thinking_tokens", "reasoning_tokens"),
+        "total_tokens": _count(usage, "total_tokens"),
     }
     return counts if counts["input_tokens"] or counts["output_tokens"] else None
 

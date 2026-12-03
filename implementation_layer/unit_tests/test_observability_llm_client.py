@@ -86,13 +86,17 @@ class _Usage(SimpleNamespace):
         return dict(vars(self))
 
 
-def _openai_raw(stream_finished: list | None = None):
+def _default_usage():
+    return _Usage(prompt_tokens=120, completion_tokens=30, total_tokens=150)
+
+
+def _openai_raw(stream_finished: list | None = None, usage=_default_usage):
     def completion(content):
         message = SimpleNamespace(content=content, parsed=Ticket(reporter=ANSWER))
         return SimpleNamespace(
             choices=[SimpleNamespace(message=message)],
             model="gpt-4.1-2025-04-14",
-            usage=_Usage(prompt_tokens=120, completion_tokens=30, total_tokens=150),
+            usage=usage(),
         )
 
     def create(**kwargs):
@@ -123,7 +127,13 @@ def _openai_chunks(finished):
             finished.append(True)
 
 
-def _azure_client():
+def _openai_client(usage=_default_usage):
+    client = create_llm_client({"provider": "openai", "api_key": "test-key", "model": "gpt-4.1"})
+    client.raw = _openai_raw(usage=usage)
+    return client
+
+
+def _azure_client(usage=_default_usage):
     client = create_llm_client(
         {
             "provider": "azure",
@@ -133,16 +143,16 @@ def _azure_client():
             "model": "gpt-4.1",
         }
     )
-    client.raw = _openai_raw()
+    client.raw = _openai_raw(usage=usage)
     return client
 
 
-def _anthropic_client():
+def _anthropic_client(usage=None):
     pytest.importorskip("anthropic")
     client = create_llm_client(
         {"provider": "anthropic", "api_key": "test-key", "model": "claude-haiku-4-5"}
     )
-    usage = SimpleNamespace(input_tokens=120, output_tokens=30)
+    usage = usage or SimpleNamespace(input_tokens=120, output_tokens=30)
 
     def create(**kwargs):
         if kwargs.get("tools"):
@@ -195,7 +205,7 @@ def _google_client():
     return client
 
 
-def _litellm_client(monkeypatch):
+def _litellm_client(monkeypatch, usage=_default_usage):
     pytest.importorskip("litellm")
     from gaik.software_components.llm import litellm_provider
 
@@ -209,7 +219,7 @@ def _litellm_client(monkeypatch):
         return SimpleNamespace(
             choices=[SimpleNamespace(message=SimpleNamespace(content=content))],
             model="gpt-4.1",
-            usage=_Usage(prompt_tokens=120, completion_tokens=30, total_tokens=150),
+            usage=usage(),
         )
 
     def embedding(**kwargs):
@@ -294,6 +304,80 @@ def test_chat_parsed_is_one_span_with_tokens_and_the_record_s_length(adapter):
     assert span.name == f"chat {adapter.model}"
     assert a["gen_ai.usage.input_tokens"] == 120
     assert a["gaik.output.length"] == len(parsed.model_dump_json())
+    _assert_clean(span)
+
+
+def _reasoning_usage():
+    """An OpenAI-shaped usage with reasoning tokens, as the SDK reports them."""
+    return _Usage(
+        prompt_tokens=120,
+        completion_tokens=80,
+        total_tokens=200,
+        completion_tokens_details=SimpleNamespace(reasoning_tokens=50),
+    )
+
+
+#: The adapters that read OpenAI-shaped responses, built with ``_reasoning_usage``.
+REASONING_ADAPTERS = {
+    "openai": lambda mp: _openai_client(_reasoning_usage),
+    "azure": lambda mp: _azure_client(_reasoning_usage),
+    "litellm": lambda mp: _litellm_client(mp, _reasoning_usage),
+}
+
+
+@pytest.mark.parametrize("call", ["chat", "chat_parsed"])
+@pytest.mark.parametrize("name", sorted(REASONING_ADAPTERS))
+def test_an_adapter_s_reasoning_tokens_reach_the_span(name, call, spans, monkeypatch):
+    client = REASONING_ADAPTERS[name](monkeypatch)
+
+    if call == "chat":
+        response = client.chat(MESSAGES)
+        assert response.usage == {
+            "prompt_tokens": 120,
+            "completion_tokens": 80,
+            "total_tokens": 200,
+        }
+    else:
+        assert client.chat_parsed(MESSAGES, Ticket) == Ticket(reporter=ANSWER)
+    # The adapter's own counts keep only the top-level integers, as before.
+    assert client.usage.snapshot() == {
+        "prompt_tokens": 120,
+        "completion_tokens": 80,
+        "total_tokens": 200,
+    }
+    (span,) = spans()
+    a = span.attributes
+    assert a["gen_ai.usage.input_tokens"] == 120
+    assert a["gen_ai.usage.output_tokens"] == 80  # thinking included, billed as output
+    assert a["gaik.usage.thinking_tokens"] == 50
+    _assert_clean(span)
+
+
+@pytest.mark.parametrize("call", ["chat", "chat_parsed"])
+def test_claude_s_cached_input_reaches_the_span_and_its_cost(call, spans):
+    usage = SimpleNamespace(
+        input_tokens=100,
+        output_tokens=30,
+        cache_read_input_tokens=1000,
+        cache_creation_input_tokens=200,
+    )
+    client = _anthropic_client(usage)
+
+    if call == "chat":
+        response = client.chat(MESSAGES)
+        assert response.usage == {"prompt_tokens": 100, "completion_tokens": 30}
+    else:
+        assert client.chat_parsed(MESSAGES, Ticket) == Ticket(reporter=ANSWER)
+    assert client.usage.snapshot() == {"prompt_tokens": 100, "completion_tokens": 30}
+    (span,) = spans()
+    a = span.attributes
+    assert a["gen_ai.usage.input_tokens"] == 100 + 1000 + 200
+    assert a["gen_ai.usage.cache_read.input_tokens"] == 1000
+    assert a["gen_ai.usage.cache_creation.input_tokens"] == 200
+    # claude-haiku-4-5 at 1.00 / 5.00: reads at 0.1x and 5-minute writes at 1.25x
+    # the input rate.
+    expected = (100 * 1.00 + 1000 * 0.10 + 200 * 1.25 + 30 * 5.00) / 1e6
+    assert a["gaik.cost.usd"] == pytest.approx(expected)
     _assert_clean(span)
 
 

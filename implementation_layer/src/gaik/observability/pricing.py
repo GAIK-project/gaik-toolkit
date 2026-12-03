@@ -76,6 +76,19 @@ ANTHROPIC_PRICING_PER_M: dict[str, tuple[float, float]] = {
     "claude-opus-4": (15.00, 75.00),
 }
 
+#: Claude's prompt cache, priced as multiples of the base input rate (verified
+#: 2026-12-03 against the Anthropic pricing page above): a 5-minute cache write
+#: costs 1.25x (a 1-hour write 2x) and a cache read 0.1x, less on the models listed
+#: in ``ANTHROPIC_CACHE_READ_MULTIPLIER`` (longest prefix wins).
+ANTHROPIC_CACHE_WRITE_MULTIPLIER = 1.25
+ANTHROPIC_CACHE_READ_DEFAULT = 0.1
+ANTHROPIC_CACHE_READ_MULTIPLIER: dict[str, float] = {
+    "claude-fable-5-1": 0.025,
+    "claude-fable-5-2": 0.025,
+    "claude-opus-5-5": 0.05,
+    "claude-sonnet-5-5": 0.05,
+}
+
 GEMINI_PRICING_PER_M: dict[str, tuple[float, float]] = {
     # 3.8 and 3.6 Flash: 0.75 / 3.75 through 2026-12-31, then 1.50 / 7.50 (Gemini API pricing page).
     "gemini-3.8-flash": (0.75, 3.75),
@@ -128,3 +141,33 @@ def compute_cost_usd(
     """
     input_rate, output_rate = lookup_price(provider, model)
     return (input_tokens * input_rate + output_tokens * output_rate) / 1_000_000
+
+
+def cached_input_correction_usd(
+    provider: Provider,
+    model: str,
+    cache_read_tokens: int,
+    cache_write_tokens: int,
+) -> float:
+    """What to add to a cost that billed cached input at the base input rate.
+
+    For Claude models: cache reads cost a fraction of the base input rate and
+    cache writes 1.25 times it (the 5-minute cache; 1-hour writes cost 2 times
+    it and are underestimated). ``0.0`` for other providers, whose cached input
+    stays at the base input rate in the estimate (an overestimate), and for
+    models without a price.
+    """
+    if _TABLE_BY_PROVIDER.get(provider) is not ANTHROPIC_PRICING_PER_M:
+        return 0.0
+    input_rate, _ = lookup_price(provider, model)
+    if not input_rate:
+        return 0.0
+    read = max(
+        ((p, m) for p, m in ANTHROPIC_CACHE_READ_MULTIPLIER.items() if model.startswith(p)),
+        key=lambda x: len(x[0]),
+        default=("", ANTHROPIC_CACHE_READ_DEFAULT),
+    )[1]
+    extra = cache_read_tokens * (read - 1.0) + cache_write_tokens * (
+        ANTHROPIC_CACHE_WRITE_MULTIPLIER - 1.0
+    )
+    return extra * input_rate / 1_000_000
