@@ -25,35 +25,43 @@ returns. A streamed answer is read after that: its model call still names the
 module and belongs to the run's trace, but starts after the run's span has
 ended, so the run's duration does not include the streaming.
 
-Enabled by the standard environment variables:
+Tracing is off unless it is switched on, never by what is installed: the
+OpenTelemetry packages, gaik's ``gaik[otel]`` extra among them, are also
+brought by other packages (chromadb, for one). It is on when either is set:
 
 - ``OTEL_EXPORTER_OTLP_ENDPOINT`` (or ``OTEL_EXPORTER_OTLP_TRACES_ENDPOINT``):
-  where spans go, e.g. ``http://127.0.0.1:4318``. gaik then exports its spans
-  through a tracer provider of its own; it never sets the process-wide one, so
-  an application keeps its own OpenTelemetry setup.
+  where spans go, e.g. ``http://127.0.0.1:4318``.
+- ``GAIK_TRACING=true``: gaik's spans go to the application's own tracer
+  provider (see below), for an application that sends its spans elsewhere
+  than to an OTLP endpoint in its environment.
+
+``GAIK_TRACING=false`` keeps it off even with an endpoint set (one meant for
+the application's own spans, say), and so does ``OTEL_SDK_DISABLED=true``.
+Any ``GAIK_TRACING`` value but ``true``, ``1``, ``yes`` or ``on`` counts as
+off, with a warning unless it is ``false``, ``0``, ``no`` or ``off``; an empty
+one counts as unset, as OpenTelemetry's own variables do.
+The variables are read once, when gaik first makes a client or a span: set
+them before that. Also read:
+
 - ``OTEL_SERVICE_NAME``: the service the spans belong to.
 - ``OTEL_RESOURCE_ATTRIBUTES``: extra resource attributes, e.g.
   ``gaik.run.id=...,gaik.config.blueprint_version=3``.
-- ``OTEL_SDK_DISABLED=true`` turns gaik's spans off.
 
-When spans are emitted:
+Where the spans go once tracing is on:
 
-- With the extra and an endpoint: through gaik's own exporter, as above.
-- With the extra and no endpoint: to the application's tracer provider if it
-  has set one, at any time, and otherwise dropped at no cost.
-- Without the extra, when the application has set a real tracer provider of
-  its own (an OpenTelemetry SDK ``TracerProvider``, say) as the global one, at
-  any time: to that provider. An endpoint set for the application's own
-  exporter (gRPC, say) does not change this.
-- Never with the OpenTelemetry API alone, which other packages bring
-  (chromadb, for one): its global provider is a proxy or no-op one until an
-  application sets a real one, and gaik makes no spans until then. With an
-  endpoint set but neither the extra nor an application provider, a warning
-  says why.
-- Never with ``OTEL_SDK_DISABLED=true``.
+- With an endpoint and the OTLP/HTTP exporter (the ``gaik[otel]`` extra):
+  through a tracer provider of gaik's own, which exports to the endpoint. gaik
+  never sets the process-wide provider, so an application keeps its own
+  OpenTelemetry setup.
+- Otherwise to the application's tracer provider, once it has set a real one
+  (an OpenTelemetry SDK ``TracerProvider``, say) as the global one, at any
+  time; none are made until then. The OpenTelemetry API's own global provider
+  is a proxy or no-op one until an application sets one. With an endpoint set
+  but neither the exporter nor an application provider, a warning says why.
 
-When no spans are emitted, every call here is a no-op and gaik behaves as
-before. A fault in the instrumentation is logged and never reaches the caller.
+While tracing is off, ``create_llm_client()`` returns the adapter itself,
+every call here is a no-op and gaik behaves as before. A fault in the
+instrumentation is logged and never reaches the caller.
 
 If the collector cannot be reached, a short script waits up to the exporter's
 timeout (``OTEL_EXPORTER_OTLP_TIMEOUT``, 10 s by default) when it exits, while
@@ -65,7 +73,6 @@ The ``gaik.*`` attribute names are a draft until the event schema v1.
 from __future__ import annotations
 
 import hashlib
-import importlib.util
 import json
 import logging
 import os
@@ -76,7 +83,7 @@ from contextvars import ContextVar
 from functools import wraps
 from typing import Any
 
-from .pricing import lookup_price
+from .pricing import cached_input_correction_usd, lookup_price
 from .providers import sdk_usage
 from .usage import UsageRecord, build_usage_record
 
@@ -86,7 +93,10 @@ _lock = threading.Lock()
 _tracer: Any = None
 _provider: Any = None  # gaik's own provider, when it exports by itself
 _resolved = False
-_extra: bool | None = None  # whether the gaik[otel] extra is installed, once known
+
+#: Values of ``GAIK_TRACING`` that switch tracing on and off; any other switches it off.
+_SWITCH_ON = frozenset({"true", "1", "yes", "on"})
+_SWITCH_OFF = frozenset({"false", "0", "no", "off"})
 
 #: The request settings a span records, by attribute name; any other key is left out.
 #: Providers name the token limit differently; all three are the same setting.
@@ -109,8 +119,10 @@ _CACHE_ATTRIBUTES = {
 #: The open ``llm_span`` of this thread or task, for ``record_request``.
 _current_call: ContextVar[LLMCallSpan | None] = ContextVar("gaik_llm_call", default=None)
 
-#: The module run open in this thread or task; its calls carry the module's name.
-_current_run: ContextVar[ModuleRun | None] = ContextVar("gaik_module_run", default=None)
+#: The module run open in this thread or task, as the ``ModuleRun.active`` block that
+#: made it current; its calls carry the module's name while that block, or a block
+#: of the same run it was opened in, is open (see ``_Activation``).
+_current_run: ContextVar[_Activation | None] = ContextVar("gaik_module_run", default=None)
 
 #: The component the calls of this thread or task are made for, where a call does not say.
 _current_component: ContextVar[str | None] = ContextVar("gaik_component", default=None)
@@ -161,9 +173,13 @@ def _resolve_tracer() -> Any:
         return None
     if os.getenv("OTEL_SDK_DISABLED", "").strip().lower() == "true":
         return None
-    if not (
+    endpoint = bool(
         os.getenv("OTEL_EXPORTER_OTLP_ENDPOINT") or os.getenv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT")
-    ):
+    )
+    switch = _switch()
+    if switch is False or not (endpoint or switch):
+        return None  # off unless switched on, whatever is installed
+    if not endpoint:
         # The API's tracer follows whatever provider the application sets, even
         # later, and records nothing until then.
         return trace.get_tracer("gaik", _gaik_version())
@@ -182,7 +198,7 @@ def _resolve_tracer() -> Any:
                 "An OTLP endpoint is set but gaik's OTLP exporter is not installed. gaik's "
                 "spans go to the application's tracer provider once it sets one, and are "
                 "dropped until then. Install gaik[otel] only to have gaik export them by "
-                "itself instead."
+                "itself instead, or set GAIK_TRACING=false to turn gaik's tracing off."
             )
         return trace.get_tracer("gaik", _gaik_version())
 
@@ -194,13 +210,29 @@ def _resolve_tracer() -> Any:
     return provider.get_tracer("gaik", _gaik_version())
 
 
+def _switch() -> bool | None:
+    """``GAIK_TRACING`` as on (``True``), off (``False``) or unset (``None``).
+
+    A value that is neither on nor off counts as off, with a warning.
+    """
+    value = os.getenv("GAIK_TRACING", "").strip().lower()
+    if not value:
+        return None
+    if value in _SWITCH_ON:
+        return True
+    if value not in _SWITCH_OFF:
+        logger.warning("GAIK_TRACING=%r is neither true nor false; gaik's tracing is off.", value)
+    return False
+
+
 def tracing_available() -> bool:
     """Whether gaik could make spans in this process, now or later.
 
-    True when OpenTelemetry can be imported and ``OTEL_SDK_DISABLED`` is not
-    set; ``tracing_enabled`` then tells whether spans are made now (the
-    application may set its provider later). For the client wrapper, which is
-    applied once, when a client is made. Never raises.
+    True when tracing is switched on (an OTLP endpoint or ``GAIK_TRACING=true``,
+    see the module's docstring), OpenTelemetry can be imported and
+    ``OTEL_SDK_DISABLED`` is not set; ``tracing_enabled`` then tells whether
+    spans are made now (the application may set its provider later). For the
+    client wrapper, which is applied once, when a client is made. Never raises.
     """
     try:
         return _get_tracer() is not None
@@ -209,34 +241,16 @@ def tracing_available() -> bool:
 
 
 def tracing_enabled() -> bool:
-    """Whether gaik makes spans: tracing is not off, and the ``gaik[otel]`` extra
-    is installed or the application has set a real global tracer provider.
+    """Whether gaik makes spans now: tracing is switched on, and gaik exports
+    them itself or the application has set a real global tracer provider.
 
-    The OpenTelemetry API alone, which other packages bring, is not enough.
-    True also when the spans are dropped because nothing collects them (the
-    extra without an endpoint or an application provider);
-    ``LLMCallSpan.recording`` tells. Never raises.
+    Never from what is installed alone. True also when the application's
+    sampler drops the spans; ``LLMCallSpan.recording`` tells. Never raises.
     """
     try:
-        return _get_tracer() is not None and (_extra_installed() or _app_provider_set())
+        return _get_tracer() is not None and (_provider is not None or _app_provider_set())
     except Exception:
         return False
-
-
-def _extra_installed() -> bool:
-    """Whether the OTLP exporter, which only the ``gaik[otel]`` extra brings, is present.
-
-    Looked up once per process: packages do not come and go while it runs, and
-    the lookup searches the installed packages, which costs on every model call.
-    """
-    global _extra
-    if _extra is None:
-        try:
-            spec = importlib.util.find_spec("opentelemetry.exporter.otlp.proto.http")
-            _extra = spec is not None
-        except (ImportError, ValueError):
-            _extra = False
-    return _extra
 
 
 def _app_provider_set() -> bool:
@@ -399,23 +413,38 @@ class LLMCallSpan:
     ) -> None:
         """Add the tokens a response reports, as ``sdk_usage`` gives them, and its model.
 
-        Also takes ``prompt_tokens``/``completion_tokens``. The cost is
-        estimated for the span's provider and model, with cached input at the
-        base input price: cache reads cost less than that and Anthropic's
-        cache writes more. Chat and embeddings calls only; audio is billed
-        otherwise, so a transcription span has tokens but no cost. Responses
-        within one span add up: a
-        component that retries inside its span is billed for every attempt.
-        Never raises.
+        Also takes ``prompt_tokens``/``completion_tokens``. ``input_tokens``
+        must include the cached input, as ``sdk_usage`` counts it; Anthropic's
+        own usage object leaves the cache out of its ``input_tokens``, so pass
+        it through ``sdk_usage`` first. The cost is estimated for the span's
+        provider and model, and is never below zero. Claude's cached input is
+        priced at its cache rates (``cache_read_input_tokens`` at the read
+        rate, ``cache_creation_input_tokens`` at the 5-minute write rate, and
+        the 1-hour ones among them, ``cache_creation_1h_input_tokens``, at the
+        1-hour rate); other providers' cached input stays at the base input
+        rate, which overestimates it, since their discounts differ by model.
+        Chat and embeddings calls only; audio is billed otherwise, so a
+        transcription span has tokens but no cost. Responses within one span
+        add up: a component that retries inside its span is billed for every
+        attempt. Never raises.
         """
         if not self.recording:
             return
         try:
             counts = _token_counts(usage)
             if counts:
-                record = build_usage_record(
-                    self._identity.get("provider", ""), self._identity.get("model", ""), counts, 0.0
+                provider = self._identity.get("provider", "")
+                model = self._identity.get("model", "")
+                record = build_usage_record(provider, model, counts, 0.0)
+                cost = record.cost_usd + cached_input_correction_usd(
+                    provider,
+                    model,
+                    _count(usage, "cache_read_input_tokens"),
+                    _count(usage, "cache_creation_input_tokens"),
+                    _count(usage, "cache_creation_1h_input_tokens"),
                 )
+                # Below zero only for input counted without its cache (see above).
+                record.cost_usd = round(max(cost, 0.0), 6)
                 self._usage = record if self._usage is None else self._usage + record
                 self._record_cache(usage)
             self.record(
@@ -567,7 +596,6 @@ class ModuleRun:
         self._in_trace = _in_a_trace(span)
         self._guard = threading.Lock()
         self._ended = False
-        self._entered = 0  # the ``active`` blocks open now, in any thread
 
     @property
     def module(self) -> str:
@@ -581,13 +609,14 @@ class ModuleRun:
 
     @property
     def in_use(self) -> bool:
-        """Whether the run is current somewhere right now: calls made there are its calls.
+        """Whether the run is current here, in this thread or task: calls made here are its calls.
 
         True inside the block that opened it, in a thread bound to it and while
-        a stream it passed on produces a chunk. False afterwards, also in a
-        context that was copied while the run was open and still holds it.
+        a stream it passed on produces a chunk, each in its own context. False
+        afterwards, also in a context that was copied while the run was open
+        and still holds it, even while another thread has the run current.
         """
-        return self._entered > 0
+        return _open_run() is self
 
     @property
     def recorded(self) -> bool:
@@ -617,9 +646,8 @@ class ModuleRun:
         the run's span, also after that span has ended. The block's exception
         passes through unchanged and unrecorded; ``fail`` records it.
         """
-        token = _current_run.set(self)
-        with self._guard:
-            self._entered += 1
+        activation = _Activation(self, _current_run.get())
+        token = _current_run.set(activation)
         scope = _current(self._span)
         try:
             scope.__enter__()
@@ -634,8 +662,7 @@ class ModuleRun:
         else:
             _leave(scope, None)
         finally:
-            with self._guard:
-                self._entered -= 1
+            activation.open = False  # also for a context copied inside the block
             _current_run.reset(token)
 
     def bind(self, fn: Callable[..., Any]) -> Callable[..., Any]:
@@ -684,6 +711,37 @@ class ModuleRun:
                 return
             self._ended = True
         _end(self._span)
+
+
+class _Activation:
+    """One ``ModuleRun.active`` block: the run is current where this is, while it is open.
+
+    A context copied inside the block keeps it after the block has ended, closed:
+    the run stays current there while a block of the same run that this one was
+    opened in, directly or through other runs' blocks (``outer``), is open, and
+    not once those are closed, although another block of the run (a stream's
+    chunk produced in another thread, say) may be open now. An open block of
+    another run does not count: the copy's current span is still this run's, so
+    its calls would name one run and nest in another.
+    """
+
+    __slots__ = ("run", "open", "outer")
+
+    def __init__(self, run: ModuleRun, outer: _Activation | None) -> None:
+        self.run = run
+        self.open = True
+        self.outer = outer
+
+
+def _open_run() -> ModuleRun | None:
+    """The run current in this thread or task, or ``None`` outside an open run's block."""
+    activation = _current_run.get()
+    run = None if activation is None else activation.run
+    while activation is not None:
+        if activation.open and activation.run is run:
+            return run
+        activation = activation.outer
+    return None
 
 
 class _Relay(Generator):  # type: ignore[type-arg]
@@ -770,8 +828,8 @@ def module_span(module: str, operation: str = "run") -> Iterator[ModuleRun]:
     type. Threads the block starts do not inherit the run: see
     ``in_module_run``.
     """
-    outer = _current_run.get()
-    if outer is not None and outer.in_use:
+    outer = _open_run()
+    if outer is not None:
         yield outer
         return
     run = start_module_span(module, operation)
@@ -804,10 +862,10 @@ def in_module_run(fn: Callable[..., Any]) -> Callable[..., Any]:
     raises.
     """
     try:
-        run = _current_run.get()
+        run = _open_run()
         # Also for a run whose span the sampler dropped: its threads' calls must stay
         # in its trace, to be dropped with it. Not while tracing is off.
-        if run is None or not run.in_use or not run.in_trace:
+        if run is None or not run.in_trace:
             return fn
         return run.bind(fn)
     except Exception:
@@ -912,23 +970,24 @@ def _reports_thinking(usage: Mapping[str, Any]) -> bool:
     return any(isinstance(usage.get(k), int) for k in ("thinking_tokens", "reasoning_tokens"))
 
 
+def _count(usage: Mapping[str, Any], *keys: str) -> int:
+    """The first of ``keys`` that holds an integer, else 0."""
+    for key in keys:
+        value = usage.get(key)
+        if isinstance(value, int) and not isinstance(value, bool):
+            return value
+    return 0
+
+
 def _token_counts(usage: Mapping[str, Any] | None) -> dict[str, int] | None:
     """The counts ``build_usage_record`` takes, or ``None`` when the response has none."""
     if not usage:
         return None
-
-    def count(*keys: str) -> int:
-        for key in keys:
-            value = usage.get(key)
-            if isinstance(value, int) and not isinstance(value, bool):
-                return value
-        return 0
-
     counts = {
-        "input_tokens": count("input_tokens", "prompt_tokens"),
-        "output_tokens": count("output_tokens", "completion_tokens"),
-        "thinking_tokens": count("thinking_tokens", "reasoning_tokens"),
-        "total_tokens": count("total_tokens"),
+        "input_tokens": _count(usage, "input_tokens", "prompt_tokens"),
+        "output_tokens": _count(usage, "output_tokens", "completion_tokens"),
+        "thinking_tokens": _count(usage, "thinking_tokens", "reasoning_tokens"),
+        "total_tokens": _count(usage, "total_tokens"),
     }
     return counts if counts["input_tokens"] or counts["output_tokens"] else None
 
@@ -958,9 +1017,8 @@ def _current(span: Any) -> Any:
 
 
 def _start(identity: dict[str, Any], operation: str = "chat") -> Any:
-    # The OpenTelemetry API alone, which other packages bring, is not enough:
-    # gaik traces with its own extra installed or into the application's own
-    # provider, as the client wrapper does (see tracing_enabled).
+    # Only when switched on, and into gaik's own exporter or the application's
+    # own provider, as the client wrapper does (see tracing_enabled).
     if not tracing_enabled():
         return None
     tracer = _get_tracer()
@@ -1000,8 +1058,8 @@ def _module_of_this_call() -> str | None:
     a run whose own span was not kept, either (tracing came on after it started):
     its calls would name a run that no trace shows.
     """
-    run = _current_run.get()
-    if run is None or not run.in_use or not run.recorded:
+    run = _open_run()
+    if run is None or not run.recorded:
         return None
     return run.module
 
@@ -1070,10 +1128,9 @@ def _end(span: Any) -> None:
 
 
 def _reset_for_tests() -> None:
-    """Forget the resolved tracer and extra so the next call resolves them again."""
-    global _tracer, _provider, _resolved, _extra
+    """Forget the resolved tracer so the next call resolves it again."""
+    global _tracer, _provider, _resolved
     with _lock:
         _tracer = None
         _provider = None
         _resolved = False
-        _extra = None

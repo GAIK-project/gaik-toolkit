@@ -19,12 +19,13 @@ def create_llm_client(config: dict) -> ProviderClient:
     OpenAI/Azure dict (``{"use_azure": True, "api_key": ...}``). Raises
     ``ImportError`` with a useful hint if the provider's SDK extra is missing.
 
-    The client is wrapped for tracing whenever OpenTelemetry can be imported and
-    ``OTEL_SDK_DISABLED`` is not ``true``; otherwise it is returned as is. A
-    wrapped client's model calls each make an OpenTelemetry span while gaik's
-    tracing is on: with the ``gaik[otel]`` extra, or once the application sets
-    a tracer provider of its own, before or after the client is made (see
-    ``gaik.observability.tracing``). The client behaves the same either way.
+    The client is wrapped for tracing only when gaik's tracing is switched on:
+    an OTLP endpoint or ``GAIK_TRACING=true`` is set, never because of what is
+    installed (see ``gaik.observability.tracing``); otherwise it is returned as
+    is. A wrapped client's model calls each make an OpenTelemetry span, sent
+    through gaik's own exporter (the ``gaik[otel]`` extra with an endpoint) or
+    to the application's own tracer provider, set before or after the client is
+    made. The client behaves the same either way.
     """
     return traced_client(_create_llm_client(config))
 

@@ -113,7 +113,7 @@ def test_as_a_decorator_it_wraps_each_call_and_keeps_the_signature(spans):
         @module_span("AudioToStructuredData")
         def run(self, file_path: str, *, user_requirements: str = "") -> str:
             """Docstring kept."""
-            assert tracing._current_run.get().module == "AudioToStructuredData"
+            assert tracing._open_run().module == "AudioToStructuredData"
             return f"{file_path}:{user_requirements}"
 
     module = Module()
@@ -226,12 +226,135 @@ def test_a_call_made_after_its_run_has_ended_names_no_module(spans):
     assert [r.name for r in _runs(spans)] == ["AudioToStructuredData.run", "RAGWorkflow.ask"]
 
 
+def test_a_context_copied_during_a_run_stays_out_of_it_while_its_stream_is_read(spans):
+    # The run has ended, but another thread is producing a chunk of the stream the
+    # run passed on: the run is current there, and only there.
+    producing, release = threading.Event(), threading.Event()
+
+    def answer():
+        producing.set()
+        release.wait(5)
+        yield "Asiakas "
+
+    with module_span("RAGWorkflow", "ask") as run:
+        kept = contextvars.copy_context()
+        stream = run.stream(answer())
+    assert run.ended
+    reader = threading.Thread(target=lambda: list(stream))
+    reader.start()
+
+    def later():
+        with llm_span("DataExtractor", provider="openai", model="gpt-4.1"):
+            pass
+        with module_span("AudioToStructuredData"):  # a new run, not a join of the ended one
+            pass
+
+    try:
+        assert producing.wait(5)
+        kept.run(later)
+    finally:
+        release.set()
+        reader.join(5)
+    (call,) = _calls(spans)
+    assert "gaik.module.name" not in call.attributes
+    assert [r.name for r in _runs(spans)] == ["RAGWorkflow.ask", "AudioToStructuredData.run"]
+
+
+@pytest.mark.parametrize("inner", ["bound call", "stream chunk"])
+def test_a_context_copied_in_a_nested_block_of_the_run_keeps_it_while_the_run_s_block_is_open(
+    inner, spans
+):
+    # A bound function called in the run's own thread, or a chunk of the run's
+    # stream read inside its block, opens the run again inside its block.
+    kept = []
+
+    def copy():
+        kept.append(contextvars.copy_context())
+        yield "Asiakas "
+
+    with module_span("AudioToStructuredData") as run:
+        if inner == "bound call":
+            run.bind(lambda: list(copy()))()
+        else:
+            next(run.stream(copy()))
+        kept[0].run(_call, "DataExtractor")  # the inner block has ended
+    kept[0].run(_call, "KnowledgeCurator")  # and now the run's block too
+
+    inside, after = _calls(spans)
+    assert inside.attributes["gaik.module.name"] == "AudioToStructuredData"
+    assert "gaik.module.name" not in after.attributes
+
+
+def test_a_context_copied_in_another_run_s_stream_chunk_names_neither_run(spans):
+    # The ended run's stream is read inside a second run's block. A context copied
+    # in a chunk has the first run's span current: after the chunk it must not take
+    # the second run's name for calls that would nest in the first run's trace.
+    kept = []
+
+    def copy():
+        kept.append(contextvars.copy_context())
+        yield "Asiakas "
+
+    with module_span("RAGWorkflow", "ask") as first:
+        stream = first.stream(copy())
+    with module_span("ReportWriter"):
+        next(stream)
+        kept[0].run(_call, "DataExtractor")
+
+    (call,) = _calls(spans)
+    assert "gaik.module.name" not in call.attributes
+    assert call.parent.span_id == _runs(spans)[0].context.span_id  # RAGWorkflow.ask
+
+
+def test_a_context_copied_in_a_run_s_callback_inside_another_run_s_chunk_keeps_the_run(spans):
+    # The second run reads the first run's stream, whose chunk calls back into
+    # the second run: a context copied there has the second run's span current.
+    kept = []
+
+    def answer():
+        callback()
+        yield "Asiakas "
+
+    with module_span("RAGWorkflow", "ask") as first:
+        stream = first.stream(answer())
+    with module_span("ReportWriter") as second:
+        callback = second.bind(lambda: kept.append(contextvars.copy_context()))
+        next(stream)
+        kept[0].run(_call, "DataExtractor")
+
+    (call,) = _calls(spans)
+    assert call.attributes["gaik.module.name"] == "ReportWriter"
+    assert call.parent.span_id == _runs(spans)[1].context.span_id  # ReportWriter.run
+
+
+def test_work_bound_to_the_run_in_a_copied_context_keeps_it_after_the_run_s_block(spans):
+    # asyncio.to_thread copies the context, so the bound work starts with the run's
+    # block in it, and outlives that block.
+    started, release = threading.Event(), threading.Event()
+
+    def work():
+        started.set()
+        release.wait(5)
+        return _call("DataExtractor")
+
+    with module_span("AudioToStructuredData") as run:
+        worker = threading.Thread(target=contextvars.copy_context().run, args=(run.bind(work),))
+        worker.start()
+        assert started.wait(5)
+    release.set()
+    worker.join(5)
+
+    (call,) = _calls(spans)
+    assert call.attributes["gaik.module.name"] == "AudioToStructuredData"
+
+
 def test_a_call_in_a_run_that_is_not_recorded_names_no_module(monkeypatch, spans):
     # Tracing came on after the run started: the run has no span, so no trace shows it.
+    start_run = tracing._start_run
     monkeypatch.setattr(tracing, "_start_run", lambda module, operation: None)
     with module_span("ReportWriter") as run:
         assert not run.recorded
-        monkeypatch.undo()
+        monkeypatch.setattr(tracing, "_start_run", start_run)
         with llm_span("KnowledgeCurator", provider="openai", model="gpt-4.1"):
             pass
         chunks = iter(["Asiakas ", "valittaa"])

@@ -1175,6 +1175,13 @@ def _tracing_off(monkeypatch):
     tracing_tests._EXPORTER.clear()
 
 
+def _not_switched_on(monkeypatch):
+    """OpenTelemetry installed and the application's provider set, but no GAIK_TRACING."""
+    monkeypatch.delenv("GAIK_TRACING", raising=False)
+    tracing._reset_for_tests()
+    tracing_tests._EXPORTER.clear()
+
+
 def _without_the_extra(monkeypatch):
     """The OpenTelemetry packages cannot be imported, as without ``gaik[otel]``."""
     for name in list(sys.modules):
@@ -1250,7 +1257,11 @@ def test_a_failed_call_records_only_the_error_s_type(name, spans, monkeypatch, t
         _assert_clean(span)
 
 
-@pytest.mark.parametrize("off", [_tracing_off, _without_the_extra], ids=["disabled", "no-extra"])
+@pytest.mark.parametrize(
+    "off",
+    [_tracing_off, _not_switched_on, _without_the_extra],
+    ids=["disabled", "no-switch", "no-extra"],
+)
 @pytest.mark.parametrize("name", CASES)
 def test_without_tracing_the_component_behaves_the_same(name, off, spans, monkeypatch, tmp_path):
     run, expected = CASES[name](monkeypatch, tmp_path, None)

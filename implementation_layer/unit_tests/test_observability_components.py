@@ -75,6 +75,23 @@ def test_anthropic_usage_counts_cache_reads_and_writes_as_input():
     }
 
 
+@pytest.mark.parametrize("total", [300, None], ids=["total", "no-total"])
+def test_anthropic_usage_reads_the_one_hour_cache_writes(total):
+    # The SDK's total may be missing while the split is there: the split gives it.
+    usage = _ns(
+        input_tokens=50,
+        output_tokens=20,
+        cache_creation_input_tokens=total,
+        cache_creation=_ns(ephemeral_5m_input_tokens=100, ephemeral_1h_input_tokens=200),
+    )
+    assert sdk_usage(_ns(usage=usage)) == {
+        "input_tokens": 350,
+        "output_tokens": 20,
+        "cache_creation_input_tokens": 300,
+        "cache_creation_1h_input_tokens": 200,
+    }
+
+
 def test_litellm_usage_with_anthropic_cache_fields():
     usage = _ns(prompt_tokens=400, completion_tokens=10, cache_read_input_tokens=300)
     assert sdk_usage(_ns(usage=usage))["cache_read_input_tokens"] == 300
@@ -174,7 +191,48 @@ def test_claude_cached_input_counts_in_input_and_cost(spans):
     (span,) = spans()
     assert span.attributes["gen_ai.usage.input_tokens"] == 1900
     assert span.attributes["gen_ai.usage.cache_read.input_tokens"] == 1800
-    assert span.attributes["gaik.cost.usd"] > 0
+    # claude-sonnet-4-5 at 3.00 / 15.00, cache reads at a tenth of the input rate.
+    expected = 2 * (50 * 3.00 + 900 * 0.30 + 20 * 15.00) / 1e6
+    assert span.attributes["gaik.cost.usd"] == pytest.approx(expected)
+
+
+def test_claude_s_one_hour_cache_writes_cost_twice_the_input_rate(spans):
+    usage = _ns(
+        input_tokens=50,
+        output_tokens=20,
+        cache_creation_input_tokens=300,
+        cache_creation=_ns(ephemeral_5m_input_tokens=100, ephemeral_1h_input_tokens=200),
+    )
+    with llm_span("VisionExtractor", provider="anthropic", model="claude-sonnet-4-5"):
+        record_response(_ns(usage=usage))
+
+    (span,) = spans()
+    assert span.attributes["gen_ai.usage.input_tokens"] == 350
+    assert span.attributes["gen_ai.usage.cache_creation.input_tokens"] == 300
+    # claude-sonnet-4-5 at 3.00 / 15.00: 5-minute writes at 1.25x, 1-hour ones at 2x.
+    expected = (50 * 3.00 + 100 * 3.75 + 200 * 6.00 + 20 * 15.00) / 1e6
+    assert span.attributes["gaik.cost.usd"] == pytest.approx(expected)
+
+
+def test_usage_counted_without_its_cache_never_costs_less_than_nothing(spans):
+    # Anthropic's own usage object, not read through sdk_usage: its input_tokens
+    # leave out the cache reads, which the cost then takes off the input again.
+    with llm_span("VisionExtractor", provider="anthropic", model="claude-sonnet-4-5") as call:
+        call.record_usage({"input_tokens": 50, "output_tokens": 0, "cache_read_input_tokens": 900})
+
+    (span,) = spans()
+    assert span.attributes["gaik.cost.usd"] == 0.0
+
+
+def test_openai_cached_input_keeps_the_input_rate_in_the_cost(spans):
+    usage = _ns(
+        prompt_tokens=1000, completion_tokens=10, prompt_tokens_details=_ns(cached_tokens=800)
+    )
+    with llm_span("DocumentClassifier", provider="openai", model="gpt-4.1"):
+        record_response(_ns(usage=usage))
+
+    (span,) = spans()
+    assert span.attributes["gaik.cost.usd"] == pytest.approx((1000 * 2.00 + 10 * 8.00) / 1e6)
 
 
 # -- components -----------------------------------------------------------------
@@ -450,9 +508,9 @@ def test_no_component_span_with_only_the_opentelemetry_api(spans, monkeypatch):
     assert not spans()
 
 
-def test_without_the_extra_a_component_span_goes_to_the_application_s_provider(spans, monkeypatch):
+def test_with_the_switch_a_component_span_goes_to_the_application_s_provider(spans, monkeypatch):
     pytest.importorskip("langchain_core")
-    monkeypatch.setattr(tracing, "_extra", False)  # ``spans`` set the application's provider
+    # ``spans`` set GAIK_TRACING=true and the application's provider; no endpoint.
     generator = _answer_generator(_RawOpenAI(_completion()), stream=False)
 
     assert generator.generate("q", [_doc("x")]) == ANSWER
