@@ -67,6 +67,7 @@ Configure a small representative matrix with environment variables:
 | `RELEASE_ANTHROPIC_MODEL` | Exact Anthropic model ID |
 | `RELEASE_<PROVIDER>_EMBEDDING_MODEL` | Optional explicit embedding model/deployment |
 | `RELEASE_<PROVIDER>_TRANSCRIPTION_MODEL` | Exact transcription model/deployment; required for Azure and OpenAI, accepted from `AZURE_TRANSCRIPTION_MODEL`/`OPENAI_TRANSCRIPTION_MODEL`; CI defaults Azure to `gpt-4o-transcribe` |
+| `RELEASE_<PROVIDER>_TTS_MODEL` | Optional text-to-speech model/deployment for Azure and OpenAI; Azure also needs `TTS_ENDPOINT`. Without it the result says `"tts": "not configured"`; CI sets none |
 | `RELEASE_<PROVIDER>_BACKENDS` | `native` (default), `litellm`, or `native,litellm` |
 
 Standard provider credential variables are used by `get_llm_config()`. Local model

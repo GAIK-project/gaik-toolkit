@@ -53,6 +53,8 @@ TRANSCRIPTION_MIN_ANCHORS = 3
 TRANSCRIPTION_CONTEXT = "Matti Virtanen"
 # Splits the 12.8-second fixture into two requests, in the pause between the sentences.
 TRANSCRIPTION_CHUNK_SECONDS = 8
+# A synthetic sentence for the text-to-speech check.
+TTS_TEXT = "Tämä on GAIKin julkaisutarkistus."
 
 
 def backend_config(config: dict, provider: str, backend: str) -> dict:
@@ -296,6 +298,31 @@ def transcription_check(config, transcription_model, budget, work_dir) -> dict:
     }
 
 
+def _is_mp3(audio: bytes) -> bool:
+    """Whether ``audio`` starts as an MP3 file does: an ID3 tag or an MPEG frame sync."""
+    return audio.startswith(b"ID3") or (
+        len(audio) > 1 and audio[0] == 0xFF and audio[1] & 0xE0 == 0xE0
+    )
+
+
+def tts_check(config, tts_model, budget) -> dict:
+    """Speak a synthetic sentence with a TextToSpeech built without a voice, as a user
+    builds it, and check that MP3 audio came back. Azure also needs TTS_ENDPOINT, the
+    speech URL of that deployment. Returns a sanitized observation, without the audio."""
+    from gaik.software_components.text_to_speech import TextToSpeech
+
+    speaker = TextToSpeech(api_config=config, model=tts_model)
+    budget.count()
+    result = speaker.synthesize(TTS_TEXT)
+    if len(result.audio_bytes) < 1024 or not _is_mp3(result.audio_bytes):
+        raise AssertionError("TextToSpeech did not return MP3 audio")
+    return {
+        "voice": result.voice,
+        "instructions_sent": result.instructions is not None,
+        "audio_bytes": len(result.audio_bytes),
+    }
+
+
 def smoke_config(provider: str, model: str, timeout: float, backend: str = "native") -> dict:
     """The config the smoke test runs with.
 
@@ -356,6 +383,9 @@ def run_smoke(args) -> dict:
         "authenticated_live": False,
         "ok": False,
     }
+    if not args.tts_model:
+        # No speech model or deployment was named, so this run certifies no TextToSpeech.
+        result["tts"] = "not configured"
 
     def check(name, operation):
         started = time.monotonic()
@@ -572,6 +602,14 @@ def run_smoke(args) -> dict:
 
             check("transcription", transcription)
             result["transcription_model"] = args.transcription_model
+
+        if args.tts_model:
+
+            def tts():
+                result["tts_observation"] = tts_check(native_config, args.tts_model, client.budget)
+
+            check("tts", tts)
+            result["tts_model"] = args.tts_model
         result["ok"] = all(result["checks"].get(name, {}).get("ok") for name in REQUIRED_CHECKS)
     except Exception:
         # The failed check already records a sanitized diagnostic. Never print
@@ -599,6 +637,11 @@ def main() -> int:
     parser.add_argument(
         "--transcription-model",
         help="Transcription model or Azure deployment; adds the transcription check",
+    )
+    parser.add_argument(
+        "--tts-model",
+        help="Text-to-speech model or Azure deployment name (Azure also needs TTS_ENDPOINT); "
+        "adds the tts check",
     )
     parser.add_argument("--timeout", type=float, default=180)
     parser.add_argument("--max-calls", type=int, default=24)

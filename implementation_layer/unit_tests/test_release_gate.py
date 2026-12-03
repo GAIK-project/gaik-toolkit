@@ -201,6 +201,110 @@ def test_selected_transcription_model_is_required_in_result():
     assert not gate.validate_live_result(result, target, 0)
 
 
+def test_a_tts_model_is_optional_and_certified_once_per_audio_provider():
+    environ = {"RELEASE_AZURE_MODEL": "deployment", **_TRANSCRIPTION_ENV}
+    (target,) = gate.select_targets("azure", environ)
+    assert target["tts_model"] == ""
+
+    targets = gate.select_targets(
+        "azure",
+        {
+            **environ,
+            "RELEASE_AZURE_TTS_MODEL": " tts-hd ",
+            "RELEASE_AZURE_BACKENDS": "native,litellm",
+        },
+    )
+    assert [(t["backend"], t["tts_model"]) for t in targets] == [
+        ("native", "tts-hd"),
+        ("litellm", ""),
+    ]
+    with pytest.raises(ValueError, match="RELEASE_GOOGLE_TTS_MODEL"):
+        gate.select_targets(
+            "google", {"RELEASE_GOOGLE_MODEL": "gemini", "RELEASE_GOOGLE_TTS_MODEL": "model"}
+        )
+
+
+def test_selected_tts_model_is_required_in_result():
+    target = {"provider": "azure", "model": "release-model", "tts_model": "tts-hd"}
+    result = _passed_result()
+    assert not gate.validate_live_result(result, target, 0)
+    result["checks"]["tts"] = {"ok": True}
+    assert not gate.validate_live_result(result, target, 0)
+    result["tts_model"] = "tts-hd"
+    assert gate.validate_live_result(result, target, 0)
+    result["checks"]["tts"] = {"ok": False}
+    assert not gate.validate_live_result(result, target, 0)
+
+
+def _fake_azure_speech(monkeypatch, audio: bytes) -> list[dict]:
+    import gaik.software_components.text_to_speech.text_to_speech as tts_module
+
+    monkeypatch.setenv("TTS_ENDPOINT", "https://speech.example.test/speech")
+    payloads = []
+
+    def post(url, *, headers, json, timeout):
+        payloads.append(json)
+        return SimpleNamespace(raise_for_status=lambda: None, content=audio)
+
+    monkeypatch.setattr(tts_module.requests, "post", post)
+    return payloads
+
+
+@pytest.mark.parametrize(
+    ("model", "voice", "instructions"),
+    [("tts-hd", "alloy", False), ("gpt-4o-mini-tts", "marin", True)],
+)
+def test_tts_check_speaks_without_a_voice_and_keeps_no_audio(
+    monkeypatch, model, voice, instructions
+):
+    payloads = _fake_azure_speech(monkeypatch, b"ID3" + bytes(2048))
+    budget = smoke.CallBudget(24, 2048)
+
+    observation = smoke.tts_check({"use_azure": True, "api_key": "k"}, model, budget)
+
+    assert budget.calls == 1
+    assert payloads[0]["voice"] == voice and payloads[0]["input"] == smoke.TTS_TEXT
+    assert observation == {
+        "voice": voice,
+        "instructions_sent": instructions,
+        "audio_bytes": 2051,
+    }
+
+
+@pytest.mark.parametrize("audio", [b"", b"ID3", b"<html>error</html>" * 100])
+def test_tts_check_fails_without_mp3_audio(monkeypatch, audio):
+    _fake_azure_speech(monkeypatch, audio)
+    with pytest.raises(AssertionError, match="MP3"):
+        smoke.tts_check({"use_azure": True, "api_key": "k"}, "tts-hd", smoke.CallBudget(24, 2048))
+
+
+def test_a_run_without_a_tts_model_says_tts_is_not_configured(monkeypatch):
+    import gaik.software_components.llm as llm
+
+    def offline(messages, **kwargs):
+        raise RuntimeError("offline")
+
+    client = SimpleNamespace(provider="azure", model="m", raw=None, chat=offline)
+    monkeypatch.setattr(smoke, "smoke_config", lambda *args: {"provider": "azure", "model": "m"})
+    monkeypatch.setattr(llm, "create_llm_client", lambda config: client)
+    args = SimpleNamespace(
+        provider="azure",
+        model="m",
+        backend="native",
+        timeout=1,
+        max_calls=2,
+        output_tokens=16,
+        embedding_model=None,
+        transcription_model=None,
+        tts_model=None,
+    )
+
+    result = smoke.run_smoke(args)
+    assert result["tts"] == "not configured" and result["ok"] is False
+    args.tts_model = "tts-hd"
+    assert "tts" not in smoke.run_smoke(args)
+
+
 class _FakeAudioSegment:
     """Stands in for pydub's decoded fixture and its chunks, so no ffmpeg is needed."""
 
