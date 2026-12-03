@@ -1042,6 +1042,58 @@ def test_a_rule_under_a_section_about_one_part_is_no_rule_for_every_date(task, k
     assert _overridden(task, invoice_date="date") == {"invoice_date": expected}
 
 
+@pytest.mark.parametrize(
+    ("task", "kept"),
+    [
+        ("## Shipments\n### Rules\n- Keep dates as written.\n", False),
+        ("## Rules\n- Keep dates as written.\n## Shipments\n- Carrier\n", True),
+    ],
+)
+def test_a_rules_subsection_belongs_to_the_section_it_is_in(task, kept):
+    expected = ("str", None) if kept else ("date", None)
+
+    assert _overridden(task, invoice_date="date") == {"invoice_date": expected}
+
+
+def test_a_format_for_one_named_date_beside_the_rule_keeps_the_rule():
+    task = "Keep all dates as written; use DD/MM/YYYY for the revision date"
+
+    assert _overridden(task, revision_date="date", issue_date="date") == {
+        "revision_date": ("date", "%d/%m/%Y"),
+        "issue_date": ("str", None),
+    }
+
+
+@pytest.mark.parametrize(
+    "task",
+    [
+        "Keep dates as written; output them as DD/MM/YYYY",
+        "Keep dates as written in DD.MM.YYYY format",
+    ],
+)
+def test_a_format_for_the_dates_beside_the_rule_is_no_rule(task):
+    assert _overridden(task, issue_date="date") == {"issue_date": ("date", None)}
+
+
+@pytest.mark.parametrize(
+    "task",
+    [
+        "Return the order date and delivery date as DD/MM/YYYY",
+        "Return the order date, the delivery date and the due date as DD/MM/YYYY",
+    ],
+)
+def test_date_fields_joined_by_and_share_the_format_after_them(task):
+    result = _overridden(task, order_date="date", delivery_date="date", due_date="date")
+
+    assert result["order_date"] == result["delivery_date"] == ("date", "%d/%m/%Y")
+
+
+def test_a_format_marked_as_the_output_wins_over_the_source_format():
+    task = "- Order date: YYYY-MM-DD in the source; output DD/MM/YYYY"
+
+    assert _overridden(task, order_date="date") == {"order_date": ("date", "%d/%m/%Y")}
+
+
 @pytest.mark.xfail(strict=True, reason="known limit: the item's next line is about the source")
 def test_known_limit_a_following_line_about_the_source_gives_its_format():
     task = (

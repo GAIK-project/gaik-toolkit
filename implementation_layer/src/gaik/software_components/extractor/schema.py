@@ -1564,6 +1564,11 @@ DATE_KEYWORDS = [
 # Read with the spaces removed. A format after these words is the source's, or
 # one not to use, when the text names another format as well.
 _SOURCE_FORMAT_LEADS = ("from", "not", "insteadof", "ratherthan")
+# "YYYY-MM-DD in the source", and "output DD/MM/YYYY", "output format: ...".
+_IN_THE_SOURCE_RE = re.compile(
+    r"[)`'\"*]*(?:in|on|from)(?:the)?(?:source|document|original|input|scan|pdf|file)s?"
+)
+_OUTPUT_FORMAT_LEAD_RE = re.compile(r"output(?:as|in|format)?[:=]?$")
 _CONVERTED_TO_RE = re.compile(r"[)`'\"*]*(?:into|to|->|→|=>)(?:the)?(?:format)?[:(`'\"*]*")
 
 
@@ -1590,11 +1595,18 @@ def _detect_date_format(text: str) -> str | None:
     for candidate in sorted(found):
         if not candidates or candidate[0] >= candidates[-1][0] - candidates[-1][1]:
             candidates.append(candidate)
+    if len(candidates) > 1:
+        # "...; output DD/MM/YYYY": a format marked as the output wins.
+        for position, _, strftime_fmt in candidates:
+            if _OUTPUT_FORMAT_LEAD_RE.search(text_lower[:position].rstrip("(`'\"*")):
+                return strftime_fmt
     for (position, length, strftime_fmt), following in zip(candidates, candidates[1:]):
         end = position - length
         converted = _CONVERTED_TO_RE.match(text_lower, end)
-        if text_lower[:position].rstrip("(`'\"*").endswith(_SOURCE_FORMAT_LEADS) or (
-            converted and converted.end() == following[0]
+        if (
+            text_lower[:position].rstrip("(`'\"*").endswith(_SOURCE_FORMAT_LEADS)
+            or (converted and converted.end() == following[0])
+            or _IN_THE_SOURCE_RE.match(text_lower, end)
         ):
             continue
         return strftime_fmt
@@ -1714,6 +1726,12 @@ _REFERENCE_LEAD_RE = re.compile(
 _NEW_INSTRUCTION_TAIL_RE = re.compile(
     r"(?:\b(?:and|or|then|also|but|while)|[,;:.!?]|^)\s*$", re.IGNORECASE
 )
+# What joins two field names into one instruction: "the order date and delivery
+# date", "order date, delivery date".
+_COORDINATED_RE = re.compile(
+    r"[^\S\n]*(?:,[^\S\n]*)?(?:(?:and|or|&|ja|seka|tai)[^\S\n]+)?(?:(?:the|its|their)[^\S\n]+)?",
+    re.IGNORECASE,
+)
 # A format written just before a date field's name is that field's: "Use DD/MM/YYYY
 # for the order date and YYYY-MM-DD for the delivery date".
 _FORMAT_TOKEN = "|".join(
@@ -1776,7 +1794,10 @@ def _field_specific_contexts(
     project") and ends nothing. A format just before the name of a date field
     (one in ``date_fields`` or with a date word in its name) is that field's
     ("Use DD/MM/YYYY for the order date and YYYY-MM-DD for the delivery date").
-    The text is matched with letters in ASCII (see :func:`field_key`).
+    Date fields joined by "and" or a comma share what follows the last one
+    ("the order date and delivery date as DD/MM/YYYY"), after their own pieces
+    and unless it is in brackets right after that name. The text is matched
+    with letters in ASCII (see :func:`field_key`).
 
     Known limits, which need the sentence's meaning:
 
@@ -1883,6 +1904,7 @@ def _field_specific_contexts(
 
     first: dict[str, list[str]] = {name: [] for name in field_names}
     rest: dict[str, list[str]] = {name: [] for name in field_names}
+    clauses: dict[_Mention, str] = {}
     for mention in own:
         index = line_of(mention.start)
         _, line_end = lines[index]
@@ -1909,6 +1931,7 @@ def _field_specific_contexts(
                 pieces.append(text[leads[mention] : mention.end])
             end = _clause_end(text, mention.start, cut(mention, mention.start, line_end))
             pieces.append(text[mention.start : end])
+            clauses[mention] = text[mention.start : end]
             if index not in heads:
                 # A bullet or heading whose following lines carry the detail.
                 for later in continuation(index):
@@ -1918,6 +1941,35 @@ def _field_specific_contexts(
                     if stop_at < stop:
                         break
         (first if is_head else rest)[mention.field_name].extend(p for p in pieces if p.strip())
+
+    # Date fields joined by "and" or a comma share what follows the last one:
+    # "Return the order date and delivery date as DD/MM/YYYY". This comes after
+    # each field's own pieces, so "the order date as YYYY-MM-DD and the delivery
+    # date as DD.MM.YYYY" keeps the order date's own format.
+    def is_date(mention: _Mention) -> bool:
+        return mention.field_name in date_fields or _has_date_keyword(
+            mention.field_name, in_name=True
+        )
+
+    # A format in brackets right after a name is that field's alone: "Order
+    # date, delivery date (DD/MM/YYYY)".
+    def for_all_joined(mention: _Mention) -> str:
+        after = text[mention.end : mention.end + 40].lstrip(" `*_\"'")
+        return "" if after.startswith("(") else clauses[mention]
+
+    shared: dict[_Mention, str] = {}
+    prose = sorted(clauses, key=lambda m: m.start)
+    for mention, following in reversed(list(zip(prose, prose[1:]))):
+        if (
+            mention.field_name != following.field_name
+            and is_date(mention)
+            and is_date(following)
+            and _COORDINATED_RE.fullmatch(text[mention.end : following.start])
+        ):
+            piece = for_all_joined(following) + shared.get(following, "")
+            if piece.strip():
+                shared[mention] = piece
+                rest[mention.field_name].append(piece)
 
     return {name: first[name] + rest[name] for name in field_names}
 
@@ -2109,26 +2161,47 @@ def _sentences_for_every_date(text: str) -> list[str]:
 
     A rule under "## Line items" or "Shipments:" is about that collection, and
     the parent's parse reads the whole task, so it is no rule for every date. A
-    section about the whole task ("Rules:", "## Output format") is. A label
-    heading ends at a blank line; a Markdown heading at the next heading.
+    section about the whole task ("Rules:", "## Output format") is, unless it
+    sits inside one about a part ("### Rules" under "## Shipments"). A label
+    heading ends at a blank line; a Markdown heading at the next heading of its
+    level or above.
     """
+
+    def about_one_part(heading: str) -> bool:
+        return not set(re.findall(r"[a-z]+", heading)) & _WHOLE_TASK_SECTION_WORDS
+
     sentences: list[str] = []
-    scoped = False
-    label = False
+    # The open Markdown sections, as (level, whether it or one it is in is
+    # about one part), and whether a label heading makes the lines scoped.
+    sections: list[tuple[int, bool]] = []
+    label_scoped: bool | None = None
     for line in text.splitlines():
-        heading = _MARKDOWN_HEADING_RE.match(line) or _LABEL_HEADING_RE.match(line)
-        if heading:
-            words = set(re.findall(r"[a-z]+", heading.group(1)))
-            scoped = not words & _WHOLE_TASK_SECTION_WORDS
-            label = heading.re is _LABEL_HEADING_RE
+        markdown = _MARKDOWN_HEADING_RE.match(line)
+        if markdown:
+            level = len(line.lstrip()) - len(line.lstrip().lstrip("#"))
+            while sections and sections[-1][0] >= level:
+                sections.pop()
+            inside_part = bool(sections) and sections[-1][1]
+            sections.append((level, inside_part or about_one_part(markdown.group(1))))
+            label_scoped = None
+            continue
+        in_part = bool(sections) and sections[-1][1]
+        label = _LABEL_HEADING_RE.match(line)
+        if label:
+            label_scoped = in_part or about_one_part(label.group(1))
             continue
         if not line.strip():
-            if label:
-                scoped = label = False
+            label_scoped = None
             continue
-        if not scoped:
+        if not (in_part if label_scoped is None else label_scoped):
             sentences.extend(_KEEP_SENTENCE_SPLIT_RE.split(line))
     return sentences
+
+
+# One named date: "the revision date", "its due dates", not "all the other dates".
+_ONE_NAMED_DATE_RE = re.compile(
+    r"\b(?:the|its|their)\s+(?!(?:" + "|".join(sorted(_ALL_DATES_WORDS)) + r")\b)[a-z]+\s+dates?\b"
+)
 
 
 def _negated_before(clause: str, position: int) -> bool:
@@ -2177,7 +2250,15 @@ def _keep_dates_rule(text: str) -> frozenset[str]:
 
     folded = _fold_letters(text).lower().replace("’", "'")
     for sentence in _sentences_for_every_date(folded):
-        if _detect_date_format(sentence) or _ISO_RE.search(sentence):
+        clauses = _KEEP_CLAUSE_SPLIT_RE.split(sentence)
+        formatted = [
+            clause for clause in clauses if _detect_date_format(clause) or _ISO_RE.search(clause)
+        ]
+        # A format beside the rule is about the dates unless its clause gives it
+        # to one named date: "Keep all dates as written; use DD/MM/YYYY for the
+        # revision date" keeps the rule, "Keep dates as written; output them as
+        # DD/MM/YYYY" does not.
+        if any(not _ONE_NAMED_DATE_RE.search(clause) for clause in formatted):
             continue
         if _KEEP_SCOPE_RE.search(sentence):
             continue
@@ -2193,7 +2274,9 @@ def _keep_dates_rule(text: str) -> frozenset[str]:
             for match in _CONVERT_DATES_RE.finditer(sentence)
         ):
             continue
-        for clause in _KEEP_CLAUSE_SPLIT_RE.split(sentence):
+        for clause in clauses:
+            if clause in formatted:
+                continue
             for pattern in _KEEP_DATES_RES:
                 for match in pattern.finditer(clause):
                     if not _negated_before(clause, match.start()):
