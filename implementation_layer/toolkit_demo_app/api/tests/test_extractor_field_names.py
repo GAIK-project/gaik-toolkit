@@ -37,3 +37,19 @@ def test_two_names_for_the_same_field_are_a_bad_request(monkeypatch):
     with pytest.raises(HTTPException) as caught:
         _extract(monkeypatch, {"unit-price": "Price", "unit_price": "Price again"})
     assert caught.value.status_code == 400
+
+
+@pytest.mark.parametrize(
+    ("fields", "named"),
+    [
+        ({"unit-price": "Price", "unit_price": "Price again"}, '"unit-price" and "unit_price"'),
+        ({"sää": "Weather", "saa": "Gets", "x": "X"}, '"sää" and "saa"'),
+    ],
+)
+def test_the_bad_request_names_the_fields_that_share_a_key(monkeypatch, fields, named):
+    if extractor.field_key("sää") != "saa":
+        pytest.skip("the installed gaik has no field_key yet")
+    with pytest.raises(HTTPException) as caught:
+        _extract(monkeypatch, fields)
+    assert caught.value.status_code == 400
+    assert named in caught.value.detail

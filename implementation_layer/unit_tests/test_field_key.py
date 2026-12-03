@@ -1,0 +1,98 @@
+"""Issue #105: a field name becomes a readable ASCII key, and camelCase is split."""
+
+import pytest
+from gaik.software_components.extractor import ExtractionRequirements, FieldSpec, field_key
+from gaik.software_components.extractor.schema import _sanitize_field_name
+
+
+@pytest.mark.parametrize(
+    ("name", "key"),
+    [
+        # The table of #105.
+        ("toimituspäivämäärä", "toimituspaivamaara"),
+        ("työmaan_sää", "tyomaan_saa"),
+        ("sää", "saa"),
+        ("größe", "grosse"),
+        ("dueDate", "due_date"),
+        ("dateOfBirth", "date_of_birth"),
+        ("Order Date", "order_date"),
+        # Letters Unicode does not decompose.
+        ("Maße", "masse"),
+        ("Øresund", "oresund"),
+        ("Łódź", "lodz"),
+        ("ışık", "isik"),
+        ("İstanbul", "istanbul"),
+        ("Æble", "aeble"),
+        # camelCase and acronyms.
+        ("PONumber", "po_number"),
+        ("invoiceID", "invoice_id"),
+        ("HTTPStatus", "http_status"),
+        ("pHValue", "ph_value"),
+        ("ORDER_DATE", "order_date"),
+        # A one-letter prefix is no word.
+        ("iPhone", "iphone"),
+        ("pH", "ph"),
+        ("my_iPhone_model", "my_iphone_model"),
+        # Digits, symbols and letters without an ASCII form, as before.
+        ("Line2Total", "line2total"),
+        ("area_m²", "area_m"),
+        ("unit-price", "unit_price"),
+        ("total_(eur)", "total_eur"),
+        ("名前", ""),
+    ],
+)
+def test_a_field_name_becomes_a_readable_ascii_key(name, key):
+    assert field_key(name) == key
+
+
+@pytest.mark.parametrize("name", ["order_date", "toimituspaivamaara", "line2total", "a_b_c"])
+def test_a_snake_case_ascii_name_is_its_own_key(name):
+    assert field_key(name) == name
+    assert FieldSpec(field_name=name, field_type="str", description="x").field_name == name
+
+
+def test_a_key_is_its_own_key_for_every_character():
+    for code_point in range(0x10000):
+        if 0xD800 <= code_point <= 0xDFFF:
+            continue
+        for name in (chr(code_point), f"ab{chr(code_point)}Cd"):
+            key = field_key(name)
+            assert key.isascii() and field_key(key) == key, (hex(code_point), key)
+
+
+def test_fieldspec_uses_the_key():
+    spec = FieldSpec(field_name="toimituspäivämäärä", field_type="date", description="x")
+    assert spec.field_name == "toimituspaivamaara"
+    assert FieldSpec(field_name="dueDate", field_type="date", description="x").field_name == (
+        "due_date"
+    )
+
+
+@pytest.mark.parametrize("name", ["名前", "123_total", "²"])
+def test_a_name_without_a_leading_ascii_letter_is_refused_as_before(name):
+    with pytest.raises(ValueError, match="start with a letter"):
+        FieldSpec(field_name=name, field_type="str", description="x")
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [("sää", "saa"), ("Maße", "Masse"), ("dueDate", "due_date")],
+)
+def test_two_names_with_one_key_are_refused(first, second):
+    # Before, "sää" and "saa" were the keys "s" and "saa", and "Maße" was "ma_e":
+    # now they fold to one key, which would hold one value for two fields.
+    assert field_key(first) == field_key(second)
+    with pytest.raises(ValueError, match="Duplicate field_name"):
+        ExtractionRequirements(
+            use_case_name="t",
+            fields=[
+                FieldSpec(field_name=first, field_type="str", description="a"),
+                FieldSpec(field_name=second, field_type="str", description="b"),
+            ],
+        )
+
+
+def test_a_collection_name_gets_the_same_key():
+    assert _sanitize_field_name("Rivitiedot ääniraportista") == "rivitiedot_aaniraportista"
+    assert _sanitize_field_name("lineItems") == "line_items"
+    assert _sanitize_field_name("名前") == "records"

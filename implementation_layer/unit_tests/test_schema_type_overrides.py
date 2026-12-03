@@ -454,8 +454,10 @@ def test_data_inside_a_description_and_a_plural_do_not_make_a_field_a_date(name,
 @pytest.mark.parametrize(
     ("name", "task_line", "expected_format"),
     [
-        # FieldSpec lowercases a camelCase name without splitting it.
+        # FieldSpec splits a camelCase name (due_date), and the task still names
+        # it in camelCase; a name the model ran together stays one word.
         ("dueDate", "- dueDate (DD.MM.YYYY)", "%d.%m.%Y"),
+        ("duedate", "- duedate (DD.MM.YYYY)", "%d.%m.%Y"),
         ("invoiceDate", "- invoiceDate", None),
         ("dateOfBirth", "- dateOfBirth", None),
         ("birthdate", "- Birthdate (DD/MM/YYYY)", "%d/%m/%Y"),
@@ -574,9 +576,8 @@ def test_a_model_typed_date_is_a_date_whatever_its_name():
     assert requirements.fields[0].format == "%d.%m.%Y"
 
 
-# Guards for #96 and #97, whose changes are not in this release: what main does
-# today with these tasks, and what a later fix there must keep. They come from the
-# reviews of PR #204 and PR #317.
+# Guards for #96 and #97: everyday sentences that earlier attempts misread (from
+# the reviews of PR #204 and PR #317), and more of the same kinds.
 @pytest.mark.parametrize(
     "rule",
     [
@@ -605,6 +606,25 @@ def test_a_model_typed_date_is_a_date_whatever_its_name():
         "Maintain dates in chronological order.",
         "Keep all dates and quote the remarks exactly as written.",
         "Preserve the chronological order of dates.",
+        # More of the same kinds.
+        "Keep dates exactly in one format across records.",
+        "Keep the original order of the dates.",
+        "Preserve original wording of the notes, and extract all dates.",
+        "Sort the line items by their dates as written in the table.",
+        "Do not, under any circumstances, keep dates as written.",
+        "Do not convert dates into text.",
+        "Keep dates as written but normalize them.",
+        "Keep dates as written where possible; otherwise use ISO 8601.",
+        "Dates are written as text in the source.",
+        "Return dates as shown in the example: 2024-01-31.",
+        "Preserve dates.",
+        "Keep a record of all dates as written in the log.",
+        "Älä säilytä päivämääriä sellaisinaan.",
+        "Päivämääriä ei tarvitse säilyttää sellaisinaan.",
+        "Muunna päivämäärät muotoon PP.KK.VVVV.",
+        "Säilytä päivämäärät ja kirjoita huomautukset sellaisinaan.",
+        "Säilytä päivämäärät, mutta muunna ne ISO-muotoon.",
+        "Päivämäärät voivat olla eri muodoissa; säilytä summat sellaisinaan.",
     ],
 )
 def test_a_sentence_that_is_no_rule_to_keep_dates_as_written_leaves_them_dates(rule):
@@ -669,3 +689,237 @@ def test_a_field_on_a_prose_line_does_not_take_its_neighbours_format():
     by_name = {field.field_name: field for field in requirements.fields}
     assert by_name["order_date"].format == "%Y-%m-%d"
     assert by_name["delivery_date"].format == "%d.%m.%Y"
+
+
+def _overridden(task: str, **fields: str) -> dict[str, tuple[str, str | None]]:
+    requirements = _requirements(
+        *[FieldSpec(field_name=n, field_type=t, description=n) for n, t in fields.items()]
+    )
+    _apply_type_overrides(requirements, original_text=task)
+    return {f.field_name: (f.field_type, f.format) for f in requirements.fields}
+
+
+# Issue #96: a task-level rule to keep dates as written.
+def test_a_task_level_rule_to_keep_dates_as_written_keeps_date_fields_as_text():
+    task = (
+        "Top-level fields:\n"
+        "- Drawing title\n"
+        "- Drawing date\n"
+        "- Revision date (DD/MM/YYYY)\n"
+        "\n"
+        "Rules:\n"
+        "- Preserve original wording, dimensions, dates, and labels.\n"
+    )
+    requirements = _requirements(
+        FieldSpec(field_name="drawing_title", field_type="str", description="Title"),
+        FieldSpec(field_name="drawing_date", field_type="date", description="Drawing date"),
+        FieldSpec(field_name="revision_date", field_type="date", description="Revision date"),
+    )
+
+    _apply_type_overrides(requirements, original_text=task)
+
+    by_name = {field.field_name: field for field in requirements.fields}
+    assert (by_name["drawing_date"].field_type, by_name["drawing_date"].format) == ("str", None)
+    # The field's own line wins over the task-level rule.
+    assert by_name["revision_date"].field_type == "date"
+    assert by_name["revision_date"].format == "%d/%m/%Y"
+    assert normalize_extracted_data(
+        {"drawing_title": "A-101", "drawing_date": "12.10.2025", "revision_date": "2025-10-14"},
+        requirements,
+    ) == {"drawing_title": "A-101", "drawing_date": "12.10.2025", "revision_date": "14/10/2025"}
+
+
+def test_the_medical_rule_keeps_only_the_dates_without_a_format_of_their_own():
+    task = (
+        "Fields:\n"
+        "- Date (DD/MM/YYYY)\n"
+        "- Patient's date of birth (DD-MM-YYYY)\n"
+        "- Visit date\n"
+        "\n"
+        "Rules:\n"
+        "- Preserve dates exactly if the required format cannot be inferred.\n"
+    )
+
+    assert _overridden(task, date="date", patient_date_of_birth="date", visit_date="date") == {
+        "date": ("date", "%d/%m/%Y"),
+        "patient_date_of_birth": ("date", "%d-%m-%Y"),
+        "visit_date": ("str", None),
+    }
+
+
+@pytest.mark.parametrize(
+    "rule",
+    [
+        "Preserve original wording, dimensions, dates, and labels.",
+        "Preserve dates exactly if the required format cannot be inferred.",
+        "Keep all dates as written.",
+        "Keep dates exactly as they appear in the document.",
+        "Return dates as written; do not normalize them.",
+        "Dates must be kept as written.",
+        "Dates should remain unchanged.",
+        "Leave the dates unchanged.",
+        "Copy dates verbatim.",
+        "Keep the original date format.",
+        "Preserve the original format of all dates.",
+        "Do not convert dates.",
+        "Never reformat the dates.",
+        "Extract date fields as text.",
+        "If no format is given, keep dates as written.",
+        "Keep dates in their original format.",
+        "Keep the dates as they are.",
+        "Don't normalise dates; the customer wants them exactly as printed.",
+        "Säilytä päivämäärät sellaisinaan.",
+        "Päivämäärät kirjataan alkuperäisessä muodossa.",
+        "Päivämäärät on säilytettävä muuttamattomina.",
+        "Älä muunna päivämääriä.",
+    ],
+)
+def test_a_rule_to_keep_dates_as_written_makes_every_date_field_text(rule):
+    task = f"Extract the invoice date and the due date.\n{rule}\n"
+
+    assert _overridden(task, invoice_date="date", due_date="str") == {
+        "invoice_date": ("str", None),
+        "due_date": ("str", None),
+    }
+
+
+def test_words_before_dates_narrow_the_rule_to_those_dates():
+    task = "- Drawing date\n- Revision date\nKeep revision dates as written.\n"
+
+    assert _overridden(task, drawing_date="date", revision_date="date") == {
+        "drawing_date": ("date", None),
+        "revision_date": ("str", None),
+    }
+
+
+def test_a_format_for_all_dates_wins_over_a_rule_to_keep_them():
+    task = (
+        "Use YYYY-MM-DD for all dates.\n"
+        "Preserve original wording, dimensions, dates, and labels.\n"
+        "- Drawing date\n"
+    )
+
+    assert _overridden(task, drawing_date="date") == {"drawing_date": ("date", "%Y-%m-%d")}
+
+
+# Issue #97: a date field's context is its own.
+def test_a_sentence_about_another_field_on_a_fields_own_line_stays_with_that_field():
+    task = (
+        "- `order_date`: the order date, formatted DD/MM/YYYY. "
+        "Keep `po_number` exactly as written.\n"
+    )
+
+    assert _overridden(task, order_date="date", po_number="str") == {
+        "order_date": ("date", "%d/%m/%Y"),
+        "po_number": ("str", None),
+    }
+
+
+def test_a_format_named_for_another_field_in_a_fields_own_line_is_not_its_own():
+    task = (
+        "- Order date: when the order was placed, not the delivery date (DD/MM/YYYY)\n"
+        "- Delivery date\n"
+    )
+
+    assert _overridden(task, order_date="date", delivery_date="date") == {
+        "order_date": ("date", None),
+        "delivery_date": ("date", "%d/%m/%Y"),
+    }
+
+
+@pytest.mark.parametrize(
+    ("task", "expected"),
+    [
+        ("- Invoice date: printed next to the total, as DD.MM.YYYY\n- Total", "%d.%m.%Y"),
+        ("- Invoice date: same format as the due date, DD.MM.YYYY\n- Due date", "%d.%m.%Y"),
+        ("- Invoice date: YYYY-MM-DD, unlike the due date which is DD.MM.YYYY", "%Y-%m-%d"),
+    ],
+)
+def test_a_format_after_another_fields_clause_in_a_fields_own_line_stays_its_own(task, expected):
+    result = _overridden(task, invoice_date="date", total="str", due_date="date")
+
+    assert result["invoice_date"] == ("date", expected)
+
+
+def test_a_possessive_label_finds_the_fields_own_line():
+    task = "- Patient's date of birth (DD-MM-YYYY)\n"
+
+    assert _overridden(task, patient_date_of_birth="date") == {
+        "patient_date_of_birth": ("date", "%d-%m-%Y")
+    }
+
+
+def test_date_inside_date_of_birth_belongs_to_the_longer_field():
+    task = "- Date (DD.MM.YYYY)\n- Date of birth (DD/MM/YYYY)\n"
+
+    assert _overridden(task, date="date", date_of_birth="date") == {
+        "date": ("date", "%d.%m.%Y"),
+        "date_of_birth": ("date", "%d/%m/%Y"),
+    }
+
+
+def test_every_mention_of_a_field_on_a_line_is_read():
+    task = "Extract the invoice date. Write the invoice date as DD.MM.YYYY.\n"
+
+    assert _overridden(task, invoice_date="date") == {"invoice_date": ("date", "%d.%m.%Y")}
+
+
+def test_the_format_nearest_the_field_wins():
+    task = "- Order date (YYYY-MM-DD); the scanned forms print DD/MM/YYYY\n"
+
+    assert _overridden(task, order_date="date") == {"order_date": ("date", "%Y-%m-%d")}
+
+
+@pytest.mark.parametrize(
+    ("task", "fields", "expected"),
+    [
+        (
+            "Poimi seuraavat tiedot:\n- Toimituspäivämäärä (PP.KK.VVVV)\n- Tilauspäivämäärä\n",
+            {"toimituspaivamaara": "date", "tilauspaivamaara": "date"},
+            {"toimituspaivamaara": "%d.%m.%Y", "tilauspaivamaara": None},
+        ),
+        (
+            "Kirjaa tarkastuspäivä muodossa PP.KK.VVVV ja seuraava tarkastus muodossa "
+            "VVVV-KK-PP.\n",
+            {"tarkastuspaiva": "date", "seuraava_tarkastus": "date"},
+            {"tarkastuspaiva": "%d.%m.%Y", "seuraava_tarkastus": "%Y-%m-%d"},
+        ),
+        (
+            "- dueDate (DD.MM.YYYY)\n- invoiceDate\n",
+            {"due_date": "date", "invoice_date": "date"},
+            {"due_date": "%d.%m.%Y", "invoice_date": None},
+        ),
+    ],
+)
+def test_a_field_key_finds_the_name_as_the_task_writes_it(task, fields, expected):
+    result = _overridden(task, **fields)
+
+    assert {name: fmt for name, (_, fmt) in result.items()} == expected
+
+
+@pytest.mark.xfail(strict=True, reason="known limit: the item's next line is about the source")
+def test_known_limit_a_following_line_about_the_source_gives_its_format():
+    task = (
+        "### observation_date\n"
+        "Date the fault was observed.\n"
+        "The log file prints its timestamps as DD/MM/YYYY.\n"
+    )
+
+    assert _overridden(task, observation_date="date") == {"observation_date": ("date", None)}
+
+
+@pytest.mark.xfail(strict=True, reason="known limit: a description that only mentions a format")
+def test_known_limit_a_description_that_mentions_a_format_gives_it():
+    requirements = _requirements(
+        FieldSpec(
+            field_name="invoice_date",
+            field_type="date",
+            description="Invoice date; the document prints it as DD.MM.YYYY",
+        )
+    )
+
+    _apply_type_overrides(
+        requirements, original_text="Extract the invoice number and the invoice date."
+    )
+
+    assert requirements.fields[0].format is None

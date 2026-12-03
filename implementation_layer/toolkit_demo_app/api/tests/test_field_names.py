@@ -1,5 +1,6 @@
 """Field names that the schema generator reduced to ASCII get their letters back."""
 
+import pytest
 from api.utils.field_names import (
     field_name_mapping,
     rename_described_fields,
@@ -94,3 +95,21 @@ def test_the_schema_listing_gets_the_restored_names_with_their_children():
 
     assert renamed[0]["children"][0]["name"] == "päivämäärä"
     assert fields[0]["children"][0]["name"] == "p_iv_m_r"  # the input is not changed
+
+
+def test_names_with_letters_that_do_not_decompose_are_restored():
+    from api.utils import field_names
+
+    if field_names._gaik_field_key is None:
+        pytest.skip("the installed gaik has no field_key yet")
+    assert restore_field_names(
+        {"grosse", "oresund", "lodz", "isik", "due_date"},
+        ["Größe, Øresund, Łódź, ışık, dueDate"],
+    ) == {"grosse": "größe", "oresund": "øresund", "lodz": "łódź", "isik": "ışık"}
+
+
+def test_names_from_an_older_gaik_are_still_restored():
+    assert restore_field_names({"p_iv_m_r", "gr_e"}, ["Päivämäärä, Größe"]) == {
+        "p_iv_m_r": "päivämäärä",
+        "gr_e": "größe",
+    }
