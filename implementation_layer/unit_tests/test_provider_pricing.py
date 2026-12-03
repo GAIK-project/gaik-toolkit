@@ -31,6 +31,10 @@ def test_custom_endpoint_does_not_inherit_model_vendors_price():
         ("claude-opus-4-8", (5.00, 25.00)),
         ("claude-opus-4-7", (5.00, 25.00)),
         ("claude-fable-5-1", (10.00, 50.00)),
+        ("claude-fable-5", (10.00, 50.00)),
+        ("claude-fable-5-2", (8.00, 40.00)),
+        ("claude-fable-5-2-20261120", (8.00, 40.00)),
+        ("claude-fable-5-2@20261120", (8.00, 40.00)),
         ("claude-haiku-4-5", (1.00, 5.00)),
         ("claude-opus-4-1", (15.00, 75.00)),
     ],
@@ -72,6 +76,9 @@ def test_openai_list_prices_agree_between_parser_and_judge(model, rates):
         ("anthropic_foundry", "claude-sonnet-4-6", 0.1, 3.00),
         ("anthropic", "claude-opus-5-5", 0.05, 4.00),
         ("anthropic", "claude-fable-5-1", 0.025, 10.00),
+        ("anthropic", "claude-fable-5-2", 0.025, 8.00),
+        ("anthropic", "claude-fable-5-2-20261120", 0.025, 8.00),
+        ("anthropic", "claude-fable-5", 0.1, 10.00),
     ],
 )
 def test_claude_cached_input_is_priced_at_its_cache_rates(provider, model, read, input_rate):

@@ -56,7 +56,9 @@ OPENAI_PRICING_PER_M: dict[str, tuple[float, float]] = {
 }
 
 ANTHROPIC_PRICING_PER_M: dict[str, tuple[float, float]] = {
-    # "claude-fable-5" also covers Fable 5.1, which has the same price.
+    # "claude-fable-5" also covers Fable 5.1, which has the same price; Fable 5.2
+    # costs less (verified 2026-12-03).
+    "claude-fable-5-2": (8.00, 40.00),
     "claude-fable-5": (10.00, 50.00),
     "claude-opus-5-5": (4.00, 20.00),
     "claude-opus-5": (5.00, 25.00),
