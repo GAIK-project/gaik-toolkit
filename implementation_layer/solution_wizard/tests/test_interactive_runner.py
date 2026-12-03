@@ -852,3 +852,89 @@ def test_the_guard_never_writes_the_repository(output) -> None:
     options = runner.build_session_options(output, {}, "m")
     guard = options.hooks["PreToolUse"][0].hooks[0].__self__
     assert agent_tool_guard.under_any(Path(os.path.realpath(runner.REPO_ROOT)), guard.protected)
+
+
+def test_a_folder_on_path_and_one_holding_it_are_refused(home, tmp_path, monkeypatch) -> None:
+    """A shell finds the programs it runs by name there."""
+    tools = tmp_path / "tools" / "bin"
+    tools.mkdir(parents=True)
+    monkeypatch.setenv("PATH", str(tools))
+    for folder in (tools, tools.parent):
+        with pytest.raises(ValueError, match="on PATH"):
+            runner.resolve_output_dir(str(folder), home)
+    # PATH is not searched below its folders.
+    assert runner.resolve_output_dir(str(tools / "case"), home) == Path(
+        os.path.realpath(tools / "case")
+    )
+
+
+def test_a_project_folder_with_its_own_activated_environment_is_accepted(home, monkeypatch) -> None:
+    """The PoC's .venv in the output folder, activated, puts its bin/ on PATH."""
+    case = home / "work" / "case"
+    (case / ".git").mkdir(parents=True)
+    venv_bin = case / ".venv" / "bin"
+    venv_bin.mkdir(parents=True)
+    (case / ".venv" / "pyvenv.cfg").write_text("home = /usr/bin\n")
+    monkeypatch.setenv("PATH", str(venv_bin))
+    assert runner.resolve_output_dir(str(case), home) == Path(os.path.realpath(case))
+
+
+@pytest.mark.parametrize(
+    "inside, match",
+    [
+        ("repo/.git/hooks", "hidden folder .git"),
+        ("repo/.vscode", "hidden folder .vscode"),
+        ("repo/.claude/case", "hidden folder .claude"),
+        ("app/node_modules/pkg", "loads packages"),
+        ("py/Lib/site-packages", "loads packages"),
+        ("env/case", "Python environment"),
+    ],
+)
+def test_a_folder_programs_load_settings_hooks_or_code_from_is_refused(
+    home, monkeypatch, inside, match
+) -> None:
+    monkeypatch.setenv("PATH", "")
+    env = home / "work" / "env"
+    env.mkdir()
+    (env / "pyvenv.cfg").write_text("home = /usr/bin\n")
+    with pytest.raises(ValueError, match=match):
+        runner.resolve_output_dir(str(home / "work" / inside), home)
+
+
+@pytest.mark.parametrize(
+    "platform, refused, accepted",
+    [
+        (
+            "win32",
+            ["Documents", "Documents/PowerShell/case", "Documents/WindowsPowerShell"],
+            ["Documents/case"],
+        ),
+        ("darwin", ["Library/LaunchAgents", "Library"], ["work/case"]),
+    ],
+)
+def test_the_folders_a_shell_or_the_desktop_loads_at_start_are_refused(
+    home, monkeypatch, platform, refused, accepted
+) -> None:
+    monkeypatch.setenv("PATH", "")
+    monkeypatch.setattr(runner.sys, "platform", platform)
+    monkeypatch.setattr(runner, "_documents_dir", lambda home: home / "Documents")
+    for folder in refused:
+        with pytest.raises(ValueError, match="settings folder"):
+            runner.resolve_output_dir(str(home / folder), home)
+    for folder in accepted:
+        assert runner.resolve_output_dir(str(home / folder), home) == Path(
+            os.path.realpath(home / folder)
+        )
+
+
+def test_a_settings_file_linked_from_elsewhere_keeps_its_folder_out(home, tmp_path) -> None:
+    """A dotfiles folder whose files the home folder links to is loaded at start too."""
+    dotfiles = tmp_path / "dotfiles"
+    dotfiles.mkdir()
+    (dotfiles / "bashrc").write_text("")
+    try:
+        (home / ".bashrc").symlink_to(dotfiles / "bashrc")
+    except OSError:
+        pytest.skip("no symlink privilege")
+    with pytest.raises(ValueError, match="settings folder"):
+        runner.resolve_output_dir(str(dotfiles), home)

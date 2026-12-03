@@ -80,11 +80,22 @@ python run_wizard_interactive.py --max-budget-usd 5
 total for a streaming session, although the SDK documents the limit per query. The CLI checks
 that total between turns, so a session can end a little over the limit.
 
-The output folder must be a folder of its own: not this repository or a folder holding it,
-not your home folder or a folder above it, not a hidden settings folder in your home folder
-(such as `.config`), and not a folder the wizard's Python loads code from (its install,
-virtual environment or site-packages) or one holding such a folder. A folder under your
-home folder, such as `~/projects/my-use-case`, is fine.
+The output folder must be a folder of its own, not one that a program loads code or
+settings from:
+
+- not this repository or a folder holding it, and not your home folder or a folder above it;
+- not a settings folder programs load at start, or one holding such a folder: a hidden
+  folder in your home folder (such as `.config`), the folders `APPDATA`, `LOCALAPPDATA`,
+  `XDG_CONFIG_HOME` and the like name, PowerShell's profile folders in Documents on
+  Windows, and `~/Library` on macOS;
+- not a folder the wizard's Python loads code from (its install, virtual environment or
+  site-packages), and not a folder on `PATH`, or one holding either;
+- not inside a hidden folder (such as a project's `.git` or `.vscode`), a package folder
+  (`site-packages`, `node_modules`) or a Python environment.
+
+A folder under your home folder, such as `~/projects/my-use-case`, is fine, also when it is a
+git repository or holds the PoC's `.venv`. The agent never writes in a hidden folder inside
+the output folder, such as `.git` or `.vscode`.
 
 Requires Azure Foundry credentials in `../.env` (one level up from this directory) or the
 current shell environment. `implementation_layer/toolkit_demo_app/.env.example` lists the required variables

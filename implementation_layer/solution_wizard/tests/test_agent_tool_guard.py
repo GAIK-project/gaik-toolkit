@@ -894,3 +894,45 @@ def test_a_continued_line_is_read_only_where_it_separates_words(guard, continued
     """Joined any other way, the guard would check another path than bash opens."""
     command = "python scripts/validate_blueprint.py " + continued.format(s=guard.output.as_posix())
     assert guard.check("Bash", {"command": command})
+
+
+@pytest.mark.parametrize(
+    "where",
+    [
+        ".git/hooks/pre-commit",
+        ".git/config",
+        ".vscode/tasks.json",
+        ".claude/settings.json",
+        ".venv/lib/site-packages/x.pth",
+        "poc/.git",
+        "poc/.GIT",
+    ],
+)
+def test_nothing_is_written_in_a_hidden_folder_of_the_output_folder(guard, where) -> None:
+    """Programs load settings, hooks or code from these; the wizard writes none."""
+    reason = guard.check("Write", {"file_path": (guard.session / where).as_posix()})
+    assert reason and "Nothing is written in" in reason
+
+
+@pytest.mark.parametrize("where", ["poc/.env.example", "poc/run_poc.py", "use_case.blueprint.json"])
+def test_hidden_files_and_ordinary_folders_of_the_output_folder_are_written(guard, where):
+    assert guard.check("Write", {"file_path": (guard.session / where).as_posix()}) is None
+
+
+def test_a_hidden_folder_above_the_output_folder_does_not_count(tmp_path) -> None:
+    """The demo keeps its sessions in .wizard_workspaces."""
+    out = tmp_path / ".wizard_workspaces" / "s1"
+    out.mkdir(parents=True)
+    g = agent_tool_guard.ToolGuard(tmp_path / "wizard", out, scripts={})
+    assert g.check("Write", {"file_path": (out / "poc" / "run_poc.py").as_posix()}) is None
+
+
+@pytest.mark.parametrize("folder", [".git", ".vscode/x", "poc/.claude"])
+def test_a_script_does_not_write_into_a_hidden_folder_of_the_output_folder(guard, folder):
+    s = guard.session.as_posix()
+    command = (
+        f"python scripts/scaffold_poc.py --blueprint {s}/use_case.blueprint.json "
+        f"--output-dir {s}/{folder}"
+    )
+    reason = guard.check("Bash", {"command": command})
+    assert reason and "Nothing is written in" in reason

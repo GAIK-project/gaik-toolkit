@@ -427,17 +427,83 @@ def build_session_options(
     )
 
 
+def _documents_dir(home: Path) -> Path:
+    """The Windows Documents folder, also when it was moved (to OneDrive, say)."""
+    try:
+        import ctypes
+
+        buffer = ctypes.create_unicode_buffer(260)
+        # CSIDL_PERSONAL (5) is the Documents folder.
+        if ctypes.windll.shell32.SHGetFolderPathW(None, 5, None, 0, buffer) == 0 and buffer.value:
+            return Path(buffer.value)
+    except (AttributeError, OSError):
+        pass
+    return home / "Documents"
+
+
+def _start_up_dirs(home: Path) -> list[Path]:
+    """Folders outside the hidden ones that a program loads settings or scripts
+    from when it starts: PowerShell's profile folders in Documents on Windows,
+    and ~/Library (login items, application settings) on macOS."""
+    if sys.platform == "win32":
+        documents = _documents_dir(home)
+        return [documents / "PowerShell", documents / "WindowsPowerShell"]
+    if sys.platform == "darwin":
+        return [home / "Library"]
+    return []
+
+
 def _config_dirs(home: Path) -> list[Path]:
-    """Folders whose files a program loads at start: the hidden folders in the
-    home folder (shell, Python, Claude Code and git settings) and the ones the
-    environment names."""
+    """Folders whose files a program loads at start: the hidden folders and
+    files in the home folder (shell, Python, Claude Code and git settings), the
+    start-up folders and the folders the environment names. Each is resolved,
+    so a settings file linked from a folder elsewhere names that folder."""
     dirs = (
         [home / name for name in os.listdir(home) if name.startswith(".")] if home.is_dir() else []
     )
-    for name in ("CLAUDE_CONFIG_DIR", "XDG_CONFIG_HOME", "APPDATA", "LOCALAPPDATA"):
+    dirs += _start_up_dirs(home)
+    for name in ("CLAUDE_CONFIG_DIR", "XDG_CONFIG_HOME", "APPDATA", "LOCALAPPDATA", "PROGRAMDATA"):
         if os.environ.get(name):
             dirs.append(Path(os.environ[name]))
     return [Path(os.path.realpath(d)) for d in dirs]
+
+
+def _path_dirs() -> list[Path]:
+    """The folders on PATH, where a shell finds the programs it runs by name,
+    less a Python environment's own (one the user activated for the PoC in the
+    output folder)."""
+    dirs = []
+    for entry in os.environ.get("PATH", "").split(os.pathsep):
+        entry = entry.strip().strip('"')
+        if entry and os.path.isabs(entry):
+            real = Path(os.path.realpath(entry))
+            if not (real.parent / "pyvenv.cfg").is_file():
+                dirs.append(real)
+    return dirs
+
+
+#: Folders Python and Node load packages from, wherever they are.
+_PACKAGE_FOLDERS = frozenset({"site-packages", "dist-packages", "node_modules"})
+
+
+def _loading_folder(path: Path, home: Path) -> str | None:
+    """Why ``path`` is or sits in a folder that a program loads settings, hooks
+    or code from when it works in the folder around it: a hidden folder
+    (``.git``, ``.vscode``, ``.claude``, a ``.venv``), a package folder, or a
+    Python environment. The home folder's own path is not judged."""
+    start = len(home.parts) if agent_tool_guard.under_any(path, [home]) else 0
+    for part in path.parts[start:]:
+        if part.startswith("."):
+            return (
+                f"is in the hidden folder {part}, and programs keep settings, hooks or code "
+                "in hidden folders such as .git, .vscode, .claude or .venv"
+            )
+        if part.casefold() in _PACKAGE_FOLDERS:
+            return f"is in {part}, which Python or Node loads packages from"
+    for folder in [path, *path.parents]:
+        if (folder / "pyvenv.cfg").is_file() or (folder / "conda-meta").is_dir():
+            return f"is in the Python environment {folder.as_posix()}"
+    return None
 
 
 def resolve_output_dir(raw: str, cwd: Path) -> Path:
@@ -446,9 +512,12 @@ def resolve_output_dir(raw: str, cwd: Path) -> Path:
     The agent writes anything there, so the folder must not be, hold or sit in
     a place whose files something loads later: this repository
     (``scaffold_poc.py`` refuses one inside it, and an editable install imports
-    gaik from it), the home folder, its hidden settings folders, or where the
-    scripts' Python loads code from. Names are compared the way the filesystem
-    reads them (in any case on macOS and Windows).
+    gaik from it), the home folder, its hidden settings folders and the other
+    folders programs load settings from at start, where the scripts' Python
+    loads code from, a folder on PATH, or a folder a program loads settings,
+    hooks or code from when it works in the folder around it (``.git``,
+    ``.vscode``, a virtual environment, ``node_modules``). Names are compared the
+    way the filesystem reads them (in any case on macOS and Windows).
     """
     # A Git Bash /c/... path is C:/... on Windows, as the guard reads it.
     path = Path(agent_tool_guard._native(raw.strip().strip('"'))).expanduser()
@@ -470,12 +539,12 @@ def resolve_output_dir(raw: str, cwd: Path) -> Path:
             f"the output folder {path.as_posix()} is your home folder or holds it; "
             "choose a folder of its own inside it"
         )
-    config = _config_dirs(home)
-    if agent_tool_guard.under_any(path, config):
-        raise ValueError(
-            f"the output folder {path.as_posix()} is in a settings folder that programs "
-            "load files from; choose an ordinary folder"
-        )
+    for folder in _config_dirs(home):
+        if agent_tool_guard.under_any(path, [folder]) or agent_tool_guard.under_any(folder, [path]):
+            raise ValueError(
+                f"the output folder {path.as_posix()} is, holds or is in {folder.as_posix()}, "
+                "a settings folder that programs load files from; choose an ordinary folder"
+            )
     code = agent_tool_guard.python_code_dirs()
     if agent_tool_guard.under_any(path, code) or any(
         agent_tool_guard.under_any(d, [path]) for d in code
@@ -483,6 +552,17 @@ def resolve_output_dir(raw: str, cwd: Path) -> Path:
         raise ValueError(
             f"the output folder {path.as_posix()} is or holds a folder the wizard's Python "
             "loads code from; choose a folder of its own"
+        )
+    for folder in _path_dirs():
+        if agent_tool_guard.under_any(folder, [path]):
+            raise ValueError(
+                f"the output folder {path.as_posix()} is or holds {folder.as_posix()}, a folder "
+                "on PATH where the shell finds the programs it runs; choose a folder of its own"
+            )
+    loading = _loading_folder(path, home)
+    if loading:
+        raise ValueError(
+            f"the output folder {path.as_posix()} {loading}; choose an ordinary folder"
         )
     return path
 

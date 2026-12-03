@@ -7,7 +7,10 @@ tool call before it runs. A hook runs before the CLI's own approval, so it
 also sees the calls the CLI would approve by itself (``ls``, reading a file):
 
 * files are written only in the output folder, and read only there and in the
-  wizard's own files (SKILL.md, references, templates, scripts);
+  wizard's own files (SKILL.md, references, templates, scripts); nothing is
+  written in a hidden folder there (``.git``, ``.vscode``, ``.claude``, a
+  ``.venv``) or as a ``.git`` file, which programs load settings, hooks or code
+  from, and which the wizard never writes;
 * ``.env`` files are not read or written, wherever they are: they hold keys
   (``.env.example`` is a template and may be);
 * Bash runs only the wizard's scripts (``scripts/`` and the AI Act screening's
@@ -287,6 +290,28 @@ def under_any(path: Path, roots: list[Path]) -> bool:
     return False
 
 
+def hidden_part(path: Path, root: Path, *, is_folder: bool) -> str | None:
+    """The first hidden folder in ``path`` below ``root`` (``.git``, ``.vscode``,
+    ``.claude``, a ``.venv``), or a file named ``.git``, which points git to the
+    folder it loads its settings and hooks from. ``path`` is inside ``root``;
+    with ``is_folder`` its last name is a folder too."""
+    parts = path.parts[len(root.parts) :]
+    for part in parts if is_folder else parts[:-1]:
+        if part.startswith("."):
+            return part
+    if not is_folder and parts and parts[-1].casefold() == ".git":
+        return parts[-1]
+    return None
+
+
+def _hidden_reason(part: str) -> str:
+    return (
+        f"Nothing is written in {part}: git, editors, Claude Code and Python load settings, "
+        "hooks or code from hidden folders such as .git, .vscode, .claude or .venv, and the "
+        "wizard writes none. Write in the output folder's own folders (poc/, docs/, schemas/)."
+    )
+
+
 def python_code_dirs() -> list[Path]:
     """Where the scripts' Python loads code from: its install, its site-packages
     and every folder on ``sys.path`` (an editable install puts the repository's
@@ -469,7 +494,8 @@ class ToolGuard:
                 return "The wizard does not write .env files; write .env.example instead."
             if not path or not self._writable(path):
                 return f"Files can be written only in the output folder {self.output.as_posix()}."
-            return None
+            hidden = hidden_part(_real(path, self.cwd), self.output, is_folder=False)
+            return _hidden_reason(hidden) if hidden else None
         if tool in _READ_TOOLS:
             paths = [tool_input.get(_READ_TOOLS[tool]) or str(self.cwd)]
             pattern = tool_input.get("pattern")
@@ -555,7 +581,12 @@ class ToolGuard:
                 f"{name} has no entry under 'writes' in scripts/agent_scripts.json, so the "
                 "wizard cannot check the folders it writes into; it is not run."
             )
-        link = find_link(self._written_folders(name, given))
+        written = self._written_folders(name, given)
+        for folder in written:
+            hidden = hidden_part(folder, self.output, is_folder=True)
+            if hidden:
+                return _hidden_reason(hidden) + " " + allowed
+        link = find_link(written)
         if link is not None:
             return (
                 f"{link.as_posix()} is a link or junction where {name} writes, and the "
