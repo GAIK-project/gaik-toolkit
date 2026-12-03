@@ -979,3 +979,33 @@ def test_a_hidden_file_a_script_only_reads_is_judged_as_a_file(guard) -> None:
         guard.check("Bash", {"command": f"python scripts/validate_blueprint.py --blueprint {bp}"})
         is None
     )
+
+
+def test_a_blueprint_in_a_hidden_folder_is_read_but_not_written_next_to(guard) -> None:
+    """Where a script writes is judged, not a blueprint it only reads."""
+    kept = guard.session / ".history"
+    kept.mkdir()
+    bp = _blueprint(kept / "use_case.blueprint.json").as_posix()
+    s = guard.session.as_posix()
+    validate = f"python scripts/validate_blueprint.py --blueprint {bp}"
+    assert guard.check("Bash", {"command": validate}) is None
+    scaffold = f"python scripts/scaffold_poc.py --blueprint {bp} --output-dir {s}"
+    assert guard.check("Bash", {"command": scaffold}) is None
+    # Without --output-dir the scaffolder writes next to the blueprint.
+    reason = guard.check("Bash", {"command": f"python scripts/scaffold_poc.py --blueprint {bp}"})
+    assert reason and "Nothing is written in .history" in reason
+
+
+def test_a_hidden_name_that_links_to_a_file_keeps_the_file_writable(guard) -> None:
+    """Only a folder link loads a folder; .env.example linked to a template is a file."""
+    template = guard.session / "poc" / "env.tmpl"
+    template.write_text("")
+    try:
+        (guard.session / "poc" / ".env.example").symlink_to(template)
+    except OSError:
+        pytest.skip("no symlink privilege")
+    assert guard.check("Write", {"file_path": template.as_posix()}) is None
+    assert (
+        guard.check("Edit", {"file_path": (guard.session / "poc" / ".env.example").as_posix()})
+        is None
+    )

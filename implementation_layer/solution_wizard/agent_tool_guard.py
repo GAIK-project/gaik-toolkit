@@ -58,8 +58,6 @@ _HARMLESS_TOOLS = frozenset({"TodoWrite", "ToolSearch"})
 _PATH, _VALUE, _URL, _FLAG = "path", "value", "url", "flag"
 #: Scripts that turn the blueprint into code, so they get its text checked first.
 _SCAFFOLDING_SCRIPTS = frozenset({"scaffold_poc.py"})
-#: Path options that name a folder a script writes under (see ``_written_folders``).
-_WRITTEN_UNDER = frozenset({"--output-dir", "--pack"})
 _PYTHON = frozenset({"python", "python3"})
 #: The two one-liners SKILL.md uses: a syntax check and an import check.
 _ONE_LINERS = (
@@ -532,7 +530,9 @@ class ToolGuard:
             except OSError:
                 continue
             for link in links:
-                if under_any(real, [Path(os.path.realpath(link))]):
+                # A folder link only: a linked file such as .env.example loads no folder.
+                target = Path(os.path.realpath(link))
+                if target.is_dir() and under_any(real, [target]):
                     return Path(link).name
         return None
 
@@ -628,11 +628,6 @@ class ToolGuard:
             kind = options[option]
             if kind == _PATH and (self._env_file(value) or not self._writable(value)):
                 return f"{option} must be in the output folder {self.output.as_posix()}. " + allowed
-            # Judged by its names as written too; a folder a script writes under
-            # (``_written_folders``) counts with its own name, a file without.
-            folder_option = option in _WRITTEN_UNDER
-            if kind == _PATH and (reserved := self._reserved(value, is_folder=folder_option)):
-                return _reserved_reason(reserved) + " " + allowed
             if kind == _URL and not endpoint_ok(value):
                 return (
                     f"{option} must be a provider's own https endpoint; leave it out to use "
@@ -646,10 +641,14 @@ class ToolGuard:
                 "wizard cannot check the folders it writes into; it is not run."
             )
         written = self._written_folders(name, given)
+        # Where the script writes, by the folders it opens and by the option's
+        # names as written; a path it only reads is not judged here.
+        source = self._written_source(name, given) if written else None
+        reserved = self._reserved(source[0], is_folder=source[1]) if source else None
         for folder in written:
-            reserved = self._reserved(str(folder), is_folder=True)
-            if reserved:
-                return _reserved_reason(reserved) + " " + allowed
+            reserved = reserved or self._reserved(str(folder), is_folder=True)
+        if reserved:
+            return _reserved_reason(reserved) + " " + allowed
         link = find_link(written)
         if link is not None:
             return (
@@ -658,6 +657,22 @@ class ToolGuard:
             )
         if name in _SCAFFOLDING_SCRIPTS:
             return self._check_blueprint(given)
+        return None
+
+    def _written_source(self, script: str, given: dict[str, str]) -> tuple[str, bool] | None:
+        """The path, as written, that ``_written_folders`` takes its folder from,
+        and whether it names that folder (rather than a file in it)."""
+        if "--output-dir" in given:
+            return given["--output-dir"], True
+        if "--blueprint" in given:
+            if script in _SCAFFOLDING_SCRIPTS:
+                package = (self._read_blueprint(given["--blueprint"]) or {}).get("package")
+                output_dir = package.get("output_dir") if isinstance(package, dict) else None
+                if isinstance(output_dir, str) and output_dir and self._writable(output_dir):
+                    return output_dir, True
+            return given["--blueprint"], False
+        if "--pack" in given:
+            return given["--pack"], True
         return None
 
     def _written_folders(self, script: str, given: dict[str, str]) -> list[Path]:
@@ -748,9 +763,6 @@ class ToolGuard:
                     "The blueprint's package.output_dir is outside the output folder; pass "
                     f"--output-dir {self.output.as_posix()} or fix package.output_dir."
                 )
-            reserved = self._reserved(str(output_dir), is_folder=True) if output_dir else None
-            if reserved:
-                return _reserved_reason(reserved)
         if self.blueprint_check is not None:
             return self.blueprint_check(blueprint)
         return None

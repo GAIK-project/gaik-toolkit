@@ -501,8 +501,9 @@ def test_the_sdk_runs_the_guard_on_each_tool_call(output, tmp_path) -> None:
 
 
 def test_the_agent_gets_the_system_basics_and_the_env_files_names() -> None:
+    bin_dir = str(Path(os.path.realpath(os.sep)) / "bin")  # C:\bin on Windows
     source = {
-        "PATH": "/bin",
+        "PATH": bin_dir,
         "HOME": "/home/me",
         "ANTHROPIC_FOUNDRY_API_KEY": "k",
         "AZURE_TTS_MODEL": "tts",
@@ -512,7 +513,7 @@ def test_the_agent_gets_the_system_basics_and_the_env_files_names() -> None:
     }
     env = runner.agent_environment(source, {"ANTHROPIC_FOUNDRY_API_KEY", "AZURE_TTS_MODEL"}, [])
 
-    assert env["PATH"] == "/bin" and env["HOME"] == "/home/me"
+    assert env["PATH"] == bin_dir and env["HOME"] == "/home/me"
     assert env["ANTHROPIC_FOUNDRY_API_KEY"] == "k" and env["AZURE_TTS_MODEL"] == "tts"
     assert "GITHUB_TOKEN" not in env and "AWS_SECRET_ACCESS_KEY" not in env
     assert "MY_SHELL_VAR" not in env
@@ -962,3 +963,41 @@ def test_the_agent_gets_only_the_absolute_entries_of_path() -> None:
     path = os.pathsep.join([absolute, "bin", "", "../out"])
     env = runner.agent_environment({"PATH": path}, set(), [])
     assert env["PATH"] == absolute
+
+
+def _dir_link_or_skip(link: Path, target: Path) -> None:
+    try:
+        link.symlink_to(target, target_is_directory=True)
+        return
+    except OSError:
+        pass
+    try:
+        import _winapi
+
+        _winapi.CreateJunction(str(target), str(link))
+    except (ImportError, OSError):
+        pytest.skip("no symlink privilege and no junctions")
+
+
+def test_an_output_folder_typed_through_a_link_with_a_hidden_name_is_refused(home) -> None:
+    """The link's name is what git or an editor loads it as."""
+    plain = home / "work" / "plain"
+    plain.mkdir()
+    repo = home / "work" / "repo"
+    repo.mkdir()
+    _dir_link_or_skip(repo / ".git", plain)
+    with pytest.raises(ValueError, match="hidden folder .git"):
+        runner.resolve_output_dir(str(repo / ".git"), home)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="a POSIX entry with a trailing space")
+def test_a_path_entry_reaches_the_agent_as_it_was_judged() -> None:
+    env = runner.agent_environment({"PATH": "/usr/bin :/opt/x"}, set(), [])
+    assert env["PATH"] == "/usr/bin :/opt/x"
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows drive-less paths")
+def test_a_windows_path_entry_without_a_drive_is_left_out() -> None:
+    unc = "\\\\server\\share\\bin"
+    env = runner.agent_environment({"PATH": f"C:\\Windows;\\tools;{unc}"}, set(), [])
+    assert env["PATH"] == f"C:\\Windows;{unc}"

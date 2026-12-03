@@ -215,9 +215,9 @@ def agent_environment(
     for key in env:
         if key.upper() == "PATH":
             # A relative entry is searched from the agent's working folder, where
-            # the output folder's checks do not reach; only absolute ones are kept.
-            entries = env[key].split(os.pathsep)
-            env[key] = os.pathsep.join(e for e in entries if os.path.isabs(e.strip().strip('"')))
+            # the output folder's checks do not reach: only the entries
+            # _path_dirs judges are kept.
+            env[key] = os.pathsep.join(_absolute_entries(env[key]))
     return env
 
 
@@ -474,18 +474,27 @@ def _config_dirs(home: Path) -> list[Path]:
     return [Path(os.path.realpath(d)) for d in dirs]
 
 
+def _absolute_entries(value: str) -> list[str]:
+    """The entries of a PATH value that name one folder wherever a shell starts:
+    absolute, and on Windows with a drive or a server (a rooted path such as
+    ``/tools`` is on the current drive). Taken as written, so a space or quote
+    in one is not dropped here and read differently by the shell."""
+    return [
+        entry
+        for entry in value.split(os.pathsep)
+        if os.path.isabs(entry) and (os.name != "nt" or os.path.splitdrive(entry)[0])
+    ]
+
+
 def _path_dirs() -> list[Path]:
     """The folders on PATH, where a shell finds the programs it runs by name.
 
-    A relative entry is searched from whatever folder the shell is in later, so
-    no choice of output folder keeps it out; it is not judged here, and the
+    Another entry is searched from whatever folder the shell is in later, so no
+    choice of output folder keeps it out; it is not judged here, and the
     agent's environment leaves it out (``agent_environment``)."""
-    dirs = []
-    for entry in os.environ.get("PATH", "").split(os.pathsep):
-        entry = entry.strip().strip('"')
-        if entry and os.path.isabs(entry):
-            dirs.append(Path(os.path.realpath(entry)))
-    return dirs
+    return [
+        Path(os.path.realpath(entry)) for entry in _absolute_entries(os.environ.get("PATH", ""))
+    ]
 
 
 def _loading_folder(path: Path, home: Path) -> str | None:
@@ -523,7 +532,9 @@ def resolve_output_dir(raw: str, cwd: Path) -> Path:
     """
     # A Git Bash /c/... path is C:/... on Windows, as the guard reads it.
     path = Path(agent_tool_guard._native(raw.strip().strip('"'))).expanduser()
-    path = Path(os.path.realpath(path if path.is_absolute() else cwd / path))
+    # As typed, with ".." taken out but links kept: a link's own name is judged too.
+    typed = Path(os.path.abspath(path if path.is_absolute() else cwd / path))
+    path = Path(os.path.realpath(typed))
     repo = Path(os.path.realpath(REPO_ROOT))
     home = Path(os.path.realpath(Path.home()))
     if agent_tool_guard.under_any(path, [repo]):
@@ -565,7 +576,7 @@ def resolve_output_dir(raw: str, cwd: Path) -> Path:
                 f"the output folder {path.as_posix()} is or holds {folder.as_posix()}, a folder "
                 "on PATH where the shell finds the programs it runs; choose a folder of its own"
             )
-    loading = _loading_folder(path, home)
+    loading = _loading_folder(path, home) or _loading_folder(typed, home)
     if loading:
         raise ValueError(
             f"the output folder {path.as_posix()} {loading}; choose an ordinary folder"
