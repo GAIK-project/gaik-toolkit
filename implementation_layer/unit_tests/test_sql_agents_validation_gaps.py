@@ -408,16 +408,6 @@ def test_postgres_keeps_arguments_sqlglot_rewrites(sqlglot_build, sql):
             "SELECT time_bucket(INTERVAL '1 day', ts, \"user\") FROM orders",
             "TIME_BUCKET(INTERVAL '1' DAY, ts, USER)",
         ),
-        # DuckDB lists these as type_function keywords before 2.0; the list covers every
-        # supported version, so they are refused whichever DuckDB is installed.
-        (
-            "SELECT time_bucket(INTERVAL '1 day', ts, \"struct\") FROM orders",
-            "TIME_BUCKET(INTERVAL '1' DAY, ts, STRUCT)",
-        ),
-        (
-            "SELECT time_bucket(INTERVAL '1 day', ts, \"columns\") FROM orders",
-            "TIME_BUCKET(INTERVAL '1' DAY, ts, COLUMNS)",
-        ),
     ],
 )
 def test_duckdb_refuses_an_argument_the_render_loses(sqlglot_build, sql, runs_as):
@@ -486,6 +476,27 @@ def test_a_word_reserved_only_in_the_other_database_passes(sqlglot_build):
         allowed_tables=["orders"],
     )
     assert "TIME_BUCKET(INTERVAL '1' DAY, ts, SYSTEM_USER)" in duck
+
+
+def test_duckdb_reads_quoted_struct_and_columns_bare_as_the_same_column(sqlglot_build):
+    # sqlglot writes these names bare. duckdb_keywords() lists both as type_function
+    # keywords before DuckDB 2.0, yet every supported version (1.1 to 2.0) reads them
+    # there as the column, so the call passes and runs as written.
+    duckdb = pytest.importorskip("duckdb")
+    sql = (
+        "SELECT time_bucket(INTERVAL '1 day', ts, \"struct\"), "
+        "time_bucket(INTERVAL '1 day', ts, \"columns\") FROM orders"
+    )
+    rendered = validate_duckdb(sql, allowed_tables=["orders"])
+    assert "TIME_BUCKET(INTERVAL '1' DAY, ts, STRUCT)" in rendered
+    assert "TIME_BUCKET(INTERVAL '1' DAY, ts, COLUMNS)" in rendered
+    con = duckdb.connect()
+    con.execute('CREATE TABLE orders (ts TIMESTAMP, "struct" TIMESTAMP, "columns" TIMESTAMP)')
+    con.execute(
+        "INSERT INTO orders VALUES "
+        "(TIMESTAMP '2024-01-02 10:00', TIMESTAMP '2024-01-01 00:07', TIMESTAMP '2024-01-01 00:08')"
+    )
+    assert con.execute(rendered).fetchall() == con.execute(sql).fetchall()
 
 
 def test_duckdb_refuses_an_argument_written_before_order_by(sqlglot_build):
