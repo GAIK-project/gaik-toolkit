@@ -223,7 +223,8 @@ expected.
   and for Azure and OpenAI also `RELEASE_<PROVIDER>_TRANSCRIPTION_MODEL` (the live
   transcription check needs ffmpeg on PATH).
   Text-to-speech is checked only when `RELEASE_<PROVIDER>_TTS_MODEL` names a speech
-  model (Azure: with `TTS_ENDPOINT`); CI sets neither, so its report says "not configured".
+  model (Azure: with `TTS_ENDPOINT` of that deployment); CI sets neither, so its report
+  says "not configured".
   Check current official model documentation/catalogs before choosing IDs; do not
   assume a model name in an old example is current. Every changed provider/model
   family and every newly added provider needs a sanitized live smoke report before

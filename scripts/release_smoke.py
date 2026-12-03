@@ -15,12 +15,14 @@ import json
 import logging
 import math
 import os
+import re
 import subprocess
 import tempfile
 import time
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
+from urllib.parse import unquote, urlsplit
 
 REQUIRED_CHECKS = (
     "chat",
@@ -53,8 +55,9 @@ TRANSCRIPTION_MIN_ANCHORS = 3
 TRANSCRIPTION_CONTEXT = "Matti Virtanen"
 # Splits the 12.8-second fixture into two requests, in the pause between the sentences.
 TRANSCRIPTION_CHUNK_SECONDS = 8
-# A synthetic sentence for the text-to-speech check.
+# A synthetic sentence for the text-to-speech check, about two seconds spoken.
 TTS_TEXT = "Tämä on GAIKin julkaisutarkistus."
+TTS_MIN_SECONDS = 1.0
 
 
 def backend_config(config: dict, provider: str, backend: str) -> dict:
@@ -298,28 +301,71 @@ def transcription_check(config, transcription_model, budget, work_dir) -> dict:
     }
 
 
-def _is_mp3(audio: bytes) -> bool:
-    """Whether ``audio`` starts as an MP3 file does: an ID3 tag or an MPEG frame sync."""
-    return audio.startswith(b"ID3") or (
-        len(audio) > 1 and audio[0] == 0xFF and audio[1] & 0xE0 == 0xE0
+def _mp3_seconds(audio: bytes, work_dir: Path) -> float:
+    """Seconds of audio that ffmpeg's MP3 demuxer decodes from ``audio``; 0.0 for none.
+
+    The demuxer is forced, so audio in another format (AAC, WAV) or bytes that only
+    start like an MP3 decode to nothing.
+    """
+    from gaik.software_components.input_limits import media_input_args
+    from pydub import AudioSegment
+
+    path = Path(work_dir) / "speech.mp3"
+    path.write_bytes(audio)
+    decoded = subprocess.run(
+        [
+            AudioSegment.converter,
+            "-nostdin",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-f",
+            "mp3",
+            *media_input_args(path),
+            "-vn",
+            "-f",
+            "s16le",
+            "-ac",
+            "1",
+            "-ar",
+            "16000",
+            "-",
+        ],
+        capture_output=True,
+        timeout=60,
     )
+    # 16-bit mono samples at 16 kHz: 32 000 bytes a second.
+    return len(decoded.stdout) / 32_000 if decoded.returncode == 0 else 0.0
 
 
-def tts_check(config, tts_model, budget) -> dict:
+def _endpoint_deployment(url: str) -> str | None:
+    """The deployment an Azure ``.../deployments/{name}/audio/speech`` URL names, or None."""
+    match = re.search(r"/deployments/([^/]+)/", urlsplit(url).path)
+    return unquote(match.group(1)) if match else None
+
+
+def tts_check(config, tts_model, budget, work_dir) -> dict:
     """Speak a synthetic sentence with a TextToSpeech built without a voice, as a user
-    builds it, and check that MP3 audio came back. Azure also needs TTS_ENDPOINT, the
-    speech URL of that deployment. Returns a sanitized observation, without the audio."""
+    builds it, and check that it came back as decodable MP3 speech (ffmpeg, as for the
+    transcription check). Azure also needs TTS_ENDPOINT, the speech URL of the
+    ``tts_model`` deployment: Azure answers from the deployment in the URL, so a URL
+    that names another one fails. Returns a sanitized observation, without the audio."""
     from gaik.software_components.text_to_speech import TextToSpeech
 
     speaker = TextToSpeech(api_config=config, model=tts_model)
+    if speaker.api_config.get("use_azure"):
+        deployment = _endpoint_deployment(speaker._azure_tts_endpoint() or "")
+        if deployment is not None and deployment.lower() != tts_model.lower():
+            raise AssertionError("TTS_ENDPOINT names another deployment than the TTS model")
     budget.count()
     result = speaker.synthesize(TTS_TEXT)
-    if len(result.audio_bytes) < 1024 or not _is_mp3(result.audio_bytes):
-        raise AssertionError("TextToSpeech did not return MP3 audio")
+    seconds = _mp3_seconds(result.audio_bytes, work_dir)
+    if seconds < TTS_MIN_SECONDS:
+        raise AssertionError("TextToSpeech did not return MP3 speech")
     return {
         "voice": result.voice,
         "instructions_sent": result.instructions is not None,
-        "audio_bytes": len(result.audio_bytes),
+        "audio_seconds": round(seconds, 1),
     }
 
 
@@ -606,7 +652,10 @@ def run_smoke(args) -> dict:
         if args.tts_model:
 
             def tts():
-                result["tts_observation"] = tts_check(native_config, args.tts_model, client.budget)
+                with tempfile.TemporaryDirectory(prefix="gaik-release-tts-") as temp:
+                    result["tts_observation"] = tts_check(
+                        native_config, args.tts_model, client.budget, Path(temp)
+                    )
 
             check("tts", tts)
             result["tts_model"] = args.tts_model

@@ -236,18 +236,28 @@ def test_selected_tts_model_is_required_in_result():
     assert not gate.validate_live_result(result, target, 0)
 
 
-def _fake_azure_speech(monkeypatch, audio: bytes) -> list[dict]:
+_SPEECH_URL = "https://speech.example.test/openai/deployments/{}/audio/speech?api-version=v"
+
+
+def _fake_azure_speech(monkeypatch, deployment="tts-hd", seconds=2.0) -> list[dict]:
+    """Answer the Azure speech POST with stand-in audio that decodes to ``seconds``."""
     import gaik.software_components.text_to_speech.text_to_speech as tts_module
 
-    monkeypatch.setenv("TTS_ENDPOINT", "https://speech.example.test/speech")
+    monkeypatch.setenv("TTS_ENDPOINT", _SPEECH_URL.format(deployment))
     payloads = []
 
     def post(url, *, headers, json, timeout):
         payloads.append(json)
-        return SimpleNamespace(raise_for_status=lambda: None, content=audio)
+        return SimpleNamespace(raise_for_status=lambda: None, content=b"audio")
 
     monkeypatch.setattr(tts_module.requests, "post", post)
+    monkeypatch.setattr(smoke, "_mp3_seconds", lambda audio, work_dir: seconds)
     return payloads
+
+
+def _tts_check(model, tmp_path, budget=None):
+    budget = budget or smoke.CallBudget(24, 2048)
+    return smoke.tts_check({"use_azure": True, "api_key": "k"}, model, budget, tmp_path)
 
 
 @pytest.mark.parametrize(
@@ -255,27 +265,62 @@ def _fake_azure_speech(monkeypatch, audio: bytes) -> list[dict]:
     [("tts-hd", "alloy", False), ("gpt-4o-mini-tts", "marin", True)],
 )
 def test_tts_check_speaks_without_a_voice_and_keeps_no_audio(
-    monkeypatch, model, voice, instructions
+    monkeypatch, tmp_path, model, voice, instructions
 ):
-    payloads = _fake_azure_speech(monkeypatch, b"ID3" + bytes(2048))
+    payloads = _fake_azure_speech(monkeypatch, deployment=model)
     budget = smoke.CallBudget(24, 2048)
 
-    observation = smoke.tts_check({"use_azure": True, "api_key": "k"}, model, budget)
+    observation = _tts_check(model, tmp_path, budget)
 
     assert budget.calls == 1
     assert payloads[0]["voice"] == voice and payloads[0]["input"] == smoke.TTS_TEXT
-    assert observation == {
-        "voice": voice,
-        "instructions_sent": instructions,
-        "audio_bytes": 2051,
-    }
+    assert observation == {"voice": voice, "instructions_sent": instructions, "audio_seconds": 2.0}
 
 
-@pytest.mark.parametrize("audio", [b"", b"ID3", b"<html>error</html>" * 100])
-def test_tts_check_fails_without_mp3_audio(monkeypatch, audio):
-    _fake_azure_speech(monkeypatch, audio)
-    with pytest.raises(AssertionError, match="MP3"):
-        smoke.tts_check({"use_azure": True, "api_key": "k"}, "tts-hd", smoke.CallBudget(24, 2048))
+def test_tts_check_fails_without_mp3_speech(monkeypatch, tmp_path):
+    _fake_azure_speech(monkeypatch, seconds=0.0)
+    with pytest.raises(AssertionError, match="MP3 speech"):
+        _tts_check("tts-hd", tmp_path)
+
+
+def test_tts_check_refuses_a_speech_url_of_another_deployment(monkeypatch, tmp_path):
+    # Azure answers from the deployment in the URL, whatever the model is named.
+    payloads = _fake_azure_speech(monkeypatch, deployment="tts-old")
+    budget = smoke.CallBudget(24, 2048)
+    with pytest.raises(AssertionError, match="another deployment"):
+        _tts_check("tts-hd", tmp_path, budget)
+    assert payloads == [] and budget.calls == 0
+    # A URL without a deployment segment, or the same name in other case, is accepted.
+    assert smoke._endpoint_deployment("https://x.test/openai/v1/audio/speech") is None
+    assert smoke._endpoint_deployment(_SPEECH_URL.format("TTS-HD")) == "TTS-HD"
+    _fake_azure_speech(monkeypatch, deployment="TTS-HD")
+    _tts_check("tts-hd", tmp_path)
+
+
+def _ffmpeg_audio(tmp_path, *output):
+    """Two seconds of a tone, encoded by ffmpeg with ``output`` options."""
+    import shutil
+
+    if not shutil.which("ffmpeg"):
+        pytest.skip("ffmpeg is not on PATH")
+    path = tmp_path / "tone"
+    made = subprocess.run(
+        ["ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-f", "lavfi"]
+        + ["-i", "sine=frequency=440:duration=2", *output, str(path)],
+        capture_output=True,
+    )
+    if made.returncode != 0:
+        pytest.skip("this ffmpeg cannot encode the test audio")
+    return path.read_bytes()
+
+
+def test_mp3_seconds_decodes_mp3_and_nothing_else(tmp_path):
+    mp3 = _ffmpeg_audio(tmp_path, "-f", "mp3")
+    assert smoke._mp3_seconds(mp3, tmp_path) == pytest.approx(2.0, abs=0.1)
+    # AAC passes a frame-sync check, and an ID3 tag alone looks like an MP3.
+    aac = _ffmpeg_audio(tmp_path, "-c:a", "aac", "-f", "adts")
+    assert smoke._mp3_seconds(aac, tmp_path) == 0.0
+    assert smoke._mp3_seconds(b"ID3" + bytes(2048), tmp_path) == 0.0
 
 
 def test_a_run_without_a_tts_model_says_tts_is_not_configured(monkeypatch):
