@@ -460,6 +460,47 @@ test("a wizard message over the user's day is refused before the backend", async
   }
 });
 
+test("a wizard message on the user's own key is past the day's limit and carries the key", async () => {
+  accessRow = { status: "approved", wizard_access: true };
+  process.env.UPSTASH_REDIS_REST_URL = REDIS_URL;
+  process.env.UPSTASH_REDIS_REST_TOKEN = "test-token";
+  const { id } = user;
+  user.id = `limited-${crypto.randomUUID()}`;
+  messagesUsed = 41;
+  const cookie = sessionCookie("r1", fresh());
+  const key = `sk-ant-api03-${"a".repeat(40)}`;
+  const send = (path: string, ownKey?: string) =>
+    proxy(
+      new NextRequest(`https://demo.test${path}`, {
+        method: "POST",
+        headers: {
+          cookie,
+          ...(ownKey && { "x-gaik-wizard-anthropic-key": ownKey }),
+        },
+      }),
+    );
+  try {
+    expect((await send("/api/wizard/message/abc")).status).toBe(429);
+
+    expect((await send("/api/wizard/message/abc", key)).status).toBe(200);
+    expect(backendHeaders?.get("x-gaik-wizard-anthropic-key")).toBe(key);
+    expect((await send("/api/wizard/start", key)).status).toBe(200);
+    expect(backendHeaders?.get("x-gaik-wizard-anthropic-key")).toBe(key);
+
+    const calls = backendCalls;
+    const malformed = await send("/api/wizard/message/abc", "sk-proj-123");
+    expect(malformed.status).toBe(400);
+    expect(backendCalls).toBe(calls);
+    // Not passed on to any other route.
+    await send("/api/wizard/start");
+    expect(backendHeaders?.has("x-gaik-wizard-anthropic-key")).toBe(false);
+  } finally {
+    user.id = id;
+    delete process.env.UPSTASH_REDIS_REST_URL;
+    delete process.env.UPSTASH_REDIS_REST_TOKEN;
+  }
+});
+
 test("the admin account is past the day's limit, nobody else", async () => {
   accessRow = { status: "approved", wizard_access: true };
   const savedAdmin = process.env.DEMO_USER_NAME;

@@ -38,6 +38,11 @@ What bounds a session (the agent has shell tools and runs in the API pod):
     (`_agent_env`). That is not a boundary on its own: the agent runs as the
     same user in the same container as the API, so the guard and the per-user
     grant are what limit it.
+  * A user may start a session on their own Anthropic API key
+    (WIZARD_OWN_KEY_HEADER). Anthropic checks the key first; the agent then
+    calls Anthropic with it instead of the Foundry deployment, and the session
+    has no cost or message limit, since the user pays. The grant, the guard
+    and the session cap above still hold.
 """
 
 from __future__ import annotations
@@ -45,6 +50,8 @@ from __future__ import annotations
 import asyncio
 import base64
 import csv
+import hashlib
+import hmac
 import importlib.util
 import logging
 import math
@@ -57,6 +64,7 @@ import uuid
 from collections.abc import AsyncGenerator
 from pathlib import Path
 
+import httpx
 from fastapi import APIRouter, Header, HTTPException
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, StreamingResponse
@@ -185,6 +193,14 @@ ZIP_DIR = Path(tempfile.gettempdir()) / "gaik-wizard-downloads"
 WIZARD_USER_HEADER = "x-gaik-wizard-user"
 # Set by the proxy for the team's own admin account: no cost limit.
 WIZARD_UNLIMITED_HEADER = "x-gaik-wizard-unlimited"
+# The user's own Anthropic API key, sent by the page and passed on by the proxy.
+# On /start it is checked with Anthropic and the session runs on it; on a
+# message it must be the key the session runs on (the proxy skips the daily
+# limit for a message that carries it).
+WIZARD_OWN_KEY_HEADER = "x-gaik-wizard-anthropic-key"
+_OWN_KEY_FORMAT = re.compile(r"sk-ant-[A-Za-z0-9_-]{20,250}")
+ANTHROPIC_MODELS_URL = "https://api.anthropic.com/v1/models?limit=1"
+OWN_KEY_REFUSED = "Anthropic did not accept this API key."
 
 
 def _count_env(name: str, default: int) -> int:
@@ -219,9 +235,49 @@ def _as_user_text(text: str) -> str:
 
 BUDGET_STOP = (
     "This session reached its cost limit. Download its files, then start a new session, "
-    "or run the wizard on your own computer with your own Claude account "
-    "(Both wizards, How to run it)."
+    "or start one on your own Anthropic API key (Use your own key)."
 )
+
+
+def _own_key(raw: str) -> str | None:
+    """The user's Anthropic API key from its header, None when there is none."""
+    key = (raw or "").strip()
+    if not key:
+        return None
+    if not _OWN_KEY_FORMAT.fullmatch(key):
+        raise HTTPException(status_code=400, detail="That is not an Anthropic API key.")
+    return key
+
+
+def _key_digest(key: str) -> str:
+    """What a session keeps of its key, to tell a message on the same key."""
+    return hashlib.sha256(key.encode()).hexdigest()
+
+
+async def _check_own_key(key: str) -> None:
+    """Refuse a key Anthropic does not accept, before a session starts on it.
+
+    One listing of the models: no tokens are spent. Neither the key nor the
+    provider's answer goes to the log or the page.
+    """
+    try:
+        async with httpx.AsyncClient(timeout=15, follow_redirects=False) as client:
+            response = await client.get(
+                ANTHROPIC_MODELS_URL,
+                headers={"x-api-key": key, "anthropic-version": "2023-06-01"},
+            )
+    except httpx.HTTPError as exc:
+        logger.warning("Could not check an own Anthropic key (%s)", type(exc).__name__)
+        raise HTTPException(
+            status_code=502, detail="Could not reach Anthropic to check the key. Try again."
+        ) from exc
+    if response.status_code in (401, 403):
+        raise HTTPException(status_code=400, detail=OWN_KEY_REFUSED)
+    if response.status_code != 200:
+        logger.warning("Checking an own Anthropic key answered %s", response.status_code)
+        raise HTTPException(
+            status_code=502, detail="Could not check the key with Anthropic. Try again."
+        )
 
 
 def _agent_budget_usd() -> float | None:
@@ -467,14 +523,16 @@ _AGENT_KEEPS = re.compile(r"^(?:ANTHROPIC_|CLAUDE_CODE_|AZURE_)")
 _URL_WITH_LOGIN = re.compile(r"://[^/\s@]+@")
 
 
-def _agent_env() -> dict[str, str]:
+def _agent_env(own_key: str | None = None) -> dict[str, str]:
     """What the agent's process sees in place of the API's own environment.
 
     The SDK starts the CLI with the API's environment and lays this mapping over
-    it, so a variable is withheld by giving it an empty value here.
+    it, so a variable is withheld by giving it an empty value here. On the user's
+    own key the agent calls Anthropic with it: every other Anthropic and Foundry
+    setting is blanked, so nothing sends it elsewhere or bills the server.
     """
     missing = [k for k in REQUIRED_FOUNDRY_VARS if not (os.getenv(k) or "").strip()]
-    if missing:
+    if missing and not own_key:
         # The names go to the log, not to the page.
         logger.error("Solution Wizard is not configured: missing %s", ", ".join(missing))
         raise HTTPException(status_code=503, detail=NOT_CONFIGURED)
@@ -494,6 +552,16 @@ def _agent_env() -> dict[str, str]:
     # A message is text for the model only. File access goes through the agent's
     # tools, where the guard decides; always on, whatever the environment says.
     env["CLAUDE_CODE_DISABLE_FILE_MENTIONS"] = "1"
+    if own_key:
+        for name in os.environ:
+            if name.startswith("ANTHROPIC_") and name != "ANTHROPIC_MODEL":
+                env[name] = ""
+        env["CLAUDE_CODE_USE_FOUNDRY"] = ""
+        env["CLAUDE_CODE_USE_BEDROCK"] = ""
+        env["CLAUDE_CODE_USE_VERTEX"] = ""
+        env["ANTHROPIC_BASE_URL"] = ""
+        env["ANTHROPIC_AUTH_TOKEN"] = ""
+        env["ANTHROPIC_API_KEY"] = own_key
     return env
 
 
@@ -516,6 +584,7 @@ def _build_options(
     cli_home: Path,
     *,
     unlimited: bool = False,
+    own_key: str | None = None,
 ) -> ClaudeAgentOptions:
     if _TOOL_GUARD is None:
         logger.error("Solution Wizard is not configured: no agent_tool_guard.py in WIZARD_DIR")
@@ -534,7 +603,7 @@ def _build_options(
         add_dirs=[str(output_dir)],
         # The CLI writes each conversation under its configuration directory. A
         # directory per session lets the session's end remove that too.
-        env={**_agent_env(), "CLAUDE_CONFIG_DIR": str(cli_home)},
+        env={**_agent_env(own_key), "CLAUDE_CONFIG_DIR": str(cli_home)},
         model=_model(),
         tools=AGENT_TOOLS,
         allowed_tools=AGENT_TOOLS,
@@ -550,7 +619,8 @@ def _build_options(
         setting_sources=[],
         # Only the MCP servers given here, which is none.
         strict_mcp_config=True,
-        max_budget_usd=None if unlimited else _agent_budget_usd(),
+        # The user's own key is billed to them: no limit of ours.
+        max_budget_usd=None if unlimited or own_key else _agent_budget_usd(),
         include_partial_messages=True,  # token-level streaming
     )
 
@@ -752,7 +822,11 @@ async def _stream_turn(session: dict, *, _silent_retries: int = 0) -> AsyncGener
                             {"name": block.name, "summary": _tool_summary(block)},
                         )
             elif isinstance(message, ResultMessage):
-                if (cost := _turn_cost_usd(session, message)) is not None:
+                # The cost of a session on the user's own key is theirs: not counted.
+                if (
+                    not session.get("own_key_digest")
+                    and (cost := _turn_cost_usd(session, message)) is not None
+                ):
                     # Read by the proxy, which keeps each user's sum for /admin.
                     yield sse_event("cost", {"usd": cost})
                 if message.is_error and message.subtype == "error_max_budget_usd":
@@ -845,18 +919,22 @@ def _owned_session(session_id: str, owner: str) -> dict:
 async def start_session(
     owner: str = Header("", alias=WIZARD_USER_HEADER),
     unlimited: str = Header("", alias=WIZARD_UNLIMITED_HEADER),
+    own_key_header: str = Header("", alias=WIZARD_OWN_KEY_HEADER),
 ) -> StreamingResponse:
     """Create a session and stream the wizard's opening turn.
 
     The first SSE event is `session {session_id}` so the client can store it.
     """
+    own_key = _own_key(own_key_header)
     if WIZARD_DIR is None or not (WIZARD_DIR / "SKILL.md").is_file():
         logger.error("Solution Wizard is not configured: no SKILL.md in WIZARD_DIR")
         raise HTTPException(status_code=503, detail=NOT_CONFIGURED)
     if _TOOL_GUARD is None:
         logger.error("Solution Wizard is not configured: no agent_tool_guard.py in WIZARD_DIR")
         raise HTTPException(status_code=503, detail=NOT_CONFIGURED)
-    _agent_env()  # validate creds before creating anything
+    _agent_env(own_key)  # validate creds before creating anything
+    if own_key:
+        await _check_own_key(own_key)
 
     # One start at a time: the limits are checked and the session registered
     # without another start in between, also while the CLI is still connecting.
@@ -877,7 +955,7 @@ async def start_session(
         cli_home = _cli_home(session_id)
         # The options, and the guard with them, before anything is created: a
         # guard that cannot be built leaves nothing behind.
-        options = _build_options(output_dir, cli_home, unlimited=unlimited == "1")
+        options = _build_options(output_dir, cli_home, unlimited=unlimited == "1", own_key=own_key)
         output_dir.mkdir(parents=True, exist_ok=True)
         cli_home.mkdir(parents=True, exist_ok=True)
 
@@ -899,6 +977,7 @@ async def start_session(
             "lock": asyncio.Lock(),
             "last_active": time.time(),
             "messages": 0,
+            "own_key_digest": _key_digest(own_key) if own_key else None,
             # Carried until the user's first message, which it is prepended to.
             "pending_bootstrap": _bootstrap_prompt(output_dir),
         }
@@ -913,14 +992,24 @@ async def start_session(
     return StreamingResponse(gen(), media_type="text/event-stream", headers=_sse_headers())
 
 
-def _ready_session(session_id: str, owner: str) -> dict:
-    """The user's session, when it may take a message now."""
+def _ready_session(session_id: str, owner: str, own_key: str | None = None) -> dict:
+    """The user's session, when it may take a message now.
+
+    A message that carries an own key goes only to a session on that same key:
+    the proxy let it past the daily limit for it.
+    """
     session = _owned_session(session_id, owner)
+    digest = session.get("own_key_digest")
+    if own_key and not (digest and hmac.compare_digest(digest, _key_digest(own_key))):
+        raise HTTPException(
+            status_code=403,
+            detail="This session does not run on that API key. Start a new session with it.",
+        )
     if session["lock"].locked():
         raise HTTPException(status_code=409, detail="The wizard is still responding.")
     if session.get("over_budget"):
         raise HTTPException(status_code=409, detail=BUDGET_STOP)
-    if session.get("messages", 0) >= _max_messages():
+    if not digest and session.get("messages", 0) >= _max_messages():
         raise HTTPException(
             status_code=409,
             detail="This session has reached its message limit. Download the files and restart.",
@@ -933,14 +1022,16 @@ async def send_message(
     session_id: str,
     body: MessageRequest,
     owner: str = Header("", alias=WIZARD_USER_HEADER),
+    own_key_header: str = Header("", alias=WIZARD_OWN_KEY_HEADER),
 ) -> StreamingResponse:
     """Send a user message and stream the wizard's reply for this session."""
-    _ready_session(session_id, owner)
+    own_key = _own_key(own_key_header)
+    _ready_session(session_id, owner, own_key)
     # Every attachment is checked before the reply starts, so a refused file is
     # an ordinary error and nothing of the message reaches a parser or the agent.
     attachments = await _checked_attachments(body.files)
     # The check may take a while: the session is looked at again after it.
-    session = _ready_session(session_id, owner)
+    session = _ready_session(session_id, owner, own_key)
     session["messages"] = session.get("messages", 0) + 1
     session["last_active"] = time.time()
 

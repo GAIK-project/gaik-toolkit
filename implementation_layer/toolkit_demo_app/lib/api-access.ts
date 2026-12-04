@@ -66,6 +66,19 @@ export const WIZARD_USER_HEADER = "x-gaik-wizard-user";
 export const WIZARD_UNLIMITED_HEADER = "x-gaik-wizard-unlimited";
 
 /**
+ * The user's own Anthropic API key for the first wizard, sent by its page on
+ * the start of a session and on each message. The API checks it with Anthropic
+ * and runs the session on it; a message must carry the key its session runs on.
+ */
+export const WIZARD_OWN_KEY_HEADER = "x-gaik-wizard-anthropic-key";
+
+/** The own key from a request, when it has the form of an Anthropic API key. */
+export function wizardOwnKey(raw: string | null): string | null {
+  const key = raw?.trim() ?? "";
+  return /^sk-ant-[A-Za-z0-9_-]{20,250}$/.test(key) ? key : null;
+}
+
+/**
  * The signed-in user a request is forwarded for. The API records it next to a
  * generated result (PDF, subtitles, tabular session) and serves the result only
  * to the same user (api/utils/result_owner.py). Only the proxy sets it.
