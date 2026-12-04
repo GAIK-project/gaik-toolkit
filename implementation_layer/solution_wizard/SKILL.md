@@ -234,6 +234,13 @@ Generate the three specification objects, populating **every field collected in 
 
 **`target_output_spec`** — `schema_name`, `fields`, `field_types`, `required_fields`, `optional_fields`, `field_descriptions`, `allowed_values`, `confidence_required`, `missing_value_policy`, `validation_rules`.
 
+For an extraction output, write every field name, wherever `target_output_spec` names a field, as
+its gaik key, the name the PoC emits: lowercase ASCII snake_case starting with a letter. Since gaik
+0.13.0 the schema and the extracted data use `field_key(name)` (`gaik.software_components.extractor`):
+`dueDate` is `due_date` and `toimituspäivämäärä` is `toimituspaivamaara`, and the scaffolder refuses a
+name that is not its own key. gaik refuses two names with one key (`sää` and `saa`): propose another
+name for one of them and settle it at Gate 1.
+
 **Repeated records inside the output** — when one output holds *many* of
 something (a purchase order's line items, an invoice's rows, a meeting's
 participants), that is not one field. List the container in `fields`, and
@@ -274,7 +281,7 @@ python scripts/check_requirements.py --blueprint <output_dir>/use_case.blueprint
 
 For every **MISSING** checklist point, ask the user a targeted follow-up question and fill the corresponding field — **this is the desired behaviour: ask, do not assume.** Only record an item as `"unknown"` when the user *explicitly* declines, captured as an `assumptions[]` entry. Re-run the checker until all 13 points pass (or are explicitly deferred).
 
-Then present the **complete specification summary** to the user. Read the draft blueprint JSON that was just saved and display **every key-value pair** from all three spec objects (`business_spec`, `technical_spec`, `target_output_spec`) — grouped by section, formatted as readable Markdown. Do not abbreviate, omit, or summarise any field for any reason. Fields whose value is `"unknown"`, `[]`, or `null` must still appear explicitly — they tell the user what was left open.
+Then present the **complete specification summary** to the user. Read the draft blueprint JSON that was just saved and display **every key-value pair** from all three spec objects (`business_spec`, `technical_spec`, `target_output_spec`) — grouped by section, formatted as readable Markdown. Do not abbreviate, omit, or summarise any field for any reason. Fields whose value is `"unknown"`, `[]`, or `null` must still appear explicitly — they tell the user what was left open. For an extraction output the field names shown are the gaik keys the PoC will emit (Phase 3): say where a name the user gave in another form (`dueDate`, `toimituspäivämäärä`) appears as its key, and settle two names with one key with the user before asking for confirmation.
 
 The format is up to you (table, bullet list, or definition list — whichever renders most clearly for the number of fields), but **completeness is mandatory**: every key that exists in the saved JSON must be shown to the user. After displaying the summary, ask:
 
@@ -330,11 +337,9 @@ Invoke this phase only for extraction and structured-output use cases (patterns:
 
 1. Present the field list from `target_output_spec` to the user.
 2. Ask: "Are these the right fields? Add, remove, or rename any before I generate the schema."
+   Show a field the user adds or renames as its gaik key (Phase 3), and settle two names with one
+   key, before they confirm, so the PoC emits the keys the user approved.
 3. After confirmation, record the agreed field definitions in the blueprint under `target_output_spec`.
-   Write each field name as its gaik key: lowercase ASCII snake_case starting with a letter
-   (`due_date`, `toimituspaivamaara`). Since gaik 0.13.0 the schema stores `dueDate` as `due_date`
-   and `toimituspäivämäärä` as `toimituspaivamaara`, so the scaffolder refuses a name that is not
-   its own key, and gaik refuses two names with one key (`sää` and `saa`).
 
 **Step 4.2 — Write `extraction_requirements.md`**
 

@@ -1204,7 +1204,7 @@
         "infer_from": "Choose this stage from blueprint.models; credentials are read from that provider's environment at runtime."
       }
     ],
-    "note": "Since gaik 0.13.0 validate(source_pages=...) sends the page images without the text their files carry besides the pixels (EXIF, XMP and IPTC fields, comments, PNG text chunks, data after the image). One that cannot be cleaned (a damaged file, or a GIF, TIFF or BMP without Pillow, which the llm-judge extra does not install) raises UnreadableImageError (gaik.software_components.image_metadata; a ValueError) before the model is called."
+    "note": "Since gaik 0.13.0 validate(source_pages=...) sends the page images without the text their files carry besides the pixels (EXIF, XMP and IPTC fields, comments, PNG text chunks, data after the image). Every page is sent labelled as PNG, so pass PNG page images: render PDF pages and convert other image formats to PNG first. A PNG, JPEG, WebP, GIF, TIFF or BMP that cannot be cleaned (a damaged file, or a GIF, TIFF or BMP without Pillow, which the llm-judge extra does not install) raises UnreadableImageError (gaik.software_components.image_metadata; a ValueError) before the model is called; other bytes, an empty page included, are sent unchecked."
   },
   "LLMJudgePanel": {
     "import": "from gaik.software_components.validators.llm_judge import LLMJudgePanel",
@@ -1222,7 +1222,7 @@
         "infer_from": "high-stakes validation that warrants more than one judge"
       }
     ],
-    "note": "Each judge cleans source_pages as the LLMJudge card's note says (since gaik 0.13.0): an image that cannot be cleaned raises UnreadableImageError (gaik.software_components.image_metadata; a ValueError) before any judge is called."
+    "note": "Each judge cleans source_pages as the LLMJudge card's note says (since gaik 0.13.0), so pass PNG page images here too: a PNG, JPEG, WebP, GIF, TIFF or BMP that cannot be cleaned raises UnreadableImageError (gaik.software_components.image_metadata; a ValueError) before any judge is called, while other bytes are sent unchecked."
   },
   "TextToSpeech": {
     "import": "from gaik.software_components.text_to_speech import TextToSpeech",
