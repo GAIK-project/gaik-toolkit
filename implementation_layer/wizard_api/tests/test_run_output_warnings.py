@@ -152,6 +152,67 @@ def test_sources_are_not_missed_where_no_record_has_any() -> None:
     assert _codes(listed, None) == []
 
 
+#: What the RAG PoC writes for a reply gaik's ContentBlockedError stopped.
+BLOCKED = {
+    "query": "Q2",
+    "answer": "No answer: the model declined to answer.",
+    "blocked": "refusal",
+    "citations": [],
+}
+
+
+def test_a_blocked_answer_is_told_and_not_taken_for_one_without_sources() -> None:
+    answered = {"query": "Q1", "answer": "Yes.", "citations": [{"document": "policy.pdf"}]}
+
+    assert _warnings([answered, BLOCKED], None) == [
+        {
+            "code": "answer_blocked",
+            "message": "Record 2 of 2 has no answer: the model provider blocked or declined "
+            "the reply.",
+            "records": [2],
+        }
+    ]
+
+
+def test_a_run_whose_every_answer_was_blocked_is_not_a_clean_result() -> None:
+    filtered = {**BLOCKED, "query": "Q1", "blocked": "content_filter"}
+
+    assert _codes([filtered, BLOCKED], None) == ["answer_blocked"]
+    assert _codes(BLOCKED, None) == ["answer_blocked"]
+
+
+def test_a_blocked_question_that_reads_like_a_source_list_does_not_count_as_one() -> None:
+    uncited = {"query": "Q1", "answer": "Twenty-five days a year.\nSources: none"}
+    blocked = {**BLOCKED, "query": "Sources: can you answer from policy.pdf?"}
+
+    assert _codes([uncited, blocked], None) == ["answer_blocked"]
+
+
+def test_a_blocked_answer_does_not_fill_a_required_field_for_the_others() -> None:
+    spec = {"fields": ["query", "answer", "citations"], "required_fields": ["answer", "citations"]}
+    unanswered = {"query": "Q1", "answer": "", "citations": [{"document": "policy.pdf"}]}
+    answered = {"query": "Q1", "answer": "Yes.", "citations": [{"document": "policy.pdf"}]}
+
+    # Neither question got an answer, and a blocked one has no citations to miss.
+    assert _codes([unanswered, BLOCKED], spec) == ["answer_blocked"]
+    assert _codes([answered, BLOCKED], spec) == ["answer_blocked"]
+
+
+def test_a_use_case_field_named_blocked_is_not_a_blocked_answer() -> None:
+    # The value may even be one of the reasons: the PoC's record has that reason's text.
+    assert _codes([{"decision_id": "D-17", "blocked": "refusal"}], None) == []
+    assert (
+        _codes([{"decision_id": "D-17", "answer": "Approved.", "blocked": "refusal"}], None) == []
+    )
+    supplier = "No answer: the supplier did not respond by the deadline."
+    assert _codes([{"answer": supplier, "blocked": "refusal"}], None) == []
+    assert _codes([{"answer": BLOCKED["answer"], "blocked": ["refusal"]}], None) == []
+    assert (
+        _codes([{"gate": "North", "blocked": "yes"}, {"gate": "South", "blocked": False}], None)
+        == []
+    )
+
+
 @pytest.mark.parametrize(
     "answer",
     [

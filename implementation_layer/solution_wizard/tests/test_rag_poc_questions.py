@@ -34,6 +34,12 @@ _STUBS = {
         "    config = {'provider': provider, **settings}\n"
         "    config.setdefault('embedding_model', 'stub-embedding')\n"
         "    return config\n"
+        "\n"
+        "\n"
+        "class ContentBlockedError(RuntimeError):\n"
+        "    def __init__(self, provider, model, reason, detail='', refusal_text=''):\n"
+        "        self.reason = reason\n"
+        "        super().__init__(f'{provider} model {model}: blocked')\n"
     ),
     "gaik/software_components/llm/providers.py": "def resolve_provider(name):\n    return name\n",
     "gaik/software_modules/__init__.py": "",
@@ -75,6 +81,12 @@ _STUBS = {
         "        self.indexed = len(documents)\n"
         "\n"
         "    def ask(self, query, stream=False):\n"
+        "        # A question that names a reason gets the error gaik raises for it.\n"
+        "        for reason in ('content_filter', 'refusal'):\n"
+        "            if reason in query:\n"
+        "                from gaik.software_components.llm import ContentBlockedError\n"
+        "\n"
+        "                raise ContentBlockedError('stub', 'stub-model', reason)\n"
         "        return _Result(f'answer to {query!r} from {self.indexed} document(s)')\n"
     ),
 }
@@ -159,6 +171,43 @@ def test_the_users_own_question_file_is_read_instead_of_the_sample(poc):
 
     assert done.returncode == 0, done.stderr
     assert [r["query"] for r in _results(poc)] == ["My own question?"]
+
+
+def test_a_blocked_answer_is_recorded_and_the_other_questions_are_still_answered(poc):
+    """gaik 0.13 raises ContentBlockedError for a filtered or declined reply. It ended
+    the run: the questions after it were never asked, and the answers before it were
+    lost, because the results are written after the last question."""
+    (poc / "sample_input" / "kysymys.txt").write_text(
+        "First?\nA content_filter question?\nA refusal question?\nLast?\n", encoding="utf-8"
+    )
+
+    done = _run(poc)
+
+    assert done.returncode == 0, done.stderr
+    results = _results(poc)
+    assert [r["answer"] for r in results] == [
+        "answer to 'First?' from 1 document(s)",
+        "No answer: the model provider's content filter blocked the question or its answer.",
+        "No answer: the model declined to answer.",
+        "answer to 'Last?' from 1 document(s)",
+    ]
+    assert [r.get("blocked") for r in results] == [None, "content_filter", "refusal", None]
+    assert all(r["citations"] == [] for r in results)
+
+
+def test_a_single_blocked_question_on_the_command_line_writes_its_result(poc):
+    done = _run(poc, "--query", "A refusal question?")
+
+    assert done.returncode == 0, done.stderr
+    result = json.loads((poc / "output" / "query_result.json").read_text(encoding="utf-8"))
+    assert result == {
+        "query": "A refusal question?",
+        "answer": "No answer: the model declined to answer.",
+        "blocked": "refusal",
+        "citations": [],
+    }
+    # The reason is not the document's content, so the log says it without --verbose.
+    assert "No answer: the model declined to answer." in done.stdout
 
 
 def test_questions_piped_to_the_run_come_before_the_question_files(poc):

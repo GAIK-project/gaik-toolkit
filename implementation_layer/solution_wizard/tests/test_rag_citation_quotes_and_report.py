@@ -53,6 +53,12 @@ _STUBS = {
         "    config = {'provider': provider, **settings}\n"
         "    config.setdefault('embedding_model', 'stub-embedding')\n"
         "    return config\n"
+        "\n"
+        "\n"
+        "class ContentBlockedError(RuntimeError):\n"
+        "    def __init__(self, provider, model, reason, detail='', refusal_text=''):\n"
+        "        self.reason = reason\n"
+        "        super().__init__(f'{provider} model {model}: blocked')\n"
     ),
     "gaik/software_components/llm/providers.py": "def resolve_provider(name):\n    return name\n",
     "gaik/software_modules/__init__.py": "",
@@ -96,6 +102,10 @@ _STUBS = {
         "        pass\n"
         "\n"
         "    def ask(self, query, stream=False):\n"
+        "        if os.environ.get('STUB_BLOCKED'):\n"
+        "            from gaik.software_components.llm import ContentBlockedError\n"
+        "\n"
+        "            raise ContentBlockedError('stub', 'stub-model', os.environ['STUB_BLOCKED'])\n"
         "        return _Result(int(os.environ.get('STUB_CITATIONS', '1')))\n"
     ),
 }
@@ -241,6 +251,19 @@ def test_a_refusal_without_citations_is_not_listed_as_missing_source_data(tmp_pa
     report = _report(poc)
     assert b"Not found in the source" not in report
     assert b"cites no passage" in report
+
+
+def test_a_reply_the_provider_declined_is_in_the_pdf_report_as_no_answer(tmp_path, monkeypatch):
+    """gaik 0.13 raises ContentBlockedError for a declined reply; the report says so."""
+    pytest.importorskip("reportlab")
+    poc = _scaffold(tmp_path, ["answer", "pdf"])
+    monkeypatch.setenv("STUB_BLOCKED", "refusal")
+
+    done = _run(poc, cited=0)
+
+    assert done.returncode == 0, done.stderr
+    assert "PDF report generation failed" not in done.stdout
+    assert b"No answer: the model declined to answer." in _report(poc)
 
 
 def _load_pdf_report(tmp_path: Path):
