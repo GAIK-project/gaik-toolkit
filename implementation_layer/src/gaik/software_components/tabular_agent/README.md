@@ -160,8 +160,10 @@ The SQL that runs is rendered from the checked syntax tree. A query that
 one of a function's arguments (such as a time zone given to `date_trunc`), is
 rejected, so the agent asks the LLM for another one. The argument check also
 covers functions `sqlglot` reads with a parser of their own (such as `arg_max`
-and `quantile_cont`), and it runs the same with sqlglot's compiled build
-(`sqlglot[c]`).
+and `quantile_cont`), and calls whose rendered form leaves out an argument the
+parse kept, or writes a string as a bare word (such as an extra argument to
+`string_agg` or `split_part`, or a time zone given to `time_bucket`). It runs
+the same with sqlglot's compiled build (`sqlglot[c]`).
 
 **2. A locked-down engine.** External access is enabled only while *our own*
 loader reads the paths you passed in. Before a single generated query runs, the

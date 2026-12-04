@@ -1,5 +1,6 @@
 """Valid queries the SQL validators used to refuse or render wrongly (issue #146),
-and calls whose arguments sqlglot drops while parsing (issues #146 and #219).
+calls whose arguments sqlglot drops while parsing (issues #146 and #219), and calls
+whose arguments the parsed tree keeps but the render loses (issue #319).
 
 Each accepted form is paired with a check that the read-only refusals still
 hold inside it.
@@ -26,6 +27,7 @@ from gaik.software_components.tabular_agent.sql_safety import (  # noqa: E402
 from gaik.software_components.tabular_agent.sql_safety import (  # noqa: E402
     validate_read_only as validate_duckdb,
 )
+from sqlglot import exp  # noqa: E402
 from sqlglot.dialects.dialect import Dialect  # noqa: E402
 
 # Whether the installed sqlglot is its compiled build (sqlglot[c]).
@@ -336,6 +338,308 @@ def test_duckdb_keeps_arguments_sqlglot_rewrites(sqlglot_build, sql):
 )
 def test_postgres_keeps_arguments_sqlglot_rewrites(sqlglot_build, sql):
     validate_pg(sql)
+
+
+# --- An argument the tree keeps but the render loses is refused (#319) ------
+#
+# The parse keeps these arguments in a slot of the built node, so the parse checks
+# see them as used; the render for the dialect leaves them out, reads them only as a
+# flag, or writes a string as a bare word that the database reads as a column.
+
+
+@pytest.mark.parametrize(
+    ("sql", "runs_as"),
+    [
+        ("SELECT string_agg(name, ',', 'x') FROM orders", "LISTAGG(name, ',')"),
+        (
+            "SELECT percentile_cont(0.5, 9) WITHIN GROUP (ORDER BY amount) FROM orders",
+            "QUANTILE_CONT(amount, 0.5 ORDER BY amount)",
+        ),
+        ("SELECT split_part(name, ',', 1, 2) FROM orders", None),
+        ("SELECT make_date(2024, 1, 1, 5) FROM orders", None),
+        (
+            "SELECT time_bucket(INTERVAL '1 day', ts::TIMESTAMPTZ, 'Europe/Helsinki') FROM orders",
+            "TIME_BUCKET(INTERVAL '1' DAY, CAST(ts AS TIMESTAMPTZ), EUROPE/HELSINKI)",
+        ),
+        (
+            "SELECT time_bucket(INTERVAL '1 day', ts::TIMESTAMPTZ, 'UTC') FROM orders",
+            "TIME_BUCKET(INTERVAL '1' DAY, CAST(ts AS TIMESTAMPTZ), UTC)",
+        ),
+        ("SELECT time_bucket(INTERVAL '1 day', ts, 'shift') FROM orders", None),
+        # A column of the same name elsewhere does not make the string a column.
+        ("SELECT utc, time_bucket(INTERVAL '1 day', ts, 'UTC') FROM orders", None),
+        ("SELECT upper(string_agg(name, ',', 'x')) FROM orders", "LISTAGG(name, ',')"),
+        # NULL, TRUE and FALSE carry no position in sqlglot's tree.
+        ("SELECT string_agg(name, ',', NULL) FROM orders", "LISTAGG(name, ',')"),
+        ("SELECT string_agg(name, ',', TRUE) FROM orders", "LISTAGG(name, ',')"),
+        ("SELECT string_agg(NULL, NULL, NULL) FROM orders", "LISTAGG(NULL, NULL)"),
+        # Neither do these, which the call holds as written.
+        ("SELECT string_agg(name, ',', CURRENT_DATE) FROM orders", "LISTAGG(name, ',')"),
+        ("SELECT string_agg(name, ',', []) FROM orders", "LISTAGG(name, ',')"),
+        ("SELECT string_agg(name, ',', NULL::VARCHAR) FROM orders", "LISTAGG(name, ',')"),
+        # The first token string_agg holds is inside lower(), a call of its own.
+        (
+            "SELECT string_agg(lower(name), ',', CURRENT_DATE) FROM orders",
+            "LISTAGG(LOWER(name), ',')",
+        ),
+        # Bare, the quoted name would read as a subtraction.
+        (
+            "SELECT time_bucket(INTERVAL '1 day', ts, \"origin-offsets\") FROM orders",
+            "TIME_BUCKET(INTERVAL '1' DAY, ts, ORIGIN-OFFSETS)",
+        ),
+        # sqlglot writes the name in capitals, and DuckDB folds only ASCII letters, so
+        # MÄÄRÄ is not the column "määrä".
+        (
+            "SELECT time_bucket(INTERVAL '1 day', ts, \"määrä\") FROM orders",
+            "TIME_BUCKET(INTERVAL '1' DAY, ts, MÄÄRÄ)",
+        ),
+        # A bare END is a syntax error, though sqlglot reads it as a column.
+        (
+            "SELECT time_bucket(INTERVAL '1 day', ts, \"end\") FROM orders",
+            "TIME_BUCKET(INTERVAL '1' DAY, ts, END)",
+        ),
+        # DuckDB reserves AT, which Postgres reads as a column.
+        (
+            "SELECT time_bucket(INTERVAL '1 day', ts, \"at\") FROM orders",
+            "TIME_BUCKET(INTERVAL '1' DAY, ts, AT)",
+        ),
+        # Without a column "user", DuckDB reads a bare USER as the current user.
+        (
+            "SELECT time_bucket(INTERVAL '1 day', ts, \"user\") FROM orders",
+            "TIME_BUCKET(INTERVAL '1' DAY, ts, USER)",
+        ),
+    ],
+)
+def test_duckdb_refuses_an_argument_the_render_loses(sqlglot_build, sql, runs_as):
+    with pytest.raises(TabularUnsafeSQLError, match=_LOSES) as refused:
+        validate_duckdb(sql, allowed_tables=["orders"])
+    if runs_as:
+        assert f"would run as {runs_as}." in str(refused.value)
+
+
+@pytest.mark.parametrize(
+    ("sql", "runs_as"),
+    [
+        ("SELECT string_agg(name, ',', 'x') FROM orders", "STRING_AGG(name, ',')"),
+        ("SELECT round(amount, 1, 2) FROM orders", "ROUND(amount, 1)"),
+        (
+            "SELECT date_bin('15 minutes', ts, '2001-01-01') FROM orders",
+            "DATE_BIN('15 minutes', ts, 2001-01-01)",
+        ),
+        # A bare ORIGIN is the column origin, not "Origin".
+        (
+            "SELECT date_bin('15 minutes', ts, \"Origin\") FROM orders",
+            "DATE_BIN('15 minutes', ts, ORIGIN)",
+        ),
+        ("SELECT string_agg(name, ',', NULL) FROM orders", "STRING_AGG(name, ',')"),
+        ("SELECT string_agg(NULL, NULL, NULL) FROM orders", "STRING_AGG(NULL, NULL)"),
+        ("SELECT round(amount, 1, CURRENT_DATE) FROM orders", "ROUND(amount, 1)"),
+        ("SELECT string_agg(name, ',', NULL::text) FROM orders", "STRING_AGG(name, ',')"),
+        # A bare USER is the session user, not the column "user".
+        (
+            "SELECT date_bin('15 minutes', ts, \"user\") FROM orders",
+            "DATE_BIN('15 minutes', ts, USER)",
+        ),
+        # Postgres folds only ASCII letters, so MÄÄRÄ is not the column "määrä".
+        (
+            "SELECT date_bin('15 minutes', ts, \"määrä\") FROM orders",
+            "DATE_BIN('15 minutes', ts, MÄÄRÄ)",
+        ),
+        # A bare END is a syntax error, though sqlglot reads it as a column.
+        (
+            "SELECT date_bin('15 minutes', ts, \"end\") FROM orders",
+            "DATE_BIN('15 minutes', ts, END)",
+        ),
+        # Postgres reserves SYSTEM_USER, which DuckDB reads as a column.
+        (
+            "SELECT date_bin('15 minutes', ts, \"system_user\") FROM orders",
+            "DATE_BIN('15 minutes', ts, SYSTEM_USER)",
+        ),
+        (
+            "SELECT region, sum(round(amount, 1, 2)) OVER (PARTITION BY region) FROM orders",
+            "ROUND(amount, 1)",
+        ),
+    ],
+)
+def test_postgres_refuses_an_argument_the_render_loses(sqlglot_build, sql, runs_as):
+    with pytest.raises(UnsafeSQLError, match=_LOSES) as refused:
+        validate_pg(sql)
+    assert f"would run as {runs_as}." in str(refused.value)
+
+
+def test_a_word_reserved_only_in_the_other_database_passes(sqlglot_build):
+    # Bare, each word reads as the quoted column in its own database.
+    pg = validate_pg("SELECT date_bin('15 minutes', ts, \"at\") FROM orders")
+    assert "DATE_BIN('15 minutes', ts, AT)" in pg
+    duck = validate_duckdb(
+        "SELECT time_bucket(INTERVAL '1 day', ts, \"system_user\") FROM orders",
+        allowed_tables=["orders"],
+    )
+    assert "TIME_BUCKET(INTERVAL '1' DAY, ts, SYSTEM_USER)" in duck
+
+
+def test_duckdb_reads_quoted_struct_and_columns_bare_as_the_same_column(sqlglot_build):
+    # sqlglot writes these names bare. duckdb_keywords() lists both as type_function
+    # keywords before DuckDB 2.0, yet every supported version (1.1 to 2.0) reads them
+    # there as the column, so the call passes and runs as written.
+    duckdb = pytest.importorskip("duckdb")
+    sql = (
+        "SELECT time_bucket(INTERVAL '1 day', ts, \"struct\"), "
+        "time_bucket(INTERVAL '1 day', ts, \"columns\") FROM orders"
+    )
+    rendered = validate_duckdb(sql, allowed_tables=["orders"])
+    assert "TIME_BUCKET(INTERVAL '1' DAY, ts, STRUCT)" in rendered
+    assert "TIME_BUCKET(INTERVAL '1' DAY, ts, COLUMNS)" in rendered
+    con = duckdb.connect()
+    con.execute('CREATE TABLE orders (ts TIMESTAMP, "struct" TIMESTAMP, "columns" TIMESTAMP)')
+    con.execute(
+        "INSERT INTO orders VALUES "
+        "(TIMESTAMP '2024-01-02 10:00', TIMESTAMP '2024-01-01 00:07', TIMESTAMP '2024-01-01 00:08')"
+    )
+    assert con.execute(rendered).fetchall() == con.execute(sql).fetchall()
+
+
+def test_duckdb_refuses_an_argument_written_before_order_by(sqlglot_build):
+    # The parse drops 'x'; the ORDER BY's column inside the same argument must not
+    # count as the argument being used.
+    with pytest.raises(TabularUnsafeSQLError, match=_LOSES) as refused:
+        validate_duckdb(
+            "SELECT string_agg(name, ',', 'x' ORDER BY name) FROM orders",
+            allowed_tables=["orders"],
+        )
+    assert "would run as LISTAGG(name, ',' ORDER BY name)." in str(refused.value)
+
+
+def test_postgres_refuses_an_argument_written_before_order_by(sqlglot_build):
+    with pytest.raises(UnsafeSQLError, match=_LOSES) as refused:
+        validate_pg("SELECT string_agg(name, ',', 'x' ORDER BY name, ts DESC) FROM orders")
+    assert "would run as STRING_AGG(name, ',' ORDER BY name, ts DESC)." in str(refused.value)
+
+
+def test_the_read_only_refusals_come_first_in_a_lossy_call(sqlglot_build):
+    with pytest.raises(TabularUnsafeSQLError, match="not in the allowed table list"):
+        validate_duckdb("SELECT string_agg(name, ',', 'x') FROM secrets", allowed_tables=["orders"])
+    with pytest.raises(TabularUnsafeSQLError, match="'read_text' is not allowed"):
+        validate_duckdb("SELECT string_agg(read_text('/etc/passwd'), ',', 'x')")
+    with pytest.raises(UnsafeSQLError, match="'pg_read_file' is not allowed"):
+        validate_pg("SELECT round(pg_read_file('x')::numeric, 1, 2)")
+    with pytest.raises(UnsafeSQLError, match="Cross-schema reference"):
+        validate_pg("SELECT string_agg(name, ',', 'x') FROM other.secrets")
+
+
+@pytest.mark.parametrize(
+    ("sql", "kept"),
+    [
+        # Postgres renders these with every written argument; the database judges them.
+        (
+            "SELECT percentile_cont(0.5, 9) WITHIN GROUP (ORDER BY amount) FROM orders",
+            "PERCENTILE_CONT(0.5, 9)",
+        ),
+        ("SELECT split_part(name, ',', 1, 2) FROM orders", "SPLIT_PART(name, ',', 1, 2)"),
+        ("SELECT make_date(2024, 1, 1, 5) FROM orders", "MAKE_DATE(2024, 1, 1, 5)"),
+    ],
+)
+def test_postgres_keeps_every_argument_of_these_calls(sqlglot_build, sql, kept):
+    assert kept in validate_pg(sql)
+
+
+def test_duckdb_keeps_every_argument_of_round(sqlglot_build):
+    out = validate_duckdb("SELECT round(amount, 1, 2) FROM orders", allowed_tables=["orders"])
+    assert "ROUND(amount, 1, 2)" in out
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "SELECT string_agg(name, ','), string_agg(name, ', ' ORDER BY ts) FROM orders",
+        "SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY amount) FROM orders",
+        "SELECT percentile_disc(0.5) WITHIN GROUP (ORDER BY amount) FROM orders",
+        "SELECT split_part(name, ',', 1), make_date(2024, 1, 1), round(amount, 2) FROM orders",
+        "SELECT time_bucket(INTERVAL '1 day', ts), time_bucket(INTERVAL '1 hour', ts) FROM orders",
+        "SELECT time_bucket(INTERVAL '1 day', ts, TIMESTAMP '2000-01-03') FROM orders",
+        "SELECT time_bucket(INTERVAL '1 day', ts, INTERVAL '6 hours') FROM orders",
+        "SELECT time_bucket(INTERVAL '1 day', ts, origin) FROM orders",
+        # DuckDB reads a bare ORIGIN as the column "Origin", and MÄÄRÄ as "MÄÄRÄ".
+        "SELECT time_bucket(INTERVAL '1 day', ts, \"Origin\") FROM orders",
+        "SELECT time_bucket(INTERVAL '1 day', ts, \"MÄÄRÄ\") FROM orders",
+        "SELECT string_agg(name, ',' ORDER BY ts DESC, name), list(name ORDER BY ts, name) "
+        "FROM orders",
+        # sqlglot reads these arguments without a position; each one is kept.
+        "SELECT coalesce(ts, CURRENT_DATE), date_diff('day', CURRENT_DATE, ts), "
+        "coalesce(tags, []), coalesce(name, NULL::VARCHAR) FROM orders",
+        # The render keeps only the flag letters it knows, so a string probe alone
+        # would read the flag as unused.
+        "SELECT regexp_extract(name, 'a+', 0, 'i'), regexp_extract_all(name, 'a', 0, 'i') "
+        "FROM orders",
+        "SELECT coalesce(amount, NULL), if(amount > 1, NULL, TRUE), list_value(NULL, 1) "
+        "FROM orders",
+        "SELECT date_add(ts, INTERVAL 1 DAY), ts + INTERVAL '2 hours', date_diff('day', a, b) "
+        "FROM orders",
+        "SELECT region, sum(amount) OVER (PARTITION BY region ORDER BY ts) FROM orders",
+    ],
+)
+def test_duckdb_still_accepts_these_calls_written_right(sqlglot_build, sql):
+    validate_duckdb(sql, allowed_tables=["orders"])
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "SELECT string_agg(name, ','), string_agg(name, ', ' ORDER BY ts) FROM orders",
+        "SELECT split_part(name, ',', 1), make_date(2024, 1, 1), round(amount, 2) FROM orders",
+        "SELECT date_bin('15 minutes', ts, origin) FROM orders",
+        # Bare, these read as the same columns: Postgres folds them to lower case.
+        "SELECT date_bin('15 minutes', ts, \"origin\"), date_bin('1 hour', ts, \"start_ts\") "
+        "FROM orders",
+        "SELECT string_agg(name, ',' ORDER BY ts DESC, name), array_agg(name ORDER BY ts, name) "
+        "FROM orders",
+        "SELECT coalesce(amount, NULL), nullif(amount, NULL), jsonb_set(doc, '{a}', '1', TRUE) "
+        "FROM orders",
+        # sqlglot reads these arguments without a position; each one is kept.
+        "SELECT coalesce(ts, CURRENT_DATE), date_trunc('month', CURRENT_DATE), "
+        "coalesce(name, NULL::text), generate_series(CURRENT_DATE - 7, CURRENT_DATE, "
+        "INTERVAL '1 day') FROM orders",
+        "SELECT date_part('epoch', ts), extract(epoch FROM ts), age(ts, ts) FROM orders",
+        "SELECT percentile_disc(0.5) WITHIN GROUP (ORDER BY amount) FROM orders",
+        "SELECT region, sum(amount) FILTER (WHERE amount > 0) OVER (PARTITION BY region) "
+        "FROM orders",
+    ],
+)
+def test_postgres_still_accepts_these_calls_written_right(sqlglot_build, sql):
+    validate_pg(sql)
+
+
+def test_a_long_list_is_checked_in_a_bounded_number_of_renders(monkeypatch):
+    renders = []
+    render = _sql_parse._render
+
+    def counted(tree, dialect):
+        renders.append(1)
+        return render(tree, dialect)
+
+    monkeypatch.setattr(_sql_parse, "_render", counted)
+    ids = ", ".join(str(n) for n in range(1000))
+    validate_pg(f"SELECT id FROM orders WHERE id = ANY (ARRAY[{ids}])")
+    assert len(renders) < 20
+    renders.clear()
+    validate_duckdb(f"SELECT [{ids}] AS ids FROM orders")
+    assert len(renders) < 20
+
+
+def test_a_function_in_partition_by_renders_without_its_window(monkeypatch):
+    rendered = []
+    render = _sql_parse._render
+
+    def recorded(tree, dialect):
+        rendered.append(tree)
+        return render(tree, dialect)
+
+    monkeypatch.setattr(_sql_parse, "_render", recorded)
+    validate_pg("SELECT sum(amount) OVER (PARTITION BY lower(name), upper(name)) FROM orders")
+    windows = [tree for tree in rendered if isinstance(tree, exp.Window)]
+    # Only sum(), which the window wraps, is rendered with it.
+    assert windows and all(isinstance(window.this, exp.Sum) for window in windows)
+    assert any(isinstance(tree, exp.Lower) for tree in rendered)
 
 
 def test_both_builds_validate_a_plain_query(sqlglot_build):

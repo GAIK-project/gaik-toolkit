@@ -26,7 +26,10 @@ DEFAULT_BASE_URL = "https://api.typesafe.ai"
 DEFAULT_INSTRUCTIONS = "Which label best describes the text?"
 UNKNOWN = "unknown"
 _QUESTION_ID = "label"
+# A .doc goes to DocxParser, which reads a DOCX saved under that name and, after its
+# size check, refuses a Word 97-2003 document with a message saying to save it as .docx.
 _SUPPORTED_SUFFIXES = {".pdf", ".docx", ".doc"}
+_SUPPORTED = ".pdf, .docx (and a DOCX saved as .doc)"
 
 
 def _normalize_classes(classes: Sequence[str] | Mapping[str, str | None]) -> dict[str, str | None]:
@@ -277,7 +280,10 @@ class JevClassifier:
 
         Reads the first ``max_chars`` characters (default 10,000) of each document with
         the PyMuPDF or python-docx parsers. Images are not supported: Jev takes text.
-        Scanned PDFs without a text layer come back as ``"unknown"``.
+        Scanned PDFs without a text layer come back as ``"unknown"``. A Word 97-2003
+        ``.doc`` is not read (a DOCX saved under that name is): DocxParser refuses it
+        with ``FileTypeMismatchError`` (a ``ValueError``) saying to save it as .docx,
+        raised for a single file and kept as the file's ``error`` in a directory.
 
         Args:
             file_or_dir: A single file or a directory of files.
@@ -300,13 +306,9 @@ class JevClassifier:
         else:
             files = sorted(f for f in path.iterdir() if f.suffix.lower() in _SUPPORTED_SUFFIXES)
             if not files:
-                raise ValueError(
-                    f"No supported files in {file_or_dir}. Supported: .pdf, .docx, .doc"
-                )
+                raise ValueError(f"No supported files in {file_or_dir}. Supported: {_SUPPORTED}")
         if path.is_file() and path.suffix.lower() not in _SUPPORTED_SUFFIXES:
-            raise ValueError(
-                f"Unsupported file format: {path.suffix}. Supported: .pdf, .docx, .doc"
-            )
+            raise ValueError(f"Unsupported file format: {path.suffix}. Supported: {_SUPPORTED}")
 
         _normalize_classes(classes)
         results = {}
@@ -334,7 +336,8 @@ class JevClassifier:
                     "probabilities": {},
                     "predicted": UNKNOWN,
                     "model": self.model,
-                    "error": str(e)[:200],
+                    # Room for a long file name and the parser's fix ("save it as .docx").
+                    "error": str(e)[:500],
                 }
         return results
 

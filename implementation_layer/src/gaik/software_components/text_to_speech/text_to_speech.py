@@ -39,6 +39,21 @@ DEFAULT_RESPONSE_FORMAT = "mp3"
 # tts-1 and tts-1-hd (with a dated suffix such as tts-1-hd-1106) and the usual Azure
 # deployment names for them: tts, tts-hd.
 _TTS_1_FAMILY = re.compile(r"tts(?:-1)?(?:-hd)?(?:-\d+)?", re.IGNORECASE)
+# Every speech model takes alloy: Azure's tts and tts-hd take alloy, echo, fable, onyx,
+# nova and shimmer, OpenAI's tts-1 a few more, and gpt-4o-mini-tts all of them and
+# marin and cedar. marin is refused by the tts-1 family.
+_PLAIN_DEFAULT_VOICE = "alloy"
+
+
+def _default_voice(model: str, chosen: bool | None = None) -> str:
+    """The voice used when the caller names none.
+
+    ``marin`` (``DEFAULT_VOICE``) goes only where the instructions go
+    (:func:`_takes_instructions`): a model whose name has ``gpt``, or one the caller
+    said takes them. Any other name, such as an Azure ``tts-hd`` deployment named
+    ``speech-fi``, may be the ``tts-1`` family, which refuses ``marin``: it gets ``alloy``.
+    """
+    return DEFAULT_VOICE if _takes_instructions(model, chosen) else _PLAIN_DEFAULT_VOICE
 
 
 def _takes_instructions(model: str, chosen: bool | None = None) -> bool:
@@ -96,7 +111,9 @@ class TextToSpeech:
     an Azure ``gpt-4o-mini-tts`` deployment named otherwise (:func:`_takes_instructions`).
     ``SpeechSynthesisResult.instructions`` says what was sent. ``speed`` goes to a model
     without instructions always, and to one with them only when it is not 1.0, the
-    default.
+    default. Without a ``voice``, a model that gets the instructions speaks with
+    ``marin`` (``DEFAULT_VOICE``) and any other with ``alloy``, since the ``tts-1``
+    family refuses ``marin`` (:func:`_default_voice`).
     """
 
     def __init__(
@@ -106,7 +123,7 @@ class TextToSpeech:
         use_azure: bool = True,
         model: str | None = None,
         language: Literal["fi", "en"] = DEFAULT_LANGUAGE,
-        voice: str = DEFAULT_VOICE,
+        voice: str | None = None,
         response_format: Literal[
             "mp3", "opus", "aac", "flac", "wav", "pcm"
         ] = DEFAULT_RESPONSE_FORMAT,
@@ -152,7 +169,7 @@ class TextToSpeech:
             supported = ", ".join(SUPPORTED_LANGUAGES)
             raise ValueError(f"Unsupported language '{language}'. Supported languages: {supported}")
         self.language = language
-        self.voice = voice
+        self.voice = voice or _default_voice(self.model, self.send_instructions)
         self.response_format = response_format
         self.speed = speed
         self.default_instructions = default_instructions

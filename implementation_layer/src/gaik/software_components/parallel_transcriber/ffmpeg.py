@@ -419,6 +419,15 @@ def compute_chunk_specs(
         spec.is_last = is_last_chunk
         specs.append(spec)
 
+    if specs:
+        # The last chunk runs to the end. A tail skipped above as too short, or one
+        # under a second past the last whole chunk, is otherwise in no chunk when the
+        # overlap is under 5 s; and no chunk follows the last to share an overlap with.
+        last = specs[-1]
+        last.duration = total_duration - last.actual_start
+        last.overlap_end = 0
+        last.is_last = True
+
     return specs
 
 

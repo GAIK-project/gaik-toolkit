@@ -15,12 +15,16 @@ import json
 import logging
 import math
 import os
+import re
 import subprocess
+import sys
 import tempfile
 import time
+from array import array
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
+from urllib.parse import unquote, urlsplit
 
 REQUIRED_CHECKS = (
     "chat",
@@ -53,6 +57,12 @@ TRANSCRIPTION_MIN_ANCHORS = 3
 TRANSCRIPTION_CONTEXT = "Matti Virtanen"
 # Splits the 12.8-second fixture into two requests, in the pause between the sentences.
 TRANSCRIPTION_CHUNK_SECONDS = 8
+# A synthetic sentence for the text-to-speech check, about two seconds spoken.
+TTS_TEXT = "Tämä on GAIKin julkaisutarkistus."
+TTS_MIN_SECONDS = 1.0
+# Root mean square of the decoded 16-bit samples: about -50 dBFS. Speech is near
+# -20 dBFS (over 3 000); decoded silence is 0.
+TTS_MIN_RMS = 100
 
 
 def backend_config(config: dict, provider: str, backend: str) -> dict:
@@ -296,6 +306,115 @@ def transcription_check(config, transcription_model, budget, work_dir) -> dict:
     }
 
 
+def _mp3_speech(audio: bytes, work_dir: Path) -> tuple[float, float]:
+    """Seconds and loudness (root mean square of the 16-bit samples) of ``audio`` as MP3.
+
+    ffprobe must find an MP3 file with one MP3 audio stream, so another container (WAV,
+    even with MP3 frames inside) or codec (AAC) gives (0.0, 0.0). The decode forces the
+    MP3 demuxer as well, so bytes that only start like an MP3 decode to nothing.
+    """
+    from gaik.software_components.input_limits import media_input_args
+    from pydub import AudioSegment
+
+    path = Path(work_dir) / "speech.mp3"
+    path.write_bytes(audio)
+    probed = subprocess.run(
+        [
+            "ffprobe",
+            "-v",
+            "error",
+            "-show_entries",
+            "format=format_name:stream=codec_name,codec_type",
+            "-of",
+            "json",
+            *media_input_args(path),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    if probed.returncode != 0:
+        return 0.0, 0.0
+    info = json.loads(probed.stdout)
+    audio_codecs = [
+        stream.get("codec_name")
+        for stream in info.get("streams", [])
+        if stream.get("codec_type") == "audio"
+    ]
+    if info.get("format", {}).get("format_name") != "mp3" or audio_codecs != ["mp3"]:
+        return 0.0, 0.0
+    decoded = subprocess.run(
+        [
+            AudioSegment.converter,
+            "-nostdin",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-f",
+            "mp3",
+            *media_input_args(path),
+            "-vn",
+            "-f",
+            "s16le",
+            "-ac",
+            "1",
+            "-ar",
+            "16000",
+            "-",
+        ],
+        capture_output=True,
+        timeout=60,
+    )
+    if decoded.returncode != 0 or not decoded.stdout:
+        return 0.0, 0.0
+    samples = array("h", decoded.stdout)
+    if sys.byteorder == "big":
+        samples.byteswap()
+    rms = math.sqrt(sum(sample * sample for sample in samples) / len(samples))
+    # 16-bit mono samples at 16 kHz: 32 000 bytes a second.
+    return len(decoded.stdout) / 32_000, rms
+
+
+def _endpoint_deployment(url: str) -> str | None:
+    """The deployment an Azure ``.../deployments/{name}/audio/speech`` URL names, or None.
+
+    The URL is read as requests sends it: requests decodes escaped letters first, so
+    ``d%65ployments`` reaches Azure as ``deployments``.
+    """
+    from requests.utils import requote_uri
+
+    match = re.search(r"/deployments/([^/]+)/", urlsplit(requote_uri(url)).path)
+    return unquote(match.group(1)) if match else None
+
+
+def tts_check(config, tts_model, budget, work_dir) -> dict:
+    """Speak a synthetic sentence with a TextToSpeech built without a voice, as a user
+    builds it, and check that it came back as an MP3 file that decodes to sound, not
+    silence (ffprobe and ffmpeg, as for the transcription check). Azure also needs
+    TTS_ENDPOINT, the speech URL of the ``tts_model`` deployment: Azure answers from
+    the deployment in the URL, so a URL that names another one fails. Returns a
+    sanitized observation, without the audio."""
+    from gaik.software_components.text_to_speech import TextToSpeech
+
+    speaker = TextToSpeech(api_config=config, model=tts_model)
+    if speaker.api_config.get("use_azure"):
+        deployment = _endpoint_deployment(speaker._azure_tts_endpoint() or "")
+        if deployment is not None and deployment.lower() != tts_model.lower():
+            raise AssertionError("TTS_ENDPOINT names another deployment than the TTS model")
+    budget.count()
+    result = speaker.synthesize(TTS_TEXT)
+    seconds, rms = _mp3_speech(result.audio_bytes, work_dir)
+    if seconds < TTS_MIN_SECONDS:
+        raise AssertionError("TextToSpeech did not return MP3 speech")
+    if rms < TTS_MIN_RMS:
+        raise AssertionError("TextToSpeech returned silence")
+    return {
+        "voice": result.voice,
+        "instructions_sent": result.instructions is not None,
+        "audio_seconds": round(seconds, 1),
+    }
+
+
 def smoke_config(provider: str, model: str, timeout: float, backend: str = "native") -> dict:
     """The config the smoke test runs with.
 
@@ -356,6 +475,9 @@ def run_smoke(args) -> dict:
         "authenticated_live": False,
         "ok": False,
     }
+    if not args.tts_model:
+        # No speech model or deployment was named, so this run certifies no TextToSpeech.
+        result["tts"] = "not configured"
 
     def check(name, operation):
         started = time.monotonic()
@@ -572,6 +694,17 @@ def run_smoke(args) -> dict:
 
             check("transcription", transcription)
             result["transcription_model"] = args.transcription_model
+
+        if args.tts_model:
+
+            def tts():
+                with tempfile.TemporaryDirectory(prefix="gaik-release-tts-") as temp:
+                    result["tts_observation"] = tts_check(
+                        native_config, args.tts_model, client.budget, Path(temp)
+                    )
+
+            check("tts", tts)
+            result["tts_model"] = args.tts_model
         result["ok"] = all(result["checks"].get(name, {}).get("ok") for name in REQUIRED_CHECKS)
     except Exception:
         # The failed check already records a sanitized diagnostic. Never print
@@ -599,6 +732,11 @@ def main() -> int:
     parser.add_argument(
         "--transcription-model",
         help="Transcription model or Azure deployment; adds the transcription check",
+    )
+    parser.add_argument(
+        "--tts-model",
+        help="Text-to-speech model or Azure deployment name (Azure also needs TTS_ENDPOINT); "
+        "adds the tts check",
     )
     parser.add_argument("--timeout", type=float, default=180)
     parser.add_argument("--max-calls", type=int, default=24)

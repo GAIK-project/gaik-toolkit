@@ -32,7 +32,6 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated, Literal, Union, get_args, get_origin
 
-from openai import APIError, APITimeoutError, RateLimitError
 from pydantic import (
     BaseModel,
     BeforeValidator,
@@ -59,7 +58,7 @@ from gaik.software_components.llm.base import ProviderClient
 from gaik.software_components.llm.blocked import checked_openai
 from gaik.software_components.llm.factory import build_compat_client
 from gaik.software_components.llm.parameters import _accepts_effort_none, normalize_chat_kwargs
-from gaik.software_components.llm.retries import is_transient_error
+from gaik.software_components.llm.retries import with_retries
 
 # -----------------------------------------------------------------------------
 # Setup
@@ -78,22 +77,30 @@ SYSTEM_PARSER = (
 
 
 def _with_retries(call, tries: int = 4):
-    invalid_outputs = 0
-    for i in range(tries):
-        try:
-            return call()
-        except ValidationError:
-            # Strict schemas cannot express every local rule (e.g. a non-empty
-            # enum or unique field names), so a sampled answer occasionally fails
-            # them. Ask once more before giving up.
-            invalid_outputs += 1
-            if invalid_outputs > 1 or i == tries - 1:
-                raise
-        except (RateLimitError, APITimeoutError, APIError) as error:
-            # A refused request (a 400 such as a content filter) is refused again.
-            if i == tries - 1 or not is_transient_error(error):
-                raise
-            time.sleep(2**i)  # backoff
+    """Return ``call()``, trying up to ``tries`` times in all.
+
+    A transient failure (429, 5xx, a timeout, a lost connection) is tried again by
+    ``llm.retries.with_retries``; a refused request is raised at once. Strict schemas
+    cannot express every local rule (e.g. a non-empty enum or unique field names), so
+    a sampled answer occasionally fails them: such an answer is asked for once more.
+    """
+    calls = 0
+
+    def counted():
+        nonlocal calls
+        calls += 1
+        return call()
+
+    try:
+        return with_retries(counted, tries=tries)
+    except ValidationError:
+        if calls >= tries:
+            raise
+        # The waits go on from where they were (2, 4 s after one used try), not from 1 s.
+        used = calls
+        return with_retries(
+            counted, tries=tries - used, sleep=lambda seconds: time.sleep(seconds * 2**used)
+        )
 
 
 class _ParsedMessage:

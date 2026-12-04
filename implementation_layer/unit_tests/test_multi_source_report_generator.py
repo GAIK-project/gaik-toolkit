@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import inspect
 import json
+import sys
 from pathlib import Path
 
 import pytest
@@ -229,6 +230,124 @@ def test_xlsx_helper_skips_or_parses(tmp_path):
     wb.save(str(xlsx_path))
     md = msrg._xlsx_to_markdown(xlsx_path)
     assert "| h1 | h2 |" in md
+
+
+def test_xlsx_helper_reads_rows_past_a_stale_stated_size(tmp_path):
+    from zipfile import ZIP_DEFLATED, ZipFile
+
+    openpyxl = pytest.importorskip("openpyxl")
+
+    source = tmp_path / "source.xlsx"
+    wb = openpyxl.Workbook()
+    for row in [["Item", "Cost"], *[[f"Item {n}", n] for n in range(1, 6)]]:
+        wb.active.append(row)
+    wb.save(str(source))
+    # The sheet states its size as "A1" (<dimension ref>), as some writers leave it.
+    path = tmp_path / "stale.xlsx"
+    with ZipFile(source) as src, ZipFile(path, "w", ZIP_DEFLATED) as dst:
+        for item in src.infolist():
+            contents = src.read(item.filename)
+            if item.filename == "xl/worksheets/sheet1.xml":
+                text = contents.decode("utf-8")
+                start = text.index('<dimension ref="') + len('<dimension ref="')
+                contents = (text[:start] + "A1" + text[text.index('"', start) :]).encode()
+            dst.writestr(item, contents)
+
+    md = msrg._xlsx_to_markdown(path)
+
+    assert "| Item | Cost |" in md
+    assert all(f"| Item {n} | {n} |" in md for n in range(1, 6))
+
+
+def test_xlsx_helper_closes_the_workbook_when_a_sheet_fails(monkeypatch, tmp_path):
+    openpyxl = pytest.importorskip("openpyxl")
+    from openpyxl.worksheet._read_only import ReadOnlyWorksheet
+
+    path = tmp_path / "book.xlsx"
+    wb = openpyxl.Workbook()
+    wb.active.append(["Item", "Cost"])
+    wb.save(str(path))
+    opened = []
+    real_load = openpyxl.load_workbook
+
+    def recording_load(*args, **kwargs):
+        workbook = real_load(*args, **kwargs)
+        opened.append(workbook)
+        return workbook
+
+    def failing_rows(*args, **kwargs):
+        raise RuntimeError("sheet cannot be read")
+
+    monkeypatch.setattr(openpyxl, "load_workbook", recording_load)
+    monkeypatch.setattr(ReadOnlyWorksheet, "_cells_by_row", failing_rows)
+
+    with pytest.raises(RuntimeError, match="sheet cannot be read"):
+        msrg._xlsx_to_markdown(path)
+
+    assert len(opened) == 1 and opened[0]._archive.fp is None
+    path.unlink()  # The caller's cleanup works, on Windows too.
+
+
+def _record_pdf_opens(monkeypatch, tmp_path):
+    fitz = pytest.importorskip("fitz")
+    path = tmp_path / "sample.pdf"
+    with fitz.open() as document:
+        document.new_page().insert_text((20, 20), "Sample report")
+        document.save(path)
+    opened = []
+    real_open = fitz.open
+
+    def recording_open(*args, **kwargs):
+        document = real_open(*args, **kwargs)
+        opened.append(document)
+        return document
+
+    monkeypatch.setattr(fitz, "open", recording_open)
+    return fitz, path, opened
+
+
+def test_sample_pdf_is_read_and_closed(monkeypatch, tmp_path):
+    pytest.importorskip("pymupdf4llm")
+    _, path, opened = _record_pdf_opens(monkeypatch, tmp_path)
+
+    assert "Sample report" in msrg._extract_sample_pdf(path)
+    assert len(opened) == 1 and opened[0].is_closed
+
+
+@pytest.mark.parametrize("with_pymupdf4llm", [True, False])
+def test_sample_pdf_is_closed_when_a_page_fails(monkeypatch, tmp_path, with_pymupdf4llm):
+    fitz, path, opened = _record_pdf_opens(monkeypatch, tmp_path)
+
+    def failing_page(*args, **kwargs):
+        raise RuntimeError("page cannot be read")
+
+    if with_pymupdf4llm:
+        pymupdf4llm = pytest.importorskip("pymupdf4llm")
+        monkeypatch.setattr(pymupdf4llm, "to_markdown", failing_page)
+    else:
+        monkeypatch.setitem(sys.modules, "pymupdf4llm", None)  # import raises ImportError
+        monkeypatch.setattr(fitz.Page, "get_text", failing_page)
+
+    with pytest.raises(RuntimeError, match="page cannot be read"):
+        msrg._extract_sample_pdf(path)
+
+    assert len(opened) == 1 and opened[0].is_closed
+    path.unlink()  # The caller's cleanup works, on Windows too.
+
+
+def test_sample_pdf_falls_back_to_plain_text_when_pymupdf4llm_lacks_a_backend(
+    monkeypatch, tmp_path
+):
+    pymupdf4llm = pytest.importorskip("pymupdf4llm")
+    _, path, opened = _record_pdf_opens(monkeypatch, tmp_path)
+
+    def missing_backend(*args, **kwargs):
+        raise ImportError("an optional layout backend is not installed")
+
+    monkeypatch.setattr(pymupdf4llm, "to_markdown", missing_backend)
+
+    assert msrg._extract_sample_pdf(path) == "Sample report"
+    assert len(opened) == 1 and opened[0].is_closed
 
 
 # ---------------------------------------------------------------------------

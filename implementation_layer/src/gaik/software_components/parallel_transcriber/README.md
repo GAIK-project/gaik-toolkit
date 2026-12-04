@@ -174,7 +174,7 @@ All parameters with sensible defaults. Key fields:
 | Parameter | Default | Description |
 |-----------|---------|-------------|
 | `chunk_duration_minutes` | 20 | Nominal chunk length |
-| `chunk_overlap_seconds` | 15.0 | Overlap between adjacent chunks |
+| `chunk_overlap_seconds` | 15.0 | Overlap between adjacent chunks, 0 or more |
 | `transcription_workers` | 3 | Parallel API calls (Whisper) |
 | `ffmpeg_split_workers` | 3 | Parallel FFmpeg encode processes |
 | `response_format` | `"srt"` | Output format (srt/vtt/text/json) |
@@ -235,7 +235,7 @@ result = transcriber.transcribe(
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `CHUNK_DURATION_MINUTES` | 20 | Nominal chunk length (minutes) |
-| `CHUNK_OVERLAP_SECONDS` | 15.0 | Overlap between adjacent chunks |
+| `CHUNK_OVERLAP_SECONDS` | 15.0 | Overlap between adjacent chunks, 0 or more |
 | `MAX_SINGLE_FILE_MB` | 24.0 | Max file size before chunking |
 | `GPT4O_CHUNK_DURATION_MINUTES` | 23 | Chunk length for GPT-4o (25 min API limit − 2 min margin) |
 | `TRANSCRIPTION_WORKERS` | 3 | Parallel API calls (Whisper) |

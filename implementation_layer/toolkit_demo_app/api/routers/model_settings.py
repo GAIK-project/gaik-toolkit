@@ -10,7 +10,6 @@ try:
     from utils.model_allow_list import (
         chat_models,
         offered_to,
-        transcriber_models,
         transcription_models,
     )
     from utils.model_settings import request_model_settings
@@ -19,7 +18,6 @@ except ImportError:
     from api.utils.model_allow_list import (
         chat_models,
         offered_to,
-        transcriber_models,
         transcription_models,
     )
     from api.utils.model_settings import request_model_settings
@@ -53,8 +51,7 @@ async def list_server_models(request: Request):
     ``allowed`` is false for a team-only model when the user is not on the team.
     ``report_models`` are the names the report demos' model fields accept (Source
     Normalizer, Report Writer, Knowledge Curator and Synthesis), from the lists their
-    routes check, without the team-only ones outside the team; ``transcriber`` those of
-    ``transcription`` that gaik's Transcriber runs, which Report Writer v1 takes.
+    routes check, without the team-only ones outside the team.
     """
     staff = is_staff(request.scope)
     models = server_models()
@@ -87,7 +84,6 @@ async def list_server_models(request: Request):
         "report_models": {
             "chat": offered_to(chat_models()),
             "transcription": offered_to(transcription_models()),
-            "transcriber": offered_to(transcriber_models()),
         },
         "models": [
             {

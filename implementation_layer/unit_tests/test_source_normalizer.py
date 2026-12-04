@@ -319,6 +319,88 @@ def test_save_load_round_trip(tmp_path):
     assert NormalizedSources.load(tmp_path / "out") == sources
 
 
+def test_load_reads_files_saved_with_a_utf8_byte_order_mark(tmp_path):
+    sources = SourceNormalizer().normalize([_text(tmp_path / "notes.txt", "Ääni ja kuva.")])
+    paths = sources.save(tmp_path / "out")
+    for path in paths.values():  # As an editor that writes a byte order mark saves them.
+        path.write_text(path.read_text(encoding="utf-8"), encoding="utf-8-sig")
+
+    assert NormalizedSources.load(tmp_path / "out") == sources
+
+
+@pytest.mark.parametrize("encoding", ["utf-8", "utf-8-sig", "utf-16", "utf-32", "cp1252"])
+def test_text_files_are_read_in_their_own_encoding(tmp_path, encoding):
+    path = tmp_path / "notes.txt"
+    path.write_bytes("Pääkäyttäjän muistio: “Åke” – café €120.".encode(encoding))
+
+    text = SourceNormalizer().normalize([path]).get("notes.txt").text
+
+    assert text == "Pääkäyttäjän muistio: “Åke” – café €120."
+
+
+@pytest.mark.parametrize(
+    ("prefix", "damage", "byte"),
+    [
+        (b"", b"\xff", 27),  # a stray byte
+        (b"", b"\xe2\x82", 27),  # a truncated last "€"
+        (b"", b"\x80", 27),  # a "€" pasted from a cp1252 file
+        (b"\xef\xbb\xbf", b"\xff", 30),  # the same with a byte order mark
+    ],
+)
+def test_utf8_text_with_a_damaged_byte_raises(tmp_path, prefix, damage, byte):
+    path = tmp_path / "notes.txt"
+    path.write_bytes(prefix + "Pääkäyttäjän muistio: ".encode() + damage)
+
+    with pytest.raises(
+        ValueError,
+        match=rf"notes\.txt: the content is UTF-8 with a byte that is no UTF-8 \(byte {byte}\)",
+    ):
+        SourceNormalizer().normalize([path])
+
+
+def test_utf8_text_with_a_letter_cp1252_lacks_and_a_damaged_byte_raises_as_damaged_utf8(
+    tmp_path,
+):
+    # Too few letters to pass as mostly UTF-8, yet no cp1252 either ("ā" is C4 81).
+    path = tmp_path / "notes.txt"
+    path.write_bytes("Krāslava, Pärnu ".encode() + b"\xe2\x82")
+
+    with pytest.raises(
+        ValueError,
+        match=r"notes\.txt: the content is UTF-8 with a byte that is no UTF-8 \(byte 18\)",
+    ):
+        SourceNormalizer().normalize([path])
+
+
+def test_a_utf8_byte_order_mark_is_taken_before_a_guess_at_utf16(tmp_path):
+    # UTF-16-looking content (every other byte NUL) after a UTF-8 mark is still UTF-8,
+    # and its stray byte is damage, not a reason to read it as UTF-16.
+    path = tmp_path / "notes.txt"
+    path.write_bytes(b"\xef\xbb\xbf" + "Katto kunnossa".encode("utf-16-le") + b"\xff")
+
+    with pytest.raises(ValueError, match=r"notes\.txt: the content is UTF-8 with a byte"):
+        SourceNormalizer().normalize([path])
+
+
+def test_cp1252_text_whose_accent_and_symbol_form_a_utf8_pair_is_read_as_cp1252(tmp_path):
+    path = tmp_path / "notes.txt"
+    path.write_bytes("CAFÉ™ ja ROSÉ™: 4 €.".encode("cp1252"))
+
+    assert SourceNormalizer().normalize([path]).get("notes.txt").text == "CAFÉ™ ja ROSÉ™: 4 €."
+
+
+@pytest.mark.parametrize("ending", ["\r\n", "\r"])
+def test_text_file_line_ends_survive_save_and_load(tmp_path, ending):
+    path = tmp_path / "notes.md"
+    path.write_bytes(ending.join(["- one", "- two", ""]).encode("utf-8"))
+
+    sources = SourceNormalizer().normalize([path])
+    sources.save(tmp_path / "out")
+
+    assert sources.get("notes.md").text == "- one\n- two\n"
+    assert NormalizedSources.load(tmp_path / "out") == sources
+
+
 @pytest.mark.parametrize("bad_id", ["../x", "a/b", r"a\b", ".hidden", ".."])
 def test_source_id_cannot_leave_the_folder(bad_id):
     with pytest.raises(ValueError, match="id"):

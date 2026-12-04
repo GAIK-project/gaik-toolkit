@@ -15,10 +15,8 @@ from __future__ import annotations
 
 import logging
 import re
-import time
 from typing import Any
 
-from openai import APIError, APITimeoutError, RateLimitError
 
 try:
     import psycopg
@@ -34,7 +32,7 @@ from gaik.software_components.llm.blocked import checked_openai
 from gaik.software_components.llm.config import get_llm_config
 from gaik.software_components.llm.factory import build_compat_client
 from gaik.software_components.llm.parameters import normalize_chat_kwargs
-from gaik.software_components.llm.retries import is_transient_error
+from gaik.software_components.llm.retries import with_retries
 from gaik.software_components.source_material import SourceMaterial, source_material_messages
 
 from .introspection import introspect_schema
@@ -167,19 +165,6 @@ def _connect_reason(exc: BaseException) -> str:
             sqlstate = getattr(exc, "sqlstate", None)
             return f"{reason} (SQLSTATE {sqlstate})" if sqlstate else reason
     return _db_error(exc)
-
-
-def _with_retries(call: Any, *, tries: int = 4) -> Any:
-    """Retry an LLM call on transient API errors with exponential backoff."""
-    for attempt in range(tries):
-        try:
-            return call()
-        except (RateLimitError, APITimeoutError, APIError) as error:
-            # A refused request (a 400 such as a content filter) is refused again.
-            if attempt == tries - 1 or not is_transient_error(error):
-                raise
-            time.sleep(2**attempt)
-    raise RuntimeError("_with_retries: loop terminated without return or raise")
 
 
 def _unique_column_names(names: list[str]) -> list[str]:
@@ -482,7 +467,7 @@ class PostgresAgent:
         messages = source_material_messages(_SQL_SYSTEM_PROMPT, user_prompt)
 
         if isinstance(client, ProviderClient):
-            parsed = _with_retries(
+            parsed = with_retries(
                 lambda: client.chat_parsed(
                     messages=messages,
                     response_format=GeneratedSQL,
@@ -490,7 +475,7 @@ class PostgresAgent:
                 )
             )
         else:
-            response = _with_retries(
+            response = with_retries(
                 lambda: checked_openai(client).beta.chat.completions.parse(
                     model=self._model,
                     messages=messages,
@@ -663,14 +648,14 @@ class PostgresAgent:
         messages = source_material_messages(system_prompt, user_prompt)
 
         if isinstance(client, ProviderClient):
-            response = _with_retries(
+            response = with_retries(
                 lambda: client.chat(
                     messages=messages, model=self._model, **self._temperature_kwargs()
                 )
             )
             return (response.text or "").strip() if response else ""
 
-        response = _with_retries(
+        response = with_retries(
             lambda: checked_openai(client).chat.completions.create(
                 model=self._model, messages=messages, **self._openai_kwargs()
             )

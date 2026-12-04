@@ -67,7 +67,7 @@ to turn a sample report into Markdown.
 | `.pdf` | `pdf` | `PyMuPDFParser` | Text layer with a `[Page N]` line before each page |
 | `.docx` | `docx` | `DocxParser` | Headings as `#` headings, paragraphs and tables in document order |
 | `.xlsx`, `.csv` | `spreadsheet` | `SpreadsheetParser` | A Markdown table per sheet with a `Row` column of source row numbers |
-| `.txt`, `.md` | `text` | `text` | The file as UTF-8 |
+| `.txt`, `.md` | `text` | `text` | The file as UTF-8, UTF-16, UTF-32 (with a byte order mark) or Windows-1252, with LF line ends. UTF-8 with a damaged byte raises when its other characters show it is UTF-8; a file with few non-ASCII letters may be read as Windows-1252 instead |
 | `.mp3`, `.wav`, `.m4a`, `.ogg`, `.flac`, `.webm`, `.mp4`, `.mpeg`, `.mpga` | `audio` | `Transcriber` | Raw transcript (needs a config) |
 | `.png`, `.jpg`, `.jpeg`, `.webp` | `image` | `VisionParser` | Markdown description (needs a config) |
 
