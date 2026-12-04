@@ -5,6 +5,9 @@ description: >-
   evaluation_layer/eval_methods/{component}_eval/ (README + optional script stubs)
   and guidance_layer/website/content/docs/evaluation-layer/{component}-eval.mdx
   (full user-facing page). Also updates index.mdx and meta.json to register the new page.
+  Use when the user asks to document how a component is evaluated (metrics, method,
+  results, error analysis) or to promote a Coming Soon evaluation stub. Documents
+  results the user supplies; it does not run evaluations.
 argument-hint: "[component-name] [evaluation context: metrics, results, methodology, error analysis, use cases]"
 ---
 

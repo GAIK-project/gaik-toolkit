@@ -56,7 +56,7 @@ def main() -> None:
     }
     transcriber_ctor = {
         "output_dir": "./",
-        "compress_audio": True,  # (Optional) for compressing large audios (uses FFMPEG)
+        "compress_audio": True,  # Accepted for backward compatibility; the Transcriber ignores it
         "enhanced_transcript": True,
     }
     transcribe_options = {

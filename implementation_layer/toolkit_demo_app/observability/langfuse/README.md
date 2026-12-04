@@ -2,7 +2,10 @@
 
 > **Removed on 2026-11-04.** The pilot received no traces after 2026-10-01, so its
 > Rahti resources, database and secrets were deleted and the demo API's `LANGFUSE_*`
-> variables removed. This folder stays as the recipe to set it up again.
+> variables removed. The wizard's tracing adapter (`api/utils/wizard_tracing.py`), its
+> settings and the recording checkbox went too (commit `2e0a8272`), so the sections below
+> describe the pilot as it ran. This folder stays as the recipe to set it up again; the
+> adapter has to come back from git history first.
 
 An optional pilot for `/solution-wizard`. Other demos and GAIK Ops keep their existing
 behavior. Infrastructure lives beside the demo so its setup and instrumentation can
@@ -29,7 +32,7 @@ flowchart TD
 1. The browser sends the recording choice with the first user message. The API keeps
    that choice for the session; server-side tracing must also be configured and enabled.
 2. The [API route](../../api/routers/solution_wizard.py) creates one trace per user
-   turn. The [adapter](../../api/utils/wizard_tracing.py) observes the Claude Agent
+   turn. The adapter (`api/utils/wizard_tracing.py`, removed) observes the Claude Agent
    SDK/CLI stream and adds child observations for model generations and tools.
 3. The Langfuse SDK masks known credentials, bounds the recorded content and exports
    observations in background batches to `http://langfuse-pilot:3000`. In the dashboard,
@@ -50,9 +53,9 @@ script loads them into the API from the server-side `gaik-demo-langfuse` Secret.
 4. In project **Solution Wizard pilot**, open **Tracing** or **Sessions**. A session
    groups user turns; each turn contains streamed model generations and tool activity.
 
-The CSC pilot dashboard is <https://langfuse-pilot.2.rahtiapp.fi>. Account signup is
-disabled. The administrator credentials are provisioned privately, independently of
-the demo login; no credentials or SDK keys belong in the browser or this repository.
+Account signup on the pilot dashboard was disabled. The administrator credentials are
+provisioned privately, independently of the demo login; no credentials or SDK keys
+belong in the browser or this repository.
 
 ## Recorded information and limits
 

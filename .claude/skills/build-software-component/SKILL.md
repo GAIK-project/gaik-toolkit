@@ -1,16 +1,15 @@
 ---
 name: build-software-component
 description: >-
-  Creates a new GAIK software component as an installable Python package.
-  Accepts context from URLs, external codebases, or plain descriptions.
-  Produces an implementation plan for user review, then executes the plan:
-  creates component files, updates pyproject.toml, installs the package,
-  and verifies with import smoke tests. For the full release-ready flow
-  (more examples, docs, demo app integration, PyPI release tag) delegates
-  to the gaik-add-examples skill instead of duplicating that workflow.
+  Creates a new GAIK software component under
+  implementation_layer/src/gaik/software_components/ as an installable extra.
   Use when the user asks to create, build, or add a new GAIK software
   component, wrap a library, or turn a codebase or API into a reusable
-  installable package.
+  installable component. Accepts context from URLs, external codebases, or
+  plain descriptions; writes a plan for the user to approve, then creates the
+  component files, updates pyproject.toml, installs the extra and runs import
+  smoke tests. Not for fixes to existing components; examples, docs, demo app
+  integration and the PyPI release are the gaik-add-examples skill.
 argument-hint: "[context: URLs, paths, PyPI package names, or description]"
 ---
 
@@ -134,8 +133,8 @@ Let `<dir>` be:
      `component_name` string to `__all__`.
    - **Nested:** edit `software_components/<category>/__init__.py` — add a
      `try/except ImportError: pass` guard that imports and `__all__.extend(...)`
-     the public classes (see `parsers/__init__.py:81-87` for the canonical
-     pattern). Do **not** touch the top-level `software_components/__init__.py`.
+     the public classes (the `MultimodalParser` block in `parsers/__init__.py` is
+     the canonical pattern). Do **not** touch the top-level `software_components/__init__.py`.
 7. Create the example at
    `implementation_layer/examples/software_components/<component_name>/<component_name>_example.py`
    (top-level) or
@@ -192,7 +191,7 @@ Before tagging (this is the build-side addition to the checklist in
 - [ ] `pyproject.toml` optional extra added (and named consistently).
 - [ ] Parent `__init__.py` (top-level or category) updated to list the
       component.
-- [ ] Local tests pass (`uv run pytest`).
+- [ ] Local tests pass (`uv sync --all-extras --python 3.12`, then `uv run pytest -m "not llm"`).
 
 ## Hard rules
 

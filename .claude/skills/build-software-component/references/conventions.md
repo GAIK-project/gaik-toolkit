@@ -142,7 +142,7 @@ Every component gets its own entry under `[project.optional-dependencies]`:
 
 Rules:
 - **Extra name** is hyphenated, lowercase, descriptive
-  (`doc-classifier`, `enhance-transcript`, `parallel-transcriber`).
+  (`jev-classifier`, `enhance-transcript`, `parallel-transcriber`).
 - **Import name** (used in `software_components/__init__.py` `__all__`) is
   snake_case and matches the directory (`doc_classifier`, `enhance_transcript`).
 - **Empty list (`[]`) is valid** for components that only need the core
@@ -172,7 +172,7 @@ When the component is a variant of an existing category, it lives at
 
 Use the existing `try/except ImportError: pass` guard pattern in that category's
 `__init__.py` to keep heavy optional deps opt-in. Canonical example:
-`parsers/__init__.py:81-87`:
+the `MultimodalParser` block in `parsers/__init__.py`:
 
 ```python
 # Multi-provider PDF parsing (requires anthropic, google-auth, markdown-it-py)

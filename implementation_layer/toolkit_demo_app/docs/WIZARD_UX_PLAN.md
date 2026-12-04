@@ -91,38 +91,16 @@ when the model omits the block.
 
 ## SEPARATE FROM UX, BUT OUTSTANDING
 
-### 7. Local dev on Windows cannot run the wizard — FIXED
-Not a Windows limitation: **`--reload` was the cause.** Uvicorn picks
-`SelectorEventLoop` whenever `use_subprocess` is true (`--reload` or
-`--workers`), and on Windows that loop cannot create subprocesses at all — so
-`ClaudeSDKClient.connect()`, which spawns the bundled Claude CLI, failed with
-`NotImplementedError`. The same code worked with `--reload` removed, which is
-why it "used to work".
-
-`api/loop_factory.py` forces `ProactorEventLoop` on Windows and is wired into
-`dev:api` / `dev:all` via `--loop`. Verified locally: reload watcher fires,
-`/wizard/start` succeeds, and the wizard still works after a reload cycle.
-Production is unaffected — the Dockerfile CMD has no `--loop` and no `--reload`.
-
 ### 8. Non-reproducing 404 on `/wizard/files/{id}`
 Seen once on 2026-08-03 09:14. The endpoint behaves correctly when probed
 directly, the frontend swallows the error, and later sessions on the same build
 returned 200 for the same call. Leave it; if it recurs, log the session id at
 creation and at each lookup so the two can be compared.
 
-### 9. `audit_registry.py --strict` is permanently red
-Nine `parity` findings and one `new` finding are deliberate design decisions
-(module-internal building blocks; a provider layer), but there is no way to
-acknowledge them, so `--strict` always exits 1 and cannot gate anything.
-**Do:** add an `acknowledged.json` next to the registries listing
-`{category, component, reason}`, and have `--strict` ignore matching findings.
-Then wire it into CI.
-
-### 10. Sonnet 5 upgrade has a hidden gotcha
-The wizard runs `claude-sonnet-4-6` (set via `ANTHROPIC_DEFAULT_SONNET_MODEL` in
-the Rahti secret; Claude Agent SDK on Microsoft Foundry). Moving to
-`claude-sonnet-5` is a one-env-var change, **but** Sonnet 5 defaults
-`thinking.display` to `"omitted"` where 4.6 defaults to `"summarized"` — the
-Reasoning panel would silently go blank. Fix that in the same change, confirm
-the model is deployed in the Foundry resource, and expect ~30% more tokens per
-run from the new tokenizer at the same sticker price.
+### 10. Check the Reasoning panel on Sonnet 5.x
+The router's default model is now `claude-sonnet-5-5` (`DEFAULT_MODEL` in
+`api/routers/solution_wizard.py`; `ANTHROPIC_MODEL` or
+`ANTHROPIC_DEFAULT_SONNET_MODEL` override it). Sonnet 5 defaults
+`thinking.display` to `"omitted"` where 4.6 defaulted to `"summarized"`, and the
+router sets no display option, so the Reasoning panel can stay blank. Check it on
+the deployed model and set the option if it is.

@@ -49,9 +49,11 @@ This repo is public: never commit machine-local paths, usernames or secret-store
   `uv run pytest implementation_layer/solution_wizard/tests -m "not llm" -q` (as CI runs
   it; without the marker filter one test starts the real Claude Code CLI).
 - Components with real providers: the `component-check` skill
-  (`.claude/skills/component-check/`) runs the schema generator, extractor and vision
-  extractor on synthetic invoices with each provider whose keys it gets, and can have
-  Claude Code, Codex or Antigravity judge the outputs on their own subscription login.
+  (`.claude/skills/component-check/`) runs the schema generator, extractor, vision
+  extractor, RAG pipeline, tabular agent and vision parser on synthetic invoices with
+  each provider whose keys it gets (RAG only where the provider has an embeddings API,
+  so not on Anthropic), and can have Claude Code, Codex or Antigravity judge the
+  outputs on their own subscription login.
   Before a tag, `gh workflow run live-smoke.yml -f providers=azure` runs it with the
   release smoke checks on a branch; it is not the release gate.
 - Workflows: actions are pinned to commit SHAs with a version comment, checkouts set
@@ -247,10 +249,10 @@ expected.
   on that complete workflow succeeding. Do not tag, upload to PyPI, or deploy the
   demo until the applicable certification passes. Keep credentials, raw provider
   errors, and personal documents out of reports; use the synthetic fixtures.
-- The same release job then runs the `component-check` skill on Azure (schema generator,
-  extractor and vision extractor on its synthetic invoices); a failed case blocks the
-  publish like the certification does. Run it, or `gh workflow run live-smoke.yml`, before
-  tagging so that the tag does not find a failure first.
+- The same release job then runs the `component-check` skill on Azure (every case in its
+  `cases.json`); a failed case blocks the publish like the certification does. Run it,
+  or `gh workflow run live-smoke.yml`, before tagging so that the tag does not find a
+  failure first.
 - Once the release is on PyPI, bump the demo's gaik pin in
   `implementation_layer/toolkit_demo_app/api/requirements.txt` and rewrite its lock
   (`scripts/lock_api_requirements.sh`). From the release PR, which sets

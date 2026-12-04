@@ -21,7 +21,7 @@ Literal templates for every file the skill creates or edits. Replace
 - `{{ComponentTitle}}` — human-readable title, e.g. `Document Classifier`.
 - `{{MainClassName}}` — PascalCase class name, e.g. `DocumentClassifier`.
 - `{{one_line_description}}` — single sentence describing the component.
-- `{{extra_name}}` — hyphenated extras name, e.g. `doc-classifier`.
+- `{{extra_name}}` — hyphenated extras name, e.g. `classifier` (the extra of `doc_classifier`).
 - `{{usage_snippet}}` — a minimal working code snippet.
 - `{{method_name}}` — the main public method name.
 - `{{dep_pins}}` — list of pinned dependency strings (may be empty).
@@ -210,7 +210,7 @@ instance = {{MainClassName}}(config=config)
 result = instance.{{method_name}}(...)
 ```
 
-See the [example](../../examples/software_components/{{component_name}}/{{component_name}}_example.py)
+See the [example](../../../../examples/software_components/{{component_name}}/{{component_name}}_example.py)
 for a complete working script.
 
 ---
@@ -226,8 +226,14 @@ for a complete working script.
 
 ## License
 
-MIT - see [LICENSE](../../../../LICENSE)
+MIT - see [LICENSE](../../../../../LICENSE)
 ```
+
+Both relative links are for a top-level component. For a nested component
+(`software_components/<category>/<component_name>/`) the example is
+`demo_<component_name>.py` in the category's examples folder, so link
+`../../../../../examples/software_components/<category>/demo_<component_name>.py`
+and `../../../../../../LICENSE`.
 
 ---
 
@@ -311,7 +317,8 @@ __all__ = [
     "config",
     "extractor",
     # ... other entries ...
-    "agents",
+    "source_material",
+    "fields_to_docx",
 ]
 ```
 
@@ -322,7 +329,8 @@ __all__ = [
     "config",
     "extractor",
     # ... other entries ...
-    "agents",
+    "source_material",
+    "fields_to_docx",
     "{{component_name}}",
 ]
 ```
@@ -353,7 +361,7 @@ except ImportError:
 If the component exports more than one public name (e.g. main class plus a
 result dataclass), include them all in the import and the `__all__.extend(...)`.
 
-Canonical example in the repo: `implementation_layer/src/gaik/software_components/parsers/__init__.py:81-87`.
+Canonical example in the repo: the `MultimodalParser` block in `implementation_layer/src/gaik/software_components/parsers/__init__.py`.
 
 Use the `Edit` tool with an `old_string` that ends at the file's final line
 (typically a `pass` in the last try/except block) to append cleanly.

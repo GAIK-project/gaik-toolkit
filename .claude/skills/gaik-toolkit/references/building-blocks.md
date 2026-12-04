@@ -404,11 +404,14 @@ result = parser.parse_document("complex_document.pdf")   # -> dict
 text = result["text_content"]
 ```
 
-**Returns:** `dict` — text under `text_content`, plus chunks and per-element metadata.
+**Returns:** `dict` — text under `text_content`, plus `file_path`, `file_name`,
+`file_extension`, `content_length`, `word_count`, `parsing_method` and `format_used`;
+no chunks.
 The class method and the module-level `parse_document()` both return a dict; there is
 no `parse()` method.
 
-**Supported formats:** PDF, images (.png, .jpg, .jpeg), Word docs
+**Supported formats:** PDF, .docx and .txt with the Docling version `gaik[parser]` pins.
+Other files, images and .pptx included, raise `ValueError`.
 
 ### VisionPlusParser
 

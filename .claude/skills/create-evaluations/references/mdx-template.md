@@ -265,23 +265,29 @@ If a Coming Soon stub for this component already exists in `index.mdx`, replace 
 
 ## meta.json Update
 
-Insert the new page slug after the last fully-implemented page slug and before the first stub slug:
+Insert the new page slug after the last method slug below the `---Output Evaluation Methods---` separator (before a stub slug, if one is left):
 
 ```json
 {
-  "title": "Evaluation Methods",
+  "title": "Evaluation Layer",
   "pages": [
     "index",
+    "value-evaluation-framework",
+    "---Output Evaluation Methods---",
     "transcription-eval",
     "extraction-eval",
     "llm-judge",
     "llm-judge-benchmark",
-    "{{component}}-eval",   ← insert here
     "rag-eval",
     "report-writing-eval",
-    "translation-eval"
+    "translation-eval",
+    "video-search-eval",
+    "{{component}}-eval"   ← insert here
   ]
 }
 ```
 
-The slug must exactly match the `.mdx` filename (without extension).
+The slug must exactly match the `.mdx` filename (without extension). Keep every slug
+listed: a `"..."` entry is not shorthand here. Fumadocs fills it with the remaining
+pages in its own order (by path), which would put `llm-judge-benchmark` before
+`llm-judge`.

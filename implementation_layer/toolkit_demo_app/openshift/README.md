@@ -377,23 +377,36 @@ cd implementation_layer/toolkit_demo_app/openshift
 
 ## Report Writer upload limits
 
-Both Report Writer versions allow **100 MiB total file content per run**, including
-the sample report. `REPORT_WRITER_MAX_UPLOAD_MB` is read at runtime by the
-**frontend** route handlers, not by the Python API. Update an existing deployment
-without applying its manifest:
+Both Report Writer versions allow **100 MiB per run** by default, set by
+`REPORT_WRITER_MAX_UPLOAD_MB`. The **frontend** route handlers read it at runtime for
+both versions: V1 counts the uploaded files and the sample report, V2 also counts the
+workspace artifacts sent with each stage, so a V2 run with 100 MiB of files alone is
+already over. The Source Normalizer, Knowledge Curator and Knowledge Synthesis run
+routes use the same value. The Python API reads it again for V1 only
+(`api/utils/report_runs.py`, checked in `api/routers/report_writer.py`). The manifests
+set it on the frontend only; to change the limit, set it on both deployments without
+applying their manifests:
 
 ```bash
 oc set env deployment/gaik-demo REPORT_WRITER_MAX_UPLOAD_MB=100 -n gaik
+oc set env deployment/gaik-demo-api REPORT_WRITER_MAX_UPLOAD_MB=100 -n gaik
 ```
 
-The frontend image sets `experimental.proxyClientMaxBodySize` to **128 MiB** so
-multipart boundaries, filenames and configuration fit above the file budget.
-Changing that setting requires rebuilding the frontend image. The Route retains
+The variable changes the server-side limit at runtime, within two caps built into the
+images. The V1 page itself refuses more than `REPORT_UPLOAD_MAX_MB` (100) of input
+files and sample report before sending (`lib/report-writer/upload-limit.ts`), so V1
+stays at 100 MiB whatever the variable says; additional context attached as a file
+counts only on the server. Every one of these run routes reads at most 128 MiB of a
+request (`max_mb` in `api/upload_limits.json`, built into both images), and the
+frontend image sets `experimental.proxyClientMaxBodySize` to **128 MiB** so multipart
+boundaries, filenames and configuration fit above the file budget. Going past either
+cap means changing those values and rebuilding the images. The Route retains
 a matching body-size annotation as a hint; do not rely on it as enforcement.
 The Report Writer handler enforces the file budget; unrelated demos retain their
 own limits. The Route timeout remains 15 minutes.
 
-Verify authenticated uploads through the public Route at exactly 100 MiB and
-just over it: the former must parse successfully, the latter must return the
-application's HTTP 413. Also complete a real audio report and check streaming,
+Verify authenticated V1 uploads through the public Route at exactly 100 MiB of
+files and just over it: the former must parse successfully, the latter must return
+the application's HTTP 413. For V2, size one stage request so that its files and
+workspace together are at the limit, then just over it. Also complete a real audio report and check streaming,
 downloads, frontend memory and pod restarts.

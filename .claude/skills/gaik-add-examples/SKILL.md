@@ -138,7 +138,7 @@ Update when: the example introduces a new public API surface, new constructor
 params, or a new public method.
 
 - `guidance_layer/docs/software_components/<component>.md` — per-component API reference
-- `guidance_layer/docs/software_modules/<pipeline>/` — pipeline API reference
+- `guidance_layer/docs/software_modules/<pipeline>.md` — pipeline API reference
 
 ### 6b. Update Fumadocs website (`guidance_layer/website/content/docs/`)
 
@@ -160,8 +160,7 @@ Default: **yes** for interactive, user-facing features (parsers, transcribers,
 extractors, RAG, TTS, classifiers); **no** for internal utilities.
 
 If yes:
-- Add/extend a FastAPI router under `implementation_layer/toolkit_demo_app/api/routers/` (e.g. `parser.py`, `extractor.py`, `rag.py`)
-- Add schema(s) under `implementation_layer/toolkit_demo_app/api/schemas/`
+- Add/extend a FastAPI router under `implementation_layer/toolkit_demo_app/api/routers/` (e.g. `parser.py`, `extractor.py`, `rag.py`); its request and response models live in the router, as in `extractor.py`. `api/schemas/` holds the example extraction schemas and requirements that pages load.
 - Add or update a Next.js page/route under `implementation_layer/toolkit_demo_app/app/`
 - Handle missing optional dependencies gracefully (the extra may not be installed by default)
 - If the endpoint makes chat or vision calls, let **Model settings** (a user's own
@@ -182,23 +181,16 @@ Only relevant if the example accompanies a code change in
 `implementation_layer/src/gaik/` (pure docs/example-only changes don't need a
 release).
 
-If yes:
-1. Choose the semver bump (patch / minor / major); call the planned version `X.Y.Z`.
-2. Set `implementation_layer/solution_wizard/gaik_validated_version.txt` to `X.Y.Z`
-   (run the `gaik-sync` skill first if gaik's public surface changed), then commit
-   the intended release.
-3. Certify that commit — mandatory before every tag:
-   `uv run python scripts/release_check.py --live --version X.Y.Z`. Set
-   `RELEASE_PROVIDERS` and explicit `RELEASE_<PROVIDER>_MODEL` IDs first
-   (`docs/releasing.md`). The passing `results/release-check.json` must name this
-   commit and `X.Y.Z`; rerun after any tracked change. A failed, skipped or timed-out
-   check, or missing credentials, stops the release — never bypass it.
-4. Push, then tag and push the tag: `git tag vX.Y.Z && git push origin vX.Y.Z`.
-5. `.github/workflows/publish.yml` triggers on the `v*.*.*` tag, reruns the full
-   gate including live certification (`release_gate: true`), and only then builds,
-   uploads to PyPI and creates a GitHub Release.
-6. setuptools-scm derives the version from the tag — **never** edit version
-   strings manually.
+If yes, follow "release certification" in `AGENTS.md` and `docs/releasing.md`: choose
+the semver bump (`X.Y.Z`), run the `gaik-sync` skill first if gaik's public surface
+changed, set `implementation_layer/solution_wizard/gaik_validated_version.txt` to
+`X.Y.Z` and commit the release, certify that commit with
+`uv run python scripts/release_check.py --live --version X.Y.Z`, then push and
+`git tag vX.Y.Z && git push origin vX.Y.Z`. `publish.yml` reruns the gate on the tag
+before it uploads to PyPI. A failed, skipped or timed-out check, or missing
+credentials, stops the release; never bypass it. The version comes from the tag
+(setuptools-scm), so edit no version string. AGENTS.md also lists what follows the
+release: the demo's gaik pin and lock, and the `wizard-upstream-sync` offer.
 
 ## Notes
 
