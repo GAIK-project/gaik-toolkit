@@ -18,6 +18,7 @@ Advanced (for custom schemas):
 - CompositeExtractionRequirements: Parent + child extraction requirements
 - StructureAnalysis: Nested vs flat structure analysis
 - create_extraction_model: Create Pydantic model from requirements
+- field_key: The key a field name gets in a schema and in the extracted data
 """
 
 from gaik.software_components.config import create_openai_client, get_openai_config
@@ -37,6 +38,7 @@ from .schema import (
     StructureAnalysis,
     compare_requirements,
     create_extraction_model,
+    field_key,
     normalize_extracted_data,
     parse_date,
 )
@@ -66,6 +68,7 @@ __all__ = [
     "save_to_json",
     "parse_date",
     "normalize_extracted_data",
+    "field_key",
 ]
 
 __version__ = "0.1.0"

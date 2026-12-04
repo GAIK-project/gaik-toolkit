@@ -197,6 +197,25 @@ def test_a_name_the_schema_source_cannot_carry_is_refused(spec, what) -> None:
         build_pydantic_model(spec)
 
 
+@pytest.mark.parametrize("field", ["dueDate", "Total", "unit__price"])
+def test_a_field_name_gaik_stores_under_another_key_is_refused(field) -> None:
+    from solution_wizard.schema_designer import check_schema_names
+
+    with pytest.raises(ValueError, match=f"field name {field!r} is not its gaik key"):
+        check_schema_names({"fields": ["total_amount", field]}, "Invoice")
+
+
+def test_a_field_name_gaik_stores_under_another_key_stops_the_scaffolding(tmp_path) -> None:
+    bp = _blueprint()
+    bp.target_output_spec["fields"].append("dueDate")
+
+    with pytest.raises(
+        ValueError, match="cannot go into the PoC code: .*'dueDate' is not its gaik"
+    ):
+        scaffold_poc(bp, tmp_path)
+    assert not list(tmp_path.rglob("output_schema*"))
+
+
 # --------------------------------------------------------------------------- nested rows
 
 NESTED_SPEC = {

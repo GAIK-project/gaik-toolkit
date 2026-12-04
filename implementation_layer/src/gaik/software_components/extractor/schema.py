@@ -17,11 +17,14 @@ Main Interface:
 
 from __future__ import annotations
 
+import bisect
 import copy
 import math
 import re
 import time
 import types
+import unicodedata
+import warnings
 from collections.abc import Callable
 from dataclasses import dataclass
 from dataclasses import field as _dc_field
@@ -271,6 +274,126 @@ AllowedTypes = Literal["str", "int", "float", "bool", "list[str]", "date", "deci
 NUMERIC_FIELD_TYPES = {"int", "float", "decimal"}
 RequirementsParseMode = Literal["normal", "repeated_item"]
 
+# Letters that Unicode does not decompose into an ASCII letter and a mark.
+_LETTER_FOLDS = {
+    "ß": "ss",
+    "æ": "ae",
+    "œ": "oe",
+    "ø": "o",
+    "ł": "l",
+    "đ": "d",
+    "ð": "d",
+    "þ": "th",
+    "ı": "i",
+    "ħ": "h",
+    "ŧ": "t",
+    "ŋ": "ng",
+}
+
+
+def _fold_letters(text: str) -> str:
+    """``text`` with each letter written in ASCII where it has an ASCII form.
+
+    ``ä`` becomes ``a``, ``ß`` ``ss`` and ``ø`` ``o``; combining marks are dropped.
+    Digits, symbols and letters without an ASCII form (``ж``, ``名``) are kept.
+    """
+    out: list[str] = []
+    for char in text:
+        if char.isascii():
+            out.append(char)
+        elif unicodedata.combining(char):
+            continue
+        elif not unicodedata.category(char).startswith("L"):
+            out.append(char)
+        elif char.lower() in _LETTER_FOLDS:
+            folded = _LETTER_FOLDS[char.lower()]
+            out.append(folded.upper() if char.isupper() else folded)
+        else:
+            plain = "".join(
+                c for c in unicodedata.normalize("NFKD", char) if not unicodedata.combining(c)
+            )
+            out.append(plain if plain.isascii() else char)
+    return "".join(out)
+
+
+def _split_camel_case(name: str) -> str:
+    """Put an underscore where a camelCase word starts: ``dueDate`` -> ``due_Date``.
+
+    A word starts at a capital after a lowercase letter, and an acronym ends
+    before a capitalized word: ``HTTPStatus`` -> ``HTTP_Status``, ``pHValue`` ->
+    ``pH_Value``. No split leaves a one-letter piece, so a one-letter prefix or
+    suffix stays in its word: ``iPhone``, ``pH``, ``MHz``, ``MWh`` and ``GmbH``
+    are one word each, and ``USt-IdNr.`` is ``USt-Id_Nr.``.
+    """
+
+    def starts_word(index: int) -> bool:
+        before, char = name[index - 1], name[index]
+        after = name[index + 1 : index + 2]
+        return char.isupper() and (before.islower() or (before.isupper() and after.islower()))
+
+    # Where a word could start after each position.
+    next_start = [len(name)] * len(name)
+    upcoming = len(name)
+    for index in range(len(name) - 1, -1, -1):
+        next_start[index] = upcoming
+        if index and starts_word(index):
+            upcoming = index
+    out: list[str] = []
+    # The piece before a split runs from the last split, or from the last
+    # character that is not a letter or digit; the piece after it to the next
+    # place a word could start.
+    piece_start = 0
+    for index, char in enumerate(name):
+        if not char.isalnum():
+            piece_start = index + 1
+        elif (
+            index
+            and starts_word(index)
+            and index - piece_start >= 2
+            and next_start[index] - index >= 2
+            and name[index + 1].isalnum()
+        ):
+            out.append("_")
+            piece_start = index
+        out.append(char)
+    return "".join(out)
+
+
+def field_key(name: str) -> str:
+    """The key a field name gets in a schema and in the extracted data.
+
+    The key is lowercase ASCII snake_case: a camelCase name is split into its
+    words (``dueDate`` -> ``due_date``, while ``iPhone`` and ``pH`` stay one
+    word), letters are written in ASCII (``toimituspäivämäärä`` ->
+    ``toimituspaivamaara``, ``Größe`` -> ``grosse``, ``Łódź`` -> ``lodz``), and
+    every run of other characters becomes one underscore. A name that is
+    already lowercase ASCII snake_case is its own key, and a key is its own key.
+
+    Different names can share a key (``sää`` and ``saa``, ``dueDate`` and
+    ``due_date``). :class:`ExtractionRequirements` refuses two fields with one
+    key, so use this function to check names, or to map keys in extracted data
+    back to the names they came from. The result can be empty or start with a
+    digit; :class:`FieldSpec` refuses such a name.
+    """
+    # Composed first, so a combining accent does not hide a capital: "déjàVu"
+    # gets one key however its accents are encoded.
+    composed = unicodedata.normalize("NFC", name or "")
+    folded = _fold_letters(_split_camel_case(composed).lower())
+    return re.sub(r"[^a-z0-9]+", "_", folded).strip("_")
+
+
+def _refuse_reserved_key(key: str) -> None:
+    """Refuse a key Pydantic will not take as a field of the extraction model.
+
+    Pydantic refuses "model_dump" and "model_validate" there and reads
+    "model_config" as settings: say so where the name is given ("modelDump" has
+    this key too), not when the model is built.
+    """
+    if key == "model_config" or (
+        key.startswith(("model_dump", "model_validate")) and hasattr(BaseModel, key)
+    ):
+        raise ValueError(f"field_name {key!r} is reserved by Pydantic; rename the field")
+
 
 class FieldSpec(BaseModel):
     """Specification for a single field to extract."""
@@ -308,9 +431,13 @@ class FieldSpec(BaseModel):
     @field_validator("field_name")
     @classmethod
     def _snake_case(cls, v: str) -> str:
-        v2 = re.sub(r"[^a-zA-Z0-9]+", "_", v).strip("_").lower()
+        # The name becomes its key (see field_key): ASCII letters, so
+        # "toimituspäivämäärä" is "toimituspaivamaara", not "toimitusp_iv_m_r",
+        # and camelCase split, so "dueDate" is "due_date".
+        v2 = field_key(v)
         if not re.match(r"^[a-z][a-z0-9_]*$", v2 or ""):
             raise ValueError("field_name must be snake_case and start with a letter")
+        _refuse_reserved_key(v2)
         return v2
 
     @field_validator("enum")
@@ -334,7 +461,11 @@ class ExtractionRequirements(BaseModel):
         seen = set()
         for f in fields:
             if f.field_name in seen:
-                raise ValueError(f"Duplicate field_name: {f.field_name}")
+                # Two names with one key ("sää" and "saa") would write one key.
+                raise ValueError(
+                    f"Duplicate field_name: {f.field_name} (two fields have this key; "
+                    "see field_key)"
+                )
             seen.add(f.field_name)
         return fields
 
@@ -583,12 +714,28 @@ def detect_structure_type(
 
 
 def _sanitize_field_name(name: str, fallback: str = "records") -> str:
-    field_name = re.sub(r"[^a-zA-Z0-9]+", "_", name or "").strip("_").lower()
+    field_name = field_key(name)
     if not field_name:
         field_name = fallback
     if not re.match(r"^[a-z]", field_name):
         field_name = f"{fallback}_{field_name}".strip("_")
+    _refuse_reserved_key(field_name)
     return field_name
+
+
+def _same_written_name(first: str, second: str) -> bool:
+    """Whether two names with one key differ only in case and separators.
+
+    "lineItems" and "line_items" name one thing; "Maße" and "Masse" are two
+    words that fold to one key.
+    """
+
+    def letters(name: str) -> str:
+        return "".join(
+            char for char in unicodedata.normalize("NFC", name).lower() if char.isalnum()
+        )
+
+    return letters(first) == letters(second)
 
 
 def _ensure_no_list_dict_fields(requirements: ExtractionRequirements, *, context: str) -> None:
@@ -605,7 +752,14 @@ def _create_parent_with_nested_list_model(
     *,
     parent_requirements: ExtractionRequirements,
     children: list[ChildRequirements],
+    replace_clashing_values: bool = False,
 ) -> type[BaseModel]:
+    """The parent's model with one list field per repeated collection.
+
+    A parent single value with a collection's key is refused, unless
+    ``replace_clashing_values`` (a schema saved by an older release, rebuilt as
+    that release built it): then the collection replaces it, with a warning.
+    """
     ParentFieldsModel = create_extraction_model(parent_requirements)  # noqa: N806
 
     combined_fields = {
@@ -613,6 +767,34 @@ def _create_parent_with_nested_list_model(
     }
     for child in children:
         ChildModel = create_extraction_model(child.requirements)  # noqa: N806
+        if child.container_name in combined_fields:
+            # A list field with the collection's key ("lineItems" beside the
+            # collection "line_items") is the collection parsed twice: the
+            # collection replaces it, as it always replaced a field of its name.
+            # A single value ("Masse" beside the collection "Maße") is another
+            # field, which one key cannot hold.
+            parent_field = next(
+                (f for f in parent_requirements.fields if f.field_name == child.container_name),
+                None,
+            )
+            is_list = parent_field is not None and parent_field.field_type.startswith("list")
+            if not is_list and not replace_clashing_values:
+                raise ValueError(
+                    f"Parent field and repeated collection get the same key "
+                    f"{child.container_name!r} (see field_key); rename one of them"
+                )
+            if not is_list:
+                warnings.warn(
+                    f"Parent field {child.container_name!r} has the key of a repeated "
+                    "collection; the collection replaces it, as in the release that saved "
+                    "this schema",
+                    UserWarning,
+                    stacklevel=2,
+                )
+            print(
+                f"  Parent field '{child.container_name}' has the key of a repeated "
+                "collection; the collection replaces it"
+            )
         if child.nullable:
             combined_fields[child.container_name] = (
                 list[ChildModel] | None,
@@ -644,8 +826,11 @@ def _resolve_child_containers(analysis: StructureAnalysis) -> list[ChildContaine
 
     Uses ``analysis.child_containers`` when the detector populated it, otherwise
     falls back to the legacy single-child fields for backward compatibility.
-    Container names are sanitized to snake_case and de-duplicated (preserving
-    order), so any number of distinct collections is supported.
+    Container names become keys (see :func:`field_key`) and are de-duplicated
+    (preserving order), so any number of distinct collections is supported. Two
+    names that differ only in case and separators ("lineItems", "line_items")
+    name one collection; two words that fold to one key ("Maße", "Masse") are
+    refused.
     """
     raw_containers = list(analysis.child_containers)
     if not raw_containers:
@@ -661,12 +846,17 @@ def _resolve_child_containers(analysis: StructureAnalysis) -> list[ChildContaine
         ]
 
     specs: list[ChildContainerSpec] = []
-    seen: set[str] = set()
+    seen: dict[str, str] = {}
     for spec in raw_containers:
         cname = _sanitize_field_name(spec.container_name, fallback="records")
         if cname in seen:
+            if not _same_written_name(seen[cname], spec.container_name):
+                raise ValueError(
+                    f"Collections {seen[cname]!r} and {spec.container_name!r} get the same "
+                    f"key {cname!r} (see field_key); rename one of them"
+                )
             continue
-        seen.add(cname)
+        seen[cname] = spec.container_name
         specs.append(
             ChildContainerSpec(
                 container_name=cname,
@@ -1415,15 +1605,76 @@ DATE_KEYWORDS = [
 ]
 
 
+# Read with the spaces removed. A format after these words is the source's, or
+# one not to use, when the text names another format as well.
+_SOURCE_FORMAT_LEADS = ("from", "not", "insteadof", "ratherthan")
+# "YYYY-MM-DD in the source", and "output DD/MM/YYYY", "output format: ...".
+_IN_THE_SOURCE_RE = re.compile(
+    r"(?:in|on|from)(?:the)?(?:source|document|original|input|scan|pdf|file)s?"
+)
+_OUTPUT_FORMAT_LEAD_RE = re.compile(r"output(?:as|in|format)?[:=]?$")
+_CONVERTED_TO_RE = re.compile(r"(?:into|to|->|→|=>)(?:the)?(?:format)?[:(`'\"*]*")
+
+
 def _detect_date_format(text: str) -> str | None:
-    """Detect date format from description text (e.g., 'DD/MM/YYYY' -> '%d/%m/%Y')."""
+    """Detect date format from description text (e.g., 'DD/MM/YYYY' -> '%d/%m/%Y').
+
+    With several formats in the text, the first one written wins, except one
+    that is converted from or rejected: "Convert YYYY-MM-DD to DD/MM/YYYY",
+    "from YYYY-MM-DD", "not DD/MM/YYYY", "instead of DD/MM/YYYY".
+    """
     if not text:
         return None
     text_lower = text.lower().replace(" ", "")
+    found: list[tuple[int, int, str]] = []
     for pattern, strftime_fmt in DATE_FORMAT_PATTERNS.items():
-        if pattern in text_lower:
-            return strftime_fmt
-    return None
+        position = text_lower.find(pattern)
+        while position >= 0:
+            found.append((position, -len(pattern), strftime_fmt))
+            position = text_lower.find(pattern, position + 1)
+    if not found:
+        return None
+    # The longest pattern at a position, then in text order without overlaps.
+    candidates: list[tuple[int, int, str]] = []
+    for candidate in sorted(found):
+        if not candidates or candidate[0] >= candidates[-1][0] - candidates[-1][1]:
+            candidates.append(candidate)
+
+    def lead_end(position: int) -> int:
+        # Where the words before a format end, before its brackets and quotes. The
+        # text is not sliced, so many formats in a long text are read in linear time.
+        while position and text_lower[position - 1] in "(`'\"*":
+            position -= 1
+        return position
+
+    if len(candidates) > 1:
+        # "...; output DD/MM/YYYY": a format marked as the output wins. The lead
+        # is at most 13 characters ("outputformat:").
+        for position, _, strftime_fmt in candidates:
+            lead = lead_end(position)
+            if _OUTPUT_FORMAT_LEAD_RE.search(text_lower, max(0, lead - 16), lead):
+                return strftime_fmt
+    for (position, length, strftime_fmt), following in zip(candidates, candidates[1:]):
+        # Skip the format's closing brackets and quotes here, not in the patterns,
+        # so a long run of them is read once.
+        end = position - length
+        while end < len(text_lower) and text_lower[end] in ")`'\"*":
+            end += 1
+        converted = _CONVERTED_TO_RE.match(text_lower, end)
+        if (
+            text_lower.endswith(_SOURCE_FORMAT_LEADS, 0, lead_end(position))
+            or (converted and converted.end() == following[0])
+            or _IN_THE_SOURCE_RE.match(text_lower, end)
+        ):
+            continue
+        return strftime_fmt
+    return candidates[-1][2]
+
+
+def _starts_with_date_format(text: str) -> bool:
+    """Whether ``text`` opens with a date format, after quotes or a colon."""
+    head = text.lstrip(" \t:`'\"(*").lower().replace(" ", "")
+    return any(head.startswith(pattern) for pattern in DATE_FORMAT_PATTERNS)
 
 
 SUPPORTED_DATE_OUTPUT_FORMATS = frozenset(DATE_FORMAT_PATTERNS.values())
@@ -1466,65 +1717,334 @@ def _heads_own_line(line: str, start: int, end: int) -> bool:
     return not rest or rest[0] in _OWN_LINE_SEPARATORS
 
 
-def _field_specific_context(field: FieldSpec, original_text: str) -> str:
-    """Return task text scoped to ``field`` instead of the whole task.
+@dataclass(frozen=True)
+class _Mention:
+    """Where the task text names a field."""
 
-    The requirements LLM is allowed to summarize field descriptions, so an
-    explicit representation instruction can be present only in the original
-    task. Search the field's own clause/bullet and never borrow a neighboring
-    field's format. This prevents ``Delivery Date (DD/MM/YYYY)`` from silently
-    changing ``Order Date`` as well.
+    start: int
+    end: int
+    field_name: str
+
+    @property
+    def words(self) -> frozenset[str]:
+        return frozenset(self.field_name.split("_"))
+
+
+def _label_re(field_name: str) -> re.Pattern[str]:
+    """How the task text may name a field: as prose or as the identifier.
+
+    ``delivery_date`` is found as "Delivery date", "delivery_date",
+    "deliveryDate" and "delivery-date"; ``patient_date_of_birth`` also as
+    "Patient's date of birth".
     """
-    pieces: list[str] = []
-    label = field.field_name.replace("_", " ")
-    # The task may name the field as prose ("delivery date") or as the
-    # identifier itself ("delivery_date", often in backticks).
-    label_re = re.compile(
-        rf"\b(?:{re.escape(label)}|{re.escape(field.field_name)})\b", re.IGNORECASE
+    # An apostrophe-s ("Patient's"), then spaces, underscores or hyphens, but
+    # not a line break.
+    separator = "(?:['’]s)?(?:[^\\S\\r\\n]|[_\\-])*"
+    words = [re.escape(word) for word in field_name.split("_") if word]
+    # The last word of a longer name may be plural: "the order dates" names
+    # ``order_date``. A one-word name may not: "Keep all dates as written" is
+    # about every date, not about a field called ``date``.
+    plural = r"(?:e?s)?" if len(words) > 1 else ""
+    return re.compile(
+        r"(?<![A-Za-z0-9_])" + separator.join(words) + plural + r"(?![A-Za-z0-9_])",
+        re.IGNORECASE,
     )
-    lines = original_text.splitlines()
 
-    for index, line in enumerate(lines):
-        match = label_re.search(line)
-        if not match:
+
+def _field_mentions(field_names: list[str], text: str) -> list[_Mention]:
+    """Every place ``text`` names one of the fields, in text order.
+
+    Where two fields' names overlap, the longer one is meant: "Date of birth"
+    names ``date_of_birth``, not ``date``. Of two equally long ones, the field
+    whose key is written there is meant: "duedate" names ``duedate`` beside a
+    ``due_date`` field.
+    """
+    found = [
+        (match.start() - match.end(), match.group().lower() != name, match.start(), name)
+        for name in field_names
+        for match in _label_re(name).finditer(text)
+    ]
+    kept: list[_Mention] = []
+    for negative_length, _, start, name in sorted(found):
+        mention = _Mention(start, start - negative_length, name)
+        if all(mention.end <= other.start or mention.start >= other.end for other in kept):
+            kept.append(mention)
+    return sorted(kept, key=lambda m: m.start)
+
+
+# A field named after a preposition is a reference, not the start of an
+# instruction about it: "the date printed next to the Total", "the start date of
+# the project". After "and" or a comma it starts one ("and for the delivery date").
+_REFERENCE_LEAD_RE = re.compile(
+    r"(?:^|[^a-z])(?P<preposition>of|for|to|next\s+to|near|beside|by|from|in|on|at|under|above|below"
+    r"|after|before|per|with|without|than|between|within|behind|across|over)\s+"
+    r"(?:(?:the|a|an|each|every|its|their|this|that|these|those|all|any)\s+)?[`*_\"']*$",
+    re.IGNORECASE,
+)
+_NEW_INSTRUCTION_TAIL_RE = re.compile(
+    r"(?:\b(?:and|or|then|also|but|while)|[,;:.!?]|^)\s*$", re.IGNORECASE
+)
+# What joins two field names into one instruction: "the order date and delivery
+# date", "order date, delivery date".
+_COORDINATED_RE = re.compile(
+    r"[^\S\n]*(?:,[^\S\n]*)?(?:(?:and|or|&|ja|seka|tai)[^\S\n]+)?(?:(?:the|its|their)[^\S\n]+)?",
+    re.IGNORECASE,
+)
+# A format written just before a date field's name is that field's: "Use DD/MM/YYYY
+# for the order date and YYYY-MM-DD for the delivery date".
+_FORMAT_TOKEN = "|".join(
+    re.escape(pattern) for pattern in sorted(DATE_FORMAT_PATTERNS, key=len, reverse=True)
+)
+_FORMAT_LEAD_RE = re.compile(
+    rf"({_FORMAT_TOKEN})[)`*_\"']*\s+(?:for|to|on)\s+"
+    r"(?:(?:the|all|each|every|any)\s+)?[`*_\"']*$",
+    re.IGNORECASE,
+)
+
+
+def _clause_end(text: str, start: int, limit: int) -> int:
+    """Where the clause that starts at ``start`` ends, at ``limit`` at the latest.
+
+    A comma or semicolon outside brackets ends it, and so does a full stop,
+    question or exclamation mark followed by a space: the dots inside
+    "DD.MM.YYYY" do not.
+    """
+    depth = 0
+    for index in range(start, limit):
+        char = text[index]
+        if char in "([":
+            depth += 1
+        elif char in ")]" and depth:
+            depth -= 1
+        elif depth == 0 and index > start:
+            if char in ",;":
+                return index
+            if char in ".!?" and (index + 1 == limit or text[index + 1].isspace()):
+                return index
+    return limit
+
+
+def _field_specific_contexts(
+    field_names: list[str], original_text: str, date_fields: frozenset[str] = frozenset()
+) -> dict[str, list[str]]:
+    """The task text about each field, the most specific first.
+
+    The requirements LLM may summarize field descriptions, so an explicit
+    representation instruction can be present only in the task. Each field
+    gets the places where the task names it:
+
+    - A field that heads its own bullet, numbered item or heading ("- Delivery
+      date: ...") gets the rest of that line and the lines that continue the
+      item, without the clauses that name another field: "Keep `po_number`
+      exactly as written" on the order date's line is about ``po_number``,
+      while "next to the total, as DD.MM.YYYY" keeps the format. These come
+      first.
+    - Elsewhere it gets its clause, up to a comma, semicolon or sentence end,
+      and up to where another field is named: "Extract the order date as
+      YYYY-MM-DD and the delivery date as DD.MM.YYYY." gives ``order_date``
+      only its own format.
+
+    Inside a field's own item, a name that is part of the field's own ("the
+    date" in the delivery date's item) refers back to it, and a one-word name
+    followed by a format ("Use the format DD.MM.YYYY" beside a ``format``
+    field) names the format; neither is about another field. A name after a
+    preposition is a reference ("next to the Total", "the start date of the
+    project") and ends nothing. A format just before the name of a date field
+    (one in ``date_fields`` or with a date word in its name) is that field's
+    ("Use DD/MM/YYYY for the order date and YYYY-MM-DD for the delivery date").
+    Date fields joined by "and" or a comma share what follows the last one
+    ("the order date and delivery date as DD/MM/YYYY"), after their own pieces
+    and unless it is in brackets right after that name. The text is matched
+    with letters in ASCII (see :func:`field_key`).
+
+    Known limits, which need the sentence's meaning:
+
+    - Following lines of an item belong to it until a blank line or the next
+      item, so a line about the source ("The log file prints its timestamps as
+      DD/MM/YYYY.") gives the field that format.
+    - A format written before the field's name in other words ("DD/MM/YYYY is
+      used for the order date") goes to the field named before it, if any.
+    - A format named in a field's own item for another field that is not in the
+      schema ("not the delivery date (DD/MM/YYYY)" without a ``delivery_date``
+      field) stays with the field.
+    - The parsed description, the last fallback, cannot tell an output format
+      from a format it only mentions ("the document prints it as DD.MM.YYYY").
+    """
+    text = _fold_letters(original_text)
+    mentions = _field_mentions(field_names, text)
+    lines: list[tuple[int, int]] = []
+    position = 0
+    for raw in text.splitlines(keepends=True):
+        stripped = raw.rstrip("\r\n")
+        lines.append((position, position + len(stripped)))
+        position += len(raw)
+
+    line_starts = [start for start, _ in lines]
+
+    def line_of(offset: int) -> int:
+        return bisect.bisect_right(line_starts, offset) - 1
+
+    def line_text(index: int) -> str:
+        start, end = lines[index]
+        return text[start:end]
+
+    def continuation(index: int) -> list[int]:
+        following: list[int] = []
+        if not _ITEM_START_RE.match(line_text(index)):
+            return following
+        for later in range(index + 1, len(lines)):
+            body = line_text(later)
+            if not body.strip() or _ITEM_START_RE.match(body):
+                break
+            following.append(later)
+        return following
+
+    # The fields that head their own line, and the extent of their items.
+    heads: dict[int, _Mention] = {}
+    item_lines: dict[int, _Mention] = {}
+    for mention in mentions:
+        index = line_of(mention.start)
+        if index in heads or index in item_lines:
             continue
+        start, _ = lines[index]
+        if _heads_own_line(line_text(index), mention.start - start, mention.end - start):
+            heads[index] = mention
+            for later in [index, *continuation(index)]:
+                item_lines.setdefault(later, mention)
 
-        if _heads_own_line(line, match.start(), match.end()):
-            # The field heads its own bullet, numbered item or heading
-            # ("- `delivery_date`: ..., formatted DD/MM/YYYY"), so the whole
-            # line is about this field, commas included.
-            pieces.append(line[match.start() :])
+    def before(mention: _Mention) -> tuple[int, str]:
+        line_start, _ = lines[line_of(mention.start)]
+        start = max(line_start, mention.start - 80)
+        return start, text[start : mention.start]
+
+    # Where a date field's own format is written before its name.
+    leads: dict[_Mention, int] = {}
+    for mention in mentions:
+        if mention.field_name in date_fields or _has_date_keyword(mention.field_name, in_name=True):
+            start, prefix = before(mention)
+            found = _FORMAT_LEAD_RE.search(prefix)
+            if found:
+                leads[mention] = start + found.start(1)
+
+    def is_reference(mention: _Mention) -> bool:
+        _, prefix = before(mention)
+        found = _REFERENCE_LEAD_RE.search(prefix)
+        return bool(found) and not _NEW_INSTRUCTION_TAIL_RE.search(
+            prefix[: found.start("preposition")]
+        )
+
+    # Inside another field's item, a mention that refers back to that field is
+    # dropped, and one that names a format counts for its own field only: it
+    # does not end the item's piece. Nor does a reference ("next to the
+    # Total"), anywhere. A field with its format written before its name ends
+    # the other fields' pieces where that format starts.
+    own: list[_Mention] = []
+    boundaries: dict[_Mention, int] = {}
+    for mention in mentions:
+        head = item_lines.get(line_of(mention.start))
+        if head is not None and head is not mention:
+            if mention.field_name == head.field_name or mention.words <= head.words:
+                continue
+            if len(mention.words) == 1 and _starts_with_date_format(text[mention.end :]):
+                own.append(mention)
+                continue
+        own.append(mention)
+        if mention in leads:
+            boundaries[mention] = leads[mention]
+        elif head is mention or not is_reference(mention):
+            boundaries[mention] = mention.start
+
+    def cut(mention: _Mention, start: int, end: int) -> int:
+        inside = [
+            position
+            for other, position in boundaries.items()
+            if start < position < end and other.field_name != mention.field_name
+        ]
+        return min(inside, default=end)
+
+    first: dict[str, list[str]] = {name: [] for name in field_names}
+    rest: dict[str, list[str]] = {name: [] for name in field_names}
+    clauses: dict[_Mention, str] = {}
+    for mention in own:
+        index = line_of(mention.start)
+        _, line_end = lines[index]
+        pieces: list[str] = []
+        is_head = heads.get(index) is mention
+        if is_head:
+            # The field's own item, without the clauses about other fields:
+            # "Keep `po_number` exactly as written" on the order date's line is
+            # left out, while "next to the total, as DD.MM.YYYY" keeps the format.
+            for line_index in [index, *continuation(index)]:
+                start, stop = lines[line_index]
+                start = max(start, mention.start)
+                kept: list[str] = []
+                for other, position in sorted(boundaries.items(), key=lambda item: item[1]):
+                    if other.field_name == mention.field_name or not start <= position < stop:
+                        continue
+                    kept.append(text[start:position])
+                    start = max(start, _clause_end(text, other.start, stop))
+                kept.append(text[start:stop])
+                pieces.append("".join(kept))
         else:
-            # A prose line often lists several fields. Keep only this field's
-            # comma/semicolon/period-delimited clause so one field's
-            # parenthesized format cannot leak into another field on the same
-            # line.
-            clause_chars: list[str] = []
-            depth = 0
-            for char in line[match.start() :]:
-                if char in "([":
-                    depth += 1
-                elif char in ")]" and depth:
-                    depth -= 1
-                if depth == 0 and char in ",;." and clause_chars:
-                    break
-                clause_chars.append(char)
-            pieces.append("".join(clause_chars))
+            if mention in leads:
+                # "DD/MM/YYYY for the order date": the format before the name.
+                pieces.append(text[leads[mention] : mention.end])
+            end = _clause_end(text, mention.start, cut(mention, mention.start, line_end))
+            pieces.append(text[mention.start : end])
+            clauses[mention] = text[mention.start : end]
+            if index not in heads:
+                # A bullet or heading whose following lines carry the detail.
+                for later in continuation(index):
+                    start, stop = lines[later]
+                    stop_at = cut(mention, start - 1, stop)
+                    pieces.append(text[start:stop_at])
+                    if stop_at < stop:
+                        break
+        (first if is_head else rest)[mention.field_name].extend(p for p in pieces if p.strip())
 
-        # Support a bullet or heading whose following lines carry the detailed
-        # representation instruction.
-        if _ITEM_START_RE.match(line):
-            for following in lines[index + 1 :]:
-                if not following.strip() or _ITEM_START_RE.match(following):
-                    break
-                pieces.append(following)
+    # Date fields joined by "and" or a comma share what follows the last one:
+    # "Return the order date and delivery date as DD/MM/YYYY". This comes after
+    # each field's own pieces, so "the order date as YYYY-MM-DD and the delivery
+    # date as DD.MM.YYYY" keeps the order date's own format.
+    def is_date(mention: _Mention) -> bool:
+        return mention.field_name in date_fields or _has_date_keyword(
+            mention.field_name, in_name=True
+        )
 
-    return "\n".join(piece for piece in pieces if piece)
+    # A format in brackets right after a name joined by a comma alone is that
+    # field's: "Order date, delivery date (DD/MM/YYYY)" lists two fields. Joined
+    # by "and", the bracket is for both: "Order date and delivery date
+    # (DD/MM/YYYY)".
+    def for_all_joined(mention: _Mention, joined_by_word: bool) -> str:
+        after = text[mention.end : mention.end + 40].lstrip(" `*_\"'")
+        return "" if after.startswith("(") and not joined_by_word else clauses[mention]
+
+    shared: dict[_Mention, str] = {}
+    prose = sorted(clauses, key=lambda m: m.start)
+    for mention, following in reversed(list(zip(prose, prose[1:]))):
+        joint = text[mention.end : following.start]
+        if (
+            mention.field_name != following.field_name
+            and is_date(mention)
+            and is_date(following)
+            and _COORDINATED_RE.fullmatch(joint)
+        ):
+            joined_by_word = bool(re.search(r"\b(?:and|or|ja|seka|tai)\b|&", joint, re.I))
+            piece = for_all_joined(following, joined_by_word) + shared.get(following, "")
+            if piece.strip():
+                shared[mention] = piece
+                rest[mention.field_name].append(piece)
+
+    return {name: first[name] + rest[name] for name in field_names}
 
 
 def _detect_global_date_format(text: str) -> str | None:
-    """Return a format only when the task explicitly scopes it to all dates."""
-    for clause in re.split(r"(?<=[.!?])\s+|\n", text):
+    """Return a format only when the task explicitly scopes it to all dates.
+
+    The format is read from the clause that scopes it: in "Order date:
+    YYYY-MM-DD; use DD/MM/YYYY for all dates" it is DD/MM/YYYY.
+    """
+    for clause in re.split(r"(?<=[.!?])\s+|\n|;", text):
         if _GLOBAL_DATE_FORMAT_SCOPE_RE.search(clause):
             detected = _detect_date_format(clause)
             if detected:
@@ -1534,6 +2054,624 @@ def _detect_global_date_format(text: str) -> str | None:
 
 def _requests_text_representation(text: str) -> bool:
     return bool(_TEXT_REPRESENTATION_RE.search(text))
+
+
+# A task-level rule to keep dates as written (#96). It is read from words, so it is
+# kept narrow: the dates must be the object of the as-written phrase, and the rule
+# must be an instruction. Where a sentence is unclear, there is no rule.
+_KEEP_SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+|\n")
+_KEEP_CLAUSE_SPLIT_RE = re.compile("[;:]|\\s[-–—]\\s")
+_ISO_RE = re.compile(r"\biso(?:[\s-]*8601)?\b|\brfc[\s-]*3339\b")
+# ISO 8601 named in words: a conversion wherever it is asked for.
+_ISO_8601_RE = re.compile(r"\biso[\s-]*8601\b|\brfc[\s-]*3339\b")
+# Dates in general, not one named date: "dates", "date fields", "päivämäärät".
+_GENERAL_DATES_RE = re.compile(
+    r"\bdates\b|\bdate\s+(?:values|fields|strings|entries|formats?|formatting|notation)\b"
+    r"|\bpaivamaar(?:at|ia|ien)\b|\bpaivayk(?:set|sia)\b|\bpaivaysten\b"
+)
+_ALL_DATES_WORDS = frozenset(
+    {
+        "all",
+        "the",
+        "any",
+        "every",
+        "each",
+        "both",
+        "their",
+        "its",
+        "other",
+        "original",
+        "such",
+        "following",
+    }
+)
+_DET = r"(?:(?:all|any|every|each|both)\s+)?(?:(?:the|their|its|these|those)\s+)?"
+_QUAL = r"(?:(?P<qual>[a-z]+)\s+)?"
+_DATES = r"(?:dates|date\s+(?:values|fields|strings|entries))"
+_AS_WRITTEN = (
+    # Not "as shown in the example" or "as given below", which point to a format.
+    r"(?:(?:exactly|precisely|just)\s+)?as\s+(?:written|printed|shown|is|stated|given"
+    r"|they\s+(?:are\s+(?:written|printed|shown|given|stated)|are(?=\s*(?:$|[,.!?;)]))"
+    r"|appear))\b"
+    r"(?!\s+(?:below|above|in\s+(?:the\s+|this\s+)?(?:examples?|samples?|template)))"
+    r"|as-is\b"
+    r"|(?:verbatim|unchanged|untouched|unmodified|literally)\b"
+    # "exactly" alone only at the end of the clause or before a condition:
+    # "Keep dates exactly in one format" is not a rule to keep them as written.
+    r"|(?:exactly|precisely)(?=\s*(?:$|[,.!?)]|\s(?:if|when|where|unless|even|wherever"
+    r"|whenever)\b))"
+    r"|in\s+(?:their|the|its)\s+original\s+(?:format|form|formatting|notation|spelling"
+    r"|wording)s?\b"
+    r"|in\s+the\s+(?:same\s+)?(?:format|form|notation)\s+(?:used\s+in|of|as\s+in|as)\s+"
+    r"the\s+(?:document|source|original|text|input)\b"
+    r"|as\s+(?:plain\s+)?(?:text|strings?)\b"
+)
+_FI_AS_WRITTEN = (
+    r"(?:sellaisinaan|sellaisenaan|alkuperaisessa\s+muodossa(?:an)?|alkuperaisina"
+    r"|muuttamattomina|muuttamatta|tekstina|merkkijonoina|kirjoitetussa\s+muodossa"
+    r"|kuten\s+ne\s+on\s+kirjoitettu)\b"
+)
+_KEEP_VERBS = (
+    r"(?:preserve|keep|retain|leave|maintain|return|extract|output|write|give|copy|record"
+    r"|report|transcribe|reproduce|capture)"
+)
+_KEPT_VERBS = (
+    r"(?:kept|preserved|left|retained|maintained|returned|extracted|output|written|given"
+    r"|copied|recorded|reported|transcribed|reproduced|captured|stay|remain)"
+)
+_KEEP_DATES_RES = (
+    # "Keep all dates as written", "Return the revision dates verbatim".
+    re.compile(rf"\b{_KEEP_VERBS}\s+{_DET}{_QUAL}{_DATES}\s+(?:{_AS_WRITTEN})"),
+    # "Dates must be kept as written", "Dates should remain unchanged". Without a
+    # modal it would describe the document ("Dates are written as text there",
+    # "Dates remain as written in older scans").
+    re.compile(
+        rf"(?:^|\s){_DET}{_QUAL}{_DATES}\s+(?:must|should|shall|need\s+to|have\s+to|are\s+to)"
+        rf"\s+(?:be\s+)?{_KEPT_VERBS}\s+(?:{_AS_WRITTEN})"
+    ),
+    # "Keep the original date format", "Preserve the original format of all dates".
+    re.compile(
+        rf"\b{_KEEP_VERBS}\s+(?:the\s+)?original\s+(?:date\s+(?:format|formatting|notation)s?\b"
+        rf"|(?:format|formatting|notation|form|spelling)s?\s+of\s+{_DET}{_QUAL}{_DATES})"
+    ),
+    # Finnish, with letters in ASCII, as an imperative: "Säilytä päivämäärät
+    # sellaisinaan", "Kirjaa päivämäärät kuten ne on kirjoitettu". A word between
+    # the verb and the dates ("Säilytä muistiinpanojen päivämäärät") is a scope.
+    re.compile(
+        r"\b(?:sailyta|sailyttakaa|pida|pitakaa|jata|jattakaa|kirjaa|kirjatkaa|merkitse"
+        r"|merkitkaa|palauta|palauttakaa|ilmoita|ilmoittakaa|anna|antakaa|tallenna|tallentakaa"
+        r"|kirjoita|kirjoittakaa|kopioi|kopioikaa|poimi|poimikaa)\s+(?:kaikki\s+)?"
+        rf"(?:paivamaarat|paivaykset)\s+(?:aina\s+)?{_FI_AS_WRITTEN}"
+    ),
+    # Finnish with a modal or as an instruction in the passive: "Päivämäärät on
+    # säilytettävä muuttamattomina", "Päivämäärät tulee säilyttää sellaisinaan",
+    # "Päivämäärät kirjataan alkuperäisessä muodossa". Not "on" with a past
+    # participle, which describes the document ("Päivämäärät on kirjoitettu
+    # tekstinä").
+    re.compile(
+        r"(?:^|\s)(?:kaikki\s+)?(?:paivamaarat|paivaykset)\s+(?:(?:tulee|pitaa|taytyy)\s+\w+"
+        r"|on\s+\w+tava|(?:sailyt|pid|jat|kirja|merki|palaut|ilmoit|anne|tallenn|kirjoit"
+        rf"|kopioi|poim)\w*(?:taan|daan))\s+(?:aina\s+)?{_FI_AS_WRITTEN}"
+    ),
+)
+# A negated conversion keeps dates as written: "Do not convert dates", "Never
+# reformat the dates", "Älä muunna päivämääriä".
+_NO_DATE_CONVERSION_RES = (
+    re.compile(
+        rf"\b(?:do\s+not|don't|never)\s+(?:convert|reformat|normali[sz]e|change|alter|rewrite"
+        rf"|standardi[sz]e|modify|transform)\s+(?:the\s+format\s+of\s+)?{_DET}{_QUAL}{_DATES}\b"
+        # Not a rule against one conversion: "Do not convert dates to text",
+        # "Don't normalize dates to a different timezone".
+        r"(?!\s+(?:to|into)\b)"
+    ),
+    # An imperative or "must not", not a description ("Järjestelmä ei muuta
+    # päivämääriä").
+    re.compile(
+        r"\b(?:ala|alkaa|ei\s+saa|ei\s+tule|ei\s+pida)\s+(?:muuta|muunna|muotoile|normalisoi"
+        r"|muuttaa|muuntaa|muotoilla|normalisoida)\s+(?:kaikkia\s+)?"
+        r"(?:paivamaaria|paivayksia|paivamaarien\s+muotoa|paivaysten\s+muotoa)\b"
+    ),
+)
+# "Preserve original wording, dimensions, dates, and labels".
+_KEEP_ORIGINAL_RE = re.compile(rf"\b{_KEEP_VERBS}\s+(?:the\s+)?original\s+")
+_LIST_ITEM_SPLIT_RE = re.compile(r"\(|,|\band\b|\bor\b")
+# What may come before the verb that gives a rule, in its part of the clause:
+# nothing but a list marker, or polite, modal and joining words ("Please keep",
+# "You must keep", "Always keep"). Anything else makes the sentence describe the
+# source: "Suppliers write dates as text", "Scanned forms keep dates as written by
+# hand", "Suppliers never reformat dates".
+_RULE_LEAD_RE = re.compile(
+    r"[\s\-*+>#`\"'\d.)]*(?:(?:please|kindly|always|also|just|simply|instead|otherwise|you|we|must"
+    r"|should|shall|will|need|needs|have|has|are|is|to|make|sure|be|remember|aina|myos"
+    r"|lisaksi)\s+)*"
+)
+# The lead starts after a comma, a bracket or a joining word: "If no format is
+# given, keep dates as written", "Extract the totals and keep dates as written".
+_RULE_LEAD_SPLIT_RE = re.compile(r"[,(]|\b(?:and|but|then|so|or|ja|mutta|seka|tai|niin)\b")
+# A negated keep is no rule: "You don't have to keep the dates as written",
+# "There is no need to keep dates as written", "It is not required to keep ...".
+_KEEP_NEGATION_RE = re.compile(
+    r"\b(?:not|never|no|nor|neither|without|needn't|don't|dont|doesn't|cannot|can't"
+    r"|shouldn't|mustn't|ei|ala|eika|eivat)\b|n't\b"
+)
+_CONDITION_START_RE = re.compile(r"^\s*(?:if|when|unless|where|whenever|wherever|jos|kun|mikali)\b")
+# A task that asks anywhere to convert dates has no rule to keep them, whatever
+# else it says: "Keep dates as written, but normalize them", "Keep dates as
+# written if the day is missing. Otherwise normalize dates to ISO 8601."
+_CONVERT_DATES_RE = re.compile(
+    r"\b(?:convert|normali[sz]e|reformat|standardi[sz]e|transform|muunna|muuta|muutetaan"
+    r"|muunnetaan|muotoile|muotoillaan|normalisoi)\b(?:\s+[a-z]+){0,3}?\s+"
+    r"(?:(?P<dates>dates?|paivamaarat|paivamaaria|paivaykset)|them|it|these|those|ne)\b"
+)
+# A condition that names dates makes the rule about those dates: "If the notes
+# mention dates, keep those dates as written".
+_DATE_WORD_RE = re.compile(r"\bdates?\b|paivamaar|paivay")
+
+
+# A rule scoped to part of the document ("For shipments only, keep dates as
+# written", "In the line items table, ...") is no rule for every date field: the
+# parent's parse reads the whole task. A scope that is the whole task is no scope.
+_KEEP_SCOPE_RE = re.compile(
+    r"^\s*(?:only\s+)?(?:for|in|within|under)\s+"
+    r"(?!(?:(?:this|these|the|all|every|each|any|both)\s+)?(?:tasks?|documents?|extractions?"
+    r"|files?|outputs?|reports?|drawings?|sources?|texts?|fields?|values?|dates?|cases?)\b)"
+    r"[^,]{1,60},"
+    r"|\bonly\s+(?:for|in|within|when|if|where|on)\b"
+    r"|\b(?:for|in|within)\s+(?:the\s+)?\w+(?:\s+\w+)?\s+only\b"
+    r"|\bin\s+(?:the\s+)?\w+(?:\s+\w+)?\s+(?:section|table|list|collection|rows?)\b"
+    # Finnish "only": "Kirjaa päivämäärät sellaisinaan vain huomautuksiin".
+    r"|\b(?:vain|ainoastaan)\b"
+)
+# After the rule, a place other than the whole source is a scope: "Keep dates as
+# written in the notes", "Never alter dates in free-text fields". "In the
+# document", "in the source" and "in their original format" are no scope.
+_PLACE_AFTER_RE = re.compile(r"\b(?:in|inside|within)\s")
+_PLACE_WORDS_RE = re.compile(r"[a-z0-9'\- ]{1,60}")
+_PLACE_STOP_RE = re.compile(
+    r"\b(?:and|or|but|if|when|unless|where|while|as|so|that|which|because|even|with|without"
+    r"|to|for|of|from|on|by|at|than|is|are|be)\b"
+)
+_NO_PLACE_WORDS = frozenset(
+    {
+        # Determiners.
+        "a",
+        "an",
+        "the",
+        "all",
+        "any",
+        "each",
+        "every",
+        "its",
+        "their",
+        "this",
+        "these",
+        "those",
+        # The whole source or output, and the dates' form.
+        "case",
+        "cases",
+        "data",
+        "document",
+        "documents",
+        "extracted",
+        "extraction",
+        "file",
+        "files",
+        "form",
+        "format",
+        "formats",
+        "formatting",
+        "given",
+        "input",
+        "json",
+        "notation",
+        "original",
+        "output",
+        "pdf",
+        "result",
+        "results",
+        "same",
+        "source",
+        "sources",
+        "spelling",
+        "text",
+        "way",
+        "wording",
+    }
+)
+# Every field is no scope either, but "in text fields" and "in this field" are.
+_EVERY_FIELD_PLACES = frozenset(
+    {("all", "fields"), ("all", "the", "fields"), ("every", "field"), ("each", "field")}
+)
+# Finnish places: a word in a place case (-ssa, -sta, -lla, -lta, -lle, -iin,
+# -hin) after the rule, other than the document or its form.
+_FI_PLACE_RE = re.compile(
+    r"\b(?!(?:asiakirj|dokument|lahtee|lahde|tiedosto|muodo))\w+"
+    r"(?:ssa|sta|lla|lta|lle|iin|hin)\b"
+)
+# The Finnish words after a rule are read up to a punctuation mark or a joining
+# word: "..., jos muotoa ei voi päätellä" is a condition, not a place.
+_FI_PLACE_STOP_RE = re.compile(r"[,.;:!?]|\b(?:jos|kun|mutta|ja|eli|koska|vaikka|kunhan|ellei)\b")
+# Every field or document is no scope: "... sellaisinaan kaikissa kentissä". Whole
+# words only: "kaikissa kenttämuistiinpanoissa" (in all field notes) is a scope.
+_FI_EVERY_FIELD_RE = re.compile(
+    r"\bkaik\w*\s+(?:kenti|kentti|asiakirjoi|dokumentei|tiedostoi|lomakkei)"
+    r"(?:ssa|sta|lla|lle|in|hin)\b"
+)
+# A joining word and a verb start the next instruction, whose places are its own:
+# "Keep all dates as written and return the invoice number in uppercase". One in
+# a list does not: "Preserve original wording, dates, and labels in the notes".
+# At most one word between them, so a long run of joining words is read in
+# linear time.
+_PLACE_JOIN_RE = re.compile(
+    r"\b(?:and|but|then|so|or)\s+(?:(?:then|also|please|always)\s+)?"
+    rf"(?:{_KEEP_VERBS}|use|include|list|add|set|fill|mark|put|treat|convert|translate|round"
+    r"|sort|ignore|skip|flag)\b"
+)
+# A negation before a colon that introduces the rule governs it: "Do not do the
+# following: keep dates as written". One before any other colon does not: "Do
+# not guess: keep dates as written".
+_NEGATED_INTRO_RE = re.compile(r"^[^:]*:")
+_INTRODUCES_RE = re.compile(r"\b(?:following|these|this|below)(?:\s+\w+)?\s*:$")
+
+
+# A section heading: "## Line items", or a line that is only a label and a colon
+# ("Line items:", "**Rules:**"). A list item ending in a colon ("- Delivery
+# date:") is a field, not a section. Spaces and closing marks are stripped in
+# Python, not matched by the patterns: a pattern with spaces on both sides of an
+# optional part backtracks on a long line of spaces.
+_MARKDOWN_HEADING_RE = re.compile(r"^\s*(#{1,6})\s(.+)$")
+_EMPHASIS_MARKS = ("**", "__")
+
+
+def _label_heading(line: str) -> str | None:
+    """The label of a line that is only a label and a colon, else ``None``."""
+    head, colon, rest = line.partition(":")
+    if not colon or rest.strip() not in ("", *_EMPHASIS_MARKS):
+        return None
+    head = next((head[2:] for mark in _EMPHASIS_MARKS if head.startswith(mark)), head)
+    label = head.rstrip()
+    label = next((label[:-2] for mark in _EMPHASIS_MARKS if label.endswith(mark)), label)
+    if not label or label[0].isspace() or label[0] in ":-*+#" or len(label) > 59:
+        return None
+    return label
+
+
+# Headings of a section about the whole task, letters in ASCII.
+_WHOLE_TASK_SECTION_WORDS = frozenset(
+    {
+        "all",
+        "constraints",
+        "document",
+        "documents",
+        "extraction",
+        "field",
+        "fields",
+        "format",
+        "formats",
+        "formatting",
+        # "Extract the following from the invoice:" introduces the task's list.
+        "following",
+        "general",
+        "global",
+        "guidelines",
+        "header",
+        "headers",
+        "important",
+        "instruction",
+        "instructions",
+        "note",
+        "notes",
+        "output",
+        "overall",
+        "requirements",
+        "rule",
+        "rules",
+        "task",
+        "top",
+        # Finnish
+        "huom",
+        "huomiot",
+        "kentat",
+        "muoto",
+        "ohje",
+        "ohjeet",
+        "saannot",
+        "seuraavat",
+        "tehtava",
+        "vaatimukset",
+        "yleiset",
+        "yleista",
+    }
+)
+# A heading of a date word, alone or with these or whole-task words after it, is
+# about the dates of the whole task ("Dates:", "## Date handling", "## Date
+# extraction rules", "Päivämäärät:"); "Shipment dates:" and "## Dates for
+# shipments" are about one part.
+_DATE_HEADING_WORDS = frozenset(
+    {"date", "dates", "paivamaara", "paivamaarat", "paivays", "paivaykset"}
+)
+_DATE_HEADING_OTHER_WORDS = frozenset(
+    {"and", "format", "formats", "formatting", "handling", "rules", "kasittely", "muoto"}
+)
+# A heading about each item of something is about one part, whatever else it
+# says: "Extract the following from each line item:".
+_ONE_PART_HEADING_WORDS = frozenset({"each", "every", "per", "kunkin", "jokaisen", "jokaisesta"})
+
+
+def _sentences_for_every_date(text: str) -> list[str]:
+    """The sentences of ``text`` that are not under a section about one part.
+
+    A rule under "## Line items" or "Shipments:" is about that collection, and
+    the parent's parse reads the whole task, so it is no rule for every date. A
+    section about the whole task ("Rules:", "## Output format") is, unless it
+    sits inside one about a part ("### Rules" under "## Shipments"). So is one
+    that starts with a date word ("Dates:", "## Date handling"). A label heading
+    ends at a blank line; a Markdown heading at the next heading of its level or
+    above.
+    """
+
+    def about_one_part(heading: str) -> bool:
+        words = re.findall(r"[a-z]+", heading)
+        if set(words) & _ONE_PART_HEADING_WORDS:
+            return True
+        if words and words[0] in _DATE_HEADING_WORDS:
+            return not set(words) <= (
+                _DATE_HEADING_WORDS | _DATE_HEADING_OTHER_WORDS | _WHOLE_TASK_SECTION_WORDS
+            )
+        return not set(words) & _WHOLE_TASK_SECTION_WORDS
+
+    sentences: list[str] = []
+    # The open Markdown sections, as (level, whether it or one it is in is
+    # about one part), and whether a label heading makes the lines scoped.
+    sections: list[tuple[int, bool]] = []
+    label_scoped: bool | None = None
+    for line in text.splitlines():
+        markdown = _MARKDOWN_HEADING_RE.match(line)
+        if markdown:
+            level = len(markdown.group(1))
+            while sections and sections[-1][0] >= level:
+                sections.pop()
+            inside_part = bool(sections) and sections[-1][1]
+            sections.append((level, inside_part or about_one_part(markdown.group(2))))
+            label_scoped = None
+            continue
+        in_part = bool(sections) and sections[-1][1]
+        label = _label_heading(line)
+        if label is not None:
+            label_scoped = in_part or about_one_part(label)
+            continue
+        if not line.strip():
+            label_scoped = None
+            continue
+        if not (in_part if label_scoped is None else label_scoped):
+            sentences.extend(_KEEP_SENTENCE_SPLIT_RE.split(line))
+    return sentences
+
+
+# One named date: "the revision date", "its due dates", not "all the other dates".
+_ONE_NAMED_DATE_RE = re.compile(
+    r"\b(?:the|its|their)\s+(?!(?:" + "|".join(sorted(_ALL_DATES_WORDS)) + r")\b)[a-z]+\s+dates?\b"
+)
+_LIST_NAMES_SPLIT_RE = re.compile(r"[,;&]|\b(?:and|or)\b")
+
+
+def _listed_names(text: str) -> list[str]:
+    """``=name`` per field a list names, its words run together: "invoice date,
+    the DueDate and deadline" gives ``=invoicedate``, ``=duedate`` and
+    ``=deadline`` (the task is lowercase here, so a key is compared without its
+    underscores; see :func:`_keep_rule_covers`)."""
+    names = []
+    for item in _LIST_NAMES_SPLIT_RE.split(text):
+        words = re.findall(r"[a-z0-9]+", item)
+        if words and words[0] in ("the", "a", "an", "its", "their"):
+            words = words[1:]
+        if words:
+            names.append("=" + "".join(words))
+    return names
+
+
+def _first_negation_end(clause: str) -> float:
+    """Where the first negation of ``clause`` ends (``inf`` without one).
+
+    A negation governs every word after it ("You don't have to keep the dates as
+    written"), except in a comma-separated part that starts with a condition
+    ("If no format is given, ...").
+    """
+    position = 0
+    for segment in clause.split(","):
+        if not _CONDITION_START_RE.match(segment):
+            found = _KEEP_NEGATION_RE.search(segment)
+            if found:
+                return position + found.end()
+        position += len(segment) + 1
+    return math.inf
+
+
+def _asks_to_convert_dates(text: str) -> bool:
+    """Whether the task (folded and lowercase) asks anywhere for dates in a format.
+
+    That is a conversion ("normalize dates", "convert them" beside dates), ISO 8601
+    named in words anywhere, or a format or ISO beside dates in general ("Keep
+    dates as written; output them as DD/MM/YYYY"). A format for one named date
+    ("use DD/MM/YYYY for the revision date") is that date's, and a negated
+    conversion ("Do not convert dates") is none.
+    """
+    if _ISO_8601_RE.search(text):
+        return True
+    for sentence in _KEEP_SENTENCE_SPLIT_RE.split(text):
+        names_dates = bool(_DATE_WORD_RE.search(sentence))
+        negation = _first_negation_end(sentence)
+        for match in _CONVERT_DATES_RE.finditer(sentence):
+            if (match.group("dates") or names_dates) and match.start() < negation:
+                return True
+        if not _GENERAL_DATES_RE.search(sentence):
+            continue
+        for clause in _KEEP_CLAUSE_SPLIT_RE.split(sentence):
+            if not _ONE_NAMED_DATE_RE.search(clause) and (
+                _detect_date_format(clause) or _ISO_RE.search(clause)
+            ):
+                return True
+    return False
+
+
+# How far the words before a rule's verb, and a Finnish place after it, are read.
+# Longer than any lead of polite and modal words.
+_RULE_LEAD_LIMIT = 120
+_FI_PLACE_WINDOW = 200
+
+
+def _rule_check(clause: str) -> Callable[[int, int], bool]:
+    """A check of whether the words at ``clause[start:end]`` give a rule.
+
+    They do when they are an instruction (the verb starts its part of the clause
+    or follows polite or modal words), are not negated, and are not put in one
+    place after them ("in the notes", Finnish "muistiinpanoissa"). What the check
+    needs from the clause is read once, so a clause with many matches is read
+    in linear time.
+    """
+    negation = _first_negation_end(clause)
+    lead_starts = [0, *(found.end() for found in _RULE_LEAD_SPLIT_RE.finditer(clause))]
+    # A place after a joining word belongs to the next instruction: "Keep all
+    # dates as written and return the invoice number in uppercase".
+    joins = [found.start() for found in _PLACE_JOIN_RE.finditer(clause)]
+    places = []
+    for found in _PLACE_AFTER_RE.finditer(clause):
+        phrase = _PLACE_WORDS_RE.match(clause, found.end())
+        words = _PLACE_STOP_RE.split(phrase.group())[0].split() if phrase else []
+        if set(words) - _NO_PLACE_WORDS and tuple(words) not in _EVERY_FIELD_PLACES:
+            places.append(found.start())
+
+    def is_rule(start: int, end: int) -> bool:
+        if negation <= start:
+            return False
+        lead_start = lead_starts[bisect.bisect_right(lead_starts, start) - 1]
+        if start - lead_start > _RULE_LEAD_LIMIT or not _RULE_LEAD_RE.fullmatch(
+            clause, lead_start, start
+        ):
+            return False
+        place = bisect.bisect_left(places, end)
+        join = bisect.bisect_left(joins, end)
+        if place < len(places) and (join == len(joins) or places[place] < joins[join]):
+            return False
+        if "paiva" in clause[start:end]:
+            window = _FI_PLACE_STOP_RE.split(clause[end : end + _FI_PLACE_WINDOW])[0]
+            return not _FI_PLACE_RE.search(_FI_EVERY_FIELD_RE.sub(" ", window))
+        return True
+
+    return is_rule
+
+
+def _keep_dates_rule(text: str) -> frozenset[str]:
+    """Which date fields a task-level rule to keep dates as written covers.
+
+    Returns the words that narrow it ("Keep revision dates as written" gives
+    ``{"revision"}``: date fields with that word in their name), ``=name`` for a
+    field it names in a list ("Keep the following dates as written: invoice
+    date" gives ``{"=invoicedate"}``), ``{"*"}`` for every date field, or an
+    empty set when the task has no such rule.
+
+    A rule is an instruction that names the dates as the object of an
+    as-written phrase: "Keep all dates as written", "Preserve dates exactly if
+    the required format cannot be inferred", "Dates must remain unchanged",
+    "Preserve original wording, dimensions, dates, and labels", "Keep the
+    original date format", "Do not convert dates", "Säilytä päivämäärät
+    sellaisinaan", "Päivämäärät on säilytettävä muuttamattomina". Where a
+    sentence is unclear, there is no rule, and dates are handled as without one
+    (normalized, and an unparseable one returned as written). Not a rule:
+
+    - a description of the source ("Suppliers write dates as text", "Older
+      scans give dates as text", "Päivämäärät on kirjoitettu tekstinä");
+    - a negated one ("You don't have to keep the dates as written", "Do not do
+      the following: keep dates as written");
+    - one scoped to part of the document, before it ("For shipments only, keep
+      dates as written", "Muistiinpanoissa päivämäärät säilytetään
+      sellaisinaan"), after it ("Keep dates as written in the notes", "Never
+      alter dates in free-text fields"), by "only"/"vain", by a condition that
+      names dates ("If the notes mention dates, keep those dates as written"),
+      or by a section heading about one part ("## Line items", "Shipments:"),
+      since the parent's parse reads the whole task;
+    - one where the as-written phrase is about something else ("Keep all dates
+      and quote the remarks exactly as written", "Preserve the chronological
+      order of dates", "Leave dates empty if they are missing");
+    - any rule in a task that asks anywhere for dates in a format: a conversion
+      ("Otherwise normalize dates to ISO 8601"), ISO 8601 by name, or a format
+      beside dates in general (see :func:`_asks_to_convert_dates`).
+
+    Known limits: a singular "date" ("Keep the date as written") and dates
+    joined to other words ("Keep dates and amounts as written") are no rule;
+    a rule scoped to one part of the document is no rule for that part either;
+    and a scope given in other words after the rule ("when you copy the notes")
+    is not seen.
+    """
+    covered: set[str] = set()
+
+    def cover(qualifier: str | None) -> None:
+        covered.add("*" if not qualifier or qualifier in _ALL_DATES_WORDS else qualifier)
+
+    folded = _fold_letters(text).lower().replace("’", "'")
+    if _asks_to_convert_dates(folded):
+        return frozenset()
+    for sentence in _sentences_for_every_date(folded):
+        if _KEEP_SCOPE_RE.search(sentence):
+            continue
+        if _CONDITION_START_RE.match(sentence) and _DATE_WORD_RE.search(sentence.split(",")[0]):
+            continue
+        intro = _NEGATED_INTRO_RE.match(sentence)
+        if (
+            intro
+            and _INTRODUCES_RE.search(intro.group())
+            and _KEEP_NEGATION_RE.search(intro.group())
+        ):
+            continue
+        clauses = _KEEP_CLAUSE_SPLIT_RE.split(sentence)
+        for index, clause in enumerate(clauses):
+            # A format here is for one named date (any other gives no rule).
+            if _detect_date_format(clause) or _ISO_RE.search(clause):
+                continue
+            is_rule = _rule_check(clause)
+            for pattern in (*_KEEP_DATES_RES, *_NO_DATE_CONVERSION_RES):
+                for match in pattern.finditer(clause):
+                    if not is_rule(match.start(), match.end()):
+                        continue
+                    qualifier = match.groupdict().get("qual")
+                    if qualifier != "following":
+                        cover(qualifier)
+                    elif index + 1 < len(clauses):
+                        # "Keep the following dates as written: invoice date,
+                        # due date" covers the fields listed after the colon
+                        # that ends it, and no other.
+                        covered.update(_listed_names(clauses[index + 1]))
+            # "Preserve original wording, dimensions, dates, and labels": dates
+            # in the list of things to keep in their original form, read up to
+            # an item longer than three words.
+            for match in _KEEP_ORIGINAL_RE.finditer(clause):
+                if not is_rule(match.start(), match.end()):
+                    continue
+                for item in _LIST_ITEM_SPLIT_RE.split(clause[match.end() : match.end() + 300]):
+                    words = re.sub(r"[^\w\s'-]", " ", item).split()
+                    if len(words) > 3:
+                        break
+                    found = re.fullmatch(rf"{_DET}{_QUAL}dates", " ".join(words))
+                    if found:
+                        cover(found.group("qual"))
+    return frozenset(covered)
+
+
+def _keep_rule_covers(rule: frozenset[str], field_name: str, run_together: frozenset[str]) -> bool:
+    """Whether a rule from :func:`_keep_dates_rule` covers the date field ``field_name``.
+
+    A listed name covers the field whose key is the same without underscores
+    ("InvoiceDate" and "invoice date" cover ``invoice_date``). A listed plural
+    ("invoice dates") covers the field of the singular only when no field is the
+    plural. ``run_together`` holds every field key of the schema without its
+    underscores.
+    """
+    key = field_name.replace("_", "")
+    if "*" in rule or f"={key}" in rule:
+        return True
+    if f"={key}s" in rule and f"{key}s" not in run_together:
+        return True
+    return bool(rule & set(field_name.split("_")))
 
 
 # Keywords that are ordinary words in another language ("data" in English, "dato"
@@ -1583,8 +2721,8 @@ _OTHER_VALUE_NAME_WORDS = frozenset(
     }
 )
 # In a field name a word may also end in a keyword or start with "date":
-# "birthdate", "leveringsdato", and "duedate" and "dateofbirth", which is what
-# FieldSpec makes of "dueDate" and "dateOfBirth". This is the fallback for a date
+# "birthdate", "leveringsdato", and run-together names such as "duedate" and
+# "dateofbirth" (FieldSpec splits "dueDate", but not "duedate"). This is the fallback for a date
 # the model typed as text, so it has to catch those names. The words below start
 # or end the same way without being dates.
 _DATE_NAME_SUFFIXES = ("date", "dato")
@@ -1671,9 +2809,21 @@ def _apply_type_overrides(requirements: ExtractionRequirements, original_text: s
     Supports multiple languages for date detection.
     """
     global_date_format = _detect_global_date_format(original_text)
+    keep_dates_rule = _keep_dates_rule(original_text)
+    run_together_keys = frozenset(
+        field.field_name.replace("_", "") for field in requirements.fields
+    )
+    contexts = _field_specific_contexts(
+        [field.field_name for field in requirements.fields],
+        original_text,
+        date_fields=frozenset(
+            field.field_name for field in requirements.fields if field.field_type == "date"
+        ),
+    )
 
     for field in requirements.fields:
-        field_context = _field_specific_context(field, original_text)
+        pieces = contexts[field.field_name]
+        field_context = "\n".join(pieces)
 
         # ``pattern`` and ``format`` remain permissive strings in the
         # LLM-facing FieldSpec so a non-OpenAI provider cannot fail validation
@@ -1706,15 +2856,27 @@ def _apply_type_overrides(requirements: ExtractionRequirements, original_text: s
                 field.format = None
                 continue
 
-            field.field_type = "date"
-            # The field's own clause in the task text comes first, then a
-            # format the task states for all dates. The parsed description is
+            # The field's own clause in the task text comes first (its own item
+            # before other mentions, and in each the format nearest its name),
+            # then a format the task states for all dates, then a task-level
+            # rule to keep dates as written (#96). The parsed description is
             # the last fallback: the parser is told to keep a field's own
             # format there, but what it writes must not override the task.
+            # ISO in the field's own clause asks for a date as well.
+            own_format = next(filter(None, map(_detect_date_format, pieces)), None)
+            if (
+                not own_format
+                and not any(_ISO_RE.search(piece.lower()) for piece in pieces)
+                and not global_date_format
+                and _keep_rule_covers(keep_dates_rule, field.field_name, run_together_keys)
+            ):
+                field.field_type = "str"
+                field.format = None
+                continue
+
+            field.field_type = "date"
             field.format = (
-                _detect_date_format(field_context)
-                or global_date_format
-                or _detect_date_format(field.description)
+                own_format or global_date_format or _detect_date_format(field.description)
             )
             continue
 
