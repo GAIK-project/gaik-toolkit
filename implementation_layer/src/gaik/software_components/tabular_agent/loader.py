@@ -388,14 +388,17 @@ def _load_excel(
 def _read_grid(
     worksheet: Any, limits: InputLimits | None = None, name: str = "sheet"
 ) -> list[list[Any]]:
-    """Read a read-only worksheet into a rectangular list-of-lists of raw cell values.
+    """Read the rows of a read-only worksheet that hold a value, as raw cell values.
+
+    Each row is as long as openpyxl reads it. :func:`_trim_grid` drops blank rows and
+    reads a short row as blank-padded, so blank rows are left out as they are read
+    and no row is padded here.
 
     Stops with ``InputLimitError`` once the sheet has more than ``max_table_rows``.
     """
     limits = limits or InputLimits()
-    grid = [list(row) for row in sheet_rows(worksheet, limits, name, values_only=True)]
-    width = max((len(r) for r in grid), default=0)
-    return [list(r) + [None] * (width - len(r)) for r in grid]
+    rows = sheet_rows(worksheet, limits, name, values_only=True)
+    return [list(row) for row in rows if not all(_is_blank(value) for value in row)]
 
 
 def _is_blank(value: Any) -> bool:
@@ -404,7 +407,7 @@ def _is_blank(value: Any) -> bool:
 
 
 def _trim_grid(grid: list[list[Any]]) -> list[list[Any]]:
-    """Drop fully blank rows at the edges and fully blank columns anywhere."""
+    """Drop fully blank rows and fully blank columns, wherever they are."""
     rows = [r for r in grid if not all(_is_blank(c) for c in r)]
     if not rows:
         return []

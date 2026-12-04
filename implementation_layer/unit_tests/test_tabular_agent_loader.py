@@ -341,6 +341,29 @@ def test_excel_row_whose_cells_are_stored_out_of_column_order_is_loaded(con, tmp
     assert sorted(rows) == sorted((r, u) for r, _, u, _ in CLEAN_ROWS)
 
 
+def test_blank_rows_of_a_wide_sheet_are_not_kept_or_padded(tmp_path):
+    from openpyxl import load_workbook
+
+    path = tmp_path / "wide.xlsx"
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet["A1"] = "Item"
+    sheet.cell(row=1, column=500, value="Note")  # A far-right cell sets the width.
+    sheet.cell(row=5000, column=1, value="Bolt")  # After 4998 rows that are not stored.
+    sheet.cell(row=5001, column=1, value="   ")  # A stored row with only a blank value.
+    workbook.save(path)
+
+    book = load_workbook(path, read_only=True, data_only=True)
+    try:
+        grid = _read_grid(book.active)
+    finally:
+        book.close()
+
+    assert [len(row) for row in grid] == [500, 1]
+    assert _trim_grid(grid) == [["Item", "Note"], ["Bolt", None]]
+    assert read_sheet_grid(path) == [["Item", "Note"], ["Bolt", None]]
+
+
 def test_single_sheet_workbook_is_named_after_the_file(con, tmp_path):
     path = tmp_path / "quarterly.xlsx"
     _write_clean_xlsx(path, {"Sheet1": [("a", "b"), (1, 2)]})

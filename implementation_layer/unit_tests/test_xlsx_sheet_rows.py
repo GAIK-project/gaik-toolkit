@@ -232,14 +232,27 @@ def test_each_reader_counts_data_rows_not_row_numbers(tmp_path, reader):
     ],
     ids=["past-excel", "past-row-limit"],
 )
-def test_each_reader_lets_go_of_a_file_it_refuses(tmp_path, reader, rows, last_row, limits):
+def test_each_reader_lets_go_of_a_file_it_refuses(
+    tmp_path, monkeypatch, reader, rows, last_row, limits
+):
     read = reader()
     path = _book(tmp_path, rows, last_row=last_row)
+    files = []
+    load_workbook = openpyxl.load_workbook
+
+    def recording_load(*args, **kwargs):
+        workbook = load_workbook(*args, **kwargs)
+        files.append(workbook._archive.fp)  # The file a read-only workbook keeps open.
+        return workbook
+
+    monkeypatch.setattr(openpyxl, "load_workbook", recording_load)
 
     try:
         read(path, limits)
     except ValueError:
-        path.unlink()  # A caller removes the upload while it handles the error.
+        # While the error is handled, its traceback still holds the reader's frames.
+        assert files and all(file.closed for file in files)
+        path.unlink()  # A caller removes the upload; an open file blocks it on Windows.
     else:
         pytest.fail("the reader did not refuse the file")
 
