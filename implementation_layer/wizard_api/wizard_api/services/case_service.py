@@ -1450,19 +1450,25 @@ _SPEAKS_OF_THE_RUN = re.compile(
 )
 #: How many record numbers one warning names.
 _WARNING_RECORDS_TOLD = 10
-#: The reasons a PoC writes under "blocked" for a reply gaik's ContentBlockedError
-#: stopped, with an answer that starts "No answer: ". A field of that name in
-#: another record is a use case's own data.
-_BLOCKED_REASONS = ("content_filter", "refusal")
+#: What the RAG PoC (solution_wizard/templates/poc/rag/run_poc.py.tmpl) writes
+#: for a reply gaik's ContentBlockedError stopped: "blocked" names the reason and
+#: "answer" is that reason's text. Its tests pin the same texts. A field named
+#: "blocked" in another record is a use case's own data.
+_BLOCKED_ANSWERS = {
+    "content_filter": (
+        "No answer: the model provider's content filter blocked the question or its answer."
+    ),
+    "refusal": "No answer: the model declined to answer.",
+}
 
 
 def _is_blocked_answer(record: dict[str, Any]) -> bool:
     """Whether the PoC wrote the record for a reply the provider blocked or declined."""
-    answer = record.get("answer")
+    reason = record.get("blocked")
     return (
-        record.get("blocked") in _BLOCKED_REASONS
-        and isinstance(answer, str)
-        and answer.startswith("No answer: ")
+        isinstance(reason, str)
+        and reason in _BLOCKED_ANSWERS
+        and record.get("answer") == _BLOCKED_ANSWERS[reason]
     )
 
 
@@ -1575,8 +1581,9 @@ def output_warnings(
       text of a field the spec gives allowed values or a type other than text.
     - ``answer_blocked``: a record the PoC wrote for a reply the model provider
       blocked or declined (gaik's ``ContentBlockedError``; ``"blocked"`` names
-      the reason and its answer starts "No answer: "). It has no answer, so the
-      sources and no-input checks leave it out, on both sides of the comparison.
+      the reason and the answer is that reason's text). It has no answer, so the
+      required-field, sources and no-input checks leave it out, on both sides
+      of each comparison.
 
     No model is asked, and a run with warnings is still a succeeded run: the
     person and the agent are told, and look.
@@ -1619,9 +1626,11 @@ def output_warnings(
         if not isinstance(field, str) or "." in field:
             continue  # a column of a table field is the review's to check, per row
         blank = [i for i, r in enumerate(records, 1) if _is_blank(r.get(field))]
-        # A record with nothing in it is told once, above.
-        told = [i for i in blank if i not in empty]
-        if told and len(blank) < total:
+        # A record with nothing in it, or a blocked answer, is told once, above; a
+        # blocked answer's text does not fill the field either.
+        told = [i for i in blank if i not in skipped]
+        filled = [i for i in range(1, total + 1) if i not in blank and i not in blocked]
+        if told and filled:
             warn(
                 "required_field_empty",
                 told,

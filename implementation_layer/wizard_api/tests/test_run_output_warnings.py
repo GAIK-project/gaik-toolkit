@@ -188,12 +188,25 @@ def test_a_blocked_question_that_reads_like_a_source_list_does_not_count_as_one(
     assert _codes([uncited, blocked], None) == ["answer_blocked"]
 
 
+def test_a_blocked_answer_does_not_fill_a_required_field_for_the_others() -> None:
+    spec = {"fields": ["query", "answer", "citations"], "required_fields": ["answer", "citations"]}
+    unanswered = {"query": "Q1", "answer": "", "citations": [{"document": "policy.pdf"}]}
+    answered = {"query": "Q1", "answer": "Yes.", "citations": [{"document": "policy.pdf"}]}
+
+    # Neither question got an answer, and a blocked one has no citations to miss.
+    assert _codes([unanswered, BLOCKED], spec) == ["answer_blocked"]
+    assert _codes([answered, BLOCKED], spec) == ["answer_blocked"]
+
+
 def test_a_use_case_field_named_blocked_is_not_a_blocked_answer() -> None:
-    # The value may even be one of the reasons: the PoC's record also has its "No answer".
+    # The value may even be one of the reasons: the PoC's record has that reason's text.
     assert _codes([{"decision_id": "D-17", "blocked": "refusal"}], None) == []
     assert (
         _codes([{"decision_id": "D-17", "answer": "Approved.", "blocked": "refusal"}], None) == []
     )
+    supplier = "No answer: the supplier did not respond by the deadline."
+    assert _codes([{"answer": supplier, "blocked": "refusal"}], None) == []
+    assert _codes([{"answer": BLOCKED["answer"], "blocked": ["refusal"]}], None) == []
     assert (
         _codes([{"gate": "North", "blocked": "yes"}, {"gate": "South", "blocked": False}], None)
         == []
