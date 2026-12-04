@@ -191,7 +191,7 @@ Before tagging (this is the build-side addition to the checklist in
 - [ ] `pyproject.toml` optional extra added (and named consistently).
 - [ ] Parent `__init__.py` (top-level or category) updated to list the
       component.
-- [ ] Local tests pass (`uv sync --all-extras`, then `uv run pytest -m "not llm"`).
+- [ ] Local tests pass (`uv sync --all-extras --python 3.12`, then `uv run pytest -m "not llm"`).
 
 ## Hard rules
 

@@ -26,7 +26,7 @@ Generates a use-case documentation page under `guidance_layer/website/content/do
 |------|--------|
 | `guidance_layer/website/content/docs/use-cases/{slug}.mdx` | Create (new) or promote (stub → full) |
 | `guidance_layer/website/content/docs/use-cases/meta.json` | Update if slug not yet registered |
-| `guidance_layer/website/content/docs/use-cases/index.mdx` | Update if the use case is not listed yet |
+| `guidance_layer/website/content/docs/use-cases/index.mdx` | Add the use case, or update its entries when promoting a stub |
 
 ---
 
@@ -208,7 +208,7 @@ If the slug is not already in `guidance_layer/website/content/docs/use-cases/met
 
 **4c — Update the overview (`use-cases/index.mdx`)**
 
-The overview lists every use case: add a row to the "Use cases at a glance" table (`| Use case | From | To | Built with |`, linking `/use-cases/{slug}`) and a `###` summary with the same link under the matching group, in the style of the existing entries.
+The overview lists every use case: add a row to the "Use cases at a glance" table (`| Use case | From | To | Built with |`, linking `/use-cases/{slug}`) and a `###` summary with the same link under the matching group, in the style of the existing entries. When promoting a stub that is already listed (its row says "Documentation coming soon"), update that row and its summary in place instead of adding new ones.
 
 ### Phase 5 — Verification Summary
 

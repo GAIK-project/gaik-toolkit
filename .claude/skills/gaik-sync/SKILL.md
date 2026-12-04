@@ -73,7 +73,7 @@ cat implementation_layer/solution_wizard/gaik_validated_version.txt 2>/dev/null
 # Local source changes since that release. The pin is committed before its tag, so
 # diff from the tag; fall back to the pin commit only while the tag does not exist yet.
 git fetch --tags -q
-BASE="v$(cat implementation_layer/solution_wizard/gaik_validated_version.txt)"
+BASE="v$(tr -d '\r\n' < implementation_layer/solution_wizard/gaik_validated_version.txt)"
 git rev-parse -q --verify "$BASE^{commit}" >/dev/null ||
   BASE=$(git log -1 --format=%H -- implementation_layer/solution_wizard/gaik_validated_version.txt)
 git log --oneline "$BASE"..HEAD -- implementation_layer/src/gaik/

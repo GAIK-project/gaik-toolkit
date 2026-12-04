@@ -557,4 +557,4 @@ The validator (`src/solution_wizard/validator.py`) checks:
 13. The governance flags decide the providers: a blueprint that allows no external model API, or requires local processing, names a local endpoint for every stage; otherwise a warning names each stage the PoC uses that has neither `models.provider` nor a provider of its own, since that stage gets the default
 14. A declared hallucination check still receives its grounding artifact
 15. External services in `technical_spec.external_services` agree with what the user and the governance flags allow
-16. A step's `performed_by` names a `business_process` participant (when participants are listed)
+16. A step's `performed_by` names a `business_process` participant; with no participants listed, only the derived lane ids `users`, `system` and `reviewers` pass

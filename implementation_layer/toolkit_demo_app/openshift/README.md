@@ -397,7 +397,8 @@ a matching body-size annotation as a hint; do not rely on it as enforcement.
 The Report Writer handler enforces the file budget; unrelated demos retain their
 own limits. The Route timeout remains 15 minutes.
 
-Verify authenticated uploads through the public Route at exactly 100 MiB and
-just over it: the former must parse successfully, the latter must return the
-application's HTTP 413. Also complete a real audio report and check streaming,
+Verify authenticated V1 uploads through the public Route at exactly 100 MiB of
+files and just over it: the former must parse successfully, the latter must return
+the application's HTTP 413. For V2, size one stage request so that its files and
+workspace together are at the limit, then just over it. Also complete a real audio report and check streaming,
 downloads, frontend memory and pod restarts.

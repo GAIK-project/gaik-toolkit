@@ -229,7 +229,11 @@ for a complete working script.
 MIT - see [LICENSE](../../../../../LICENSE)
 ```
 
-Both relative links are for a top-level component; a nested one needs one more `../`.
+Both relative links are for a top-level component. For a nested component
+(`software_components/<category>/<component_name>/`) the example is
+`demo_<component_name>.py` in the category's examples folder, so link
+`../../../../../examples/software_components/<category>/demo_<component_name>.py`
+and `../../../../../../LICENSE`.
 
 ---
 

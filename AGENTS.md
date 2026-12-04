@@ -51,8 +51,9 @@ This repo is public: never commit machine-local paths, usernames or secret-store
 - Components with real providers: the `component-check` skill
   (`.claude/skills/component-check/`) runs the schema generator, extractor, vision
   extractor, RAG pipeline, tabular agent and vision parser on synthetic invoices with
-  each provider whose keys it gets, and can have Claude Code, Codex or Antigravity
-  judge the outputs on their own subscription login.
+  each provider whose keys it gets (RAG only where the provider has an embeddings API,
+  so not on Anthropic), and can have Claude Code, Codex or Antigravity judge the
+  outputs on their own subscription login.
   Before a tag, `gh workflow run live-smoke.yml -f providers=azure` runs it with the
   release smoke checks on a branch; it is not the release gate.
 - Workflows: actions are pinned to commit SHAs with a version comment, checkouts set
