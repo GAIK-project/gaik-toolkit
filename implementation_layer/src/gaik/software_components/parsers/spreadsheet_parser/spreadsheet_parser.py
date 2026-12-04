@@ -7,11 +7,13 @@ import io
 import math
 from collections import Counter
 from collections.abc import Iterable, Sequence
+from dataclasses import replace
 from datetime import datetime, time
 from decimal import Decimal
 from pathlib import Path
 from typing import Any, NamedTuple
 
+from ..._xlsx import sheet_rows
 from ...file_type import TEXT_TYPES, check_file_type
 from ...input_limits import InputLimits, count_table_rows
 from .._text import decode_text
@@ -237,18 +239,20 @@ def _xlsx_blocks(path: Path, limits: InputLimits) -> list[str]:
     try:
         blocks, results = [], []
         for sheet, formula_sheet in zip(values.worksheets, formulas.worksheets):
-            # Read-only mode trusts the size a sheet states (<dimension ref>), which a
-            # writer can leave stale ("A1" over six rows); read the rows themselves.
-            sheet.reset_dimensions()
-            formula_sheet.reset_dimensions()
             rows, number_formats = [], []
-            sheet_rows = count_table_rows(sheet.iter_rows(), limits, f"{path.name} / {sheet.title}")
-            for row, formula_cells in zip(sheet_rows, formula_sheet.iter_rows()):
+            name = f"{path.name} / {sheet.title}"
+            # The values sheet counts the rows; a formula is not a data row of its own.
+            formula_limits = replace(limits, max_table_rows=None)
+            for row, formula_cells in zip(
+                sheet_rows(sheet, limits, name), sheet_rows(formula_sheet, formula_limits, name)
+            ):
                 rows.append([cell.value for cell in row])
                 number_formats.append([cell.number_format for cell in row])
+                # A formula without a stored result can lie past the values row, which
+                # ends at its last cell with a value (see sheet_rows).
                 results += [
-                    cell.value
-                    for cell, formula in zip(row, formula_cells)
+                    row[index].value if index < len(row) else None
+                    for index, formula in enumerate(formula_cells)
                     if formula.data_type == "f"
                 ]
             if table := _table(rows, number_formats):
@@ -344,8 +348,9 @@ class SpreadsheetParser:
         """Return the spreadsheet as Markdown: one ``## Sheet: <name>`` table per sheet.
 
         Raises:
-            ValueError: For an unsupported type, a spreadsheet without rows, or a
-                CSV whose text cannot be decoded (the message names the fix).
+            ValueError: For an unsupported type, a spreadsheet without rows, a row
+                numbered past the last row an Excel sheet can have, or a CSV whose
+                text cannot be decoded (the message names the fix).
             FileTypeMismatchError: If the content is not the type the file's
                 extension says: an .xlsx that is no XLSX workbook, a .csv that is
                 not text (a ``ValueError``).

@@ -733,9 +733,12 @@ def rebuild_from_requirements(
     """
     requirements = requirements.model_copy(deep=True)
     if isinstance(requirements, CompositeExtractionRequirements):
+        # Built as the release that saved it built it: a parent value with a
+        # collection's key is replaced by the collection, with a warning.
         model = _create_parent_with_nested_list_model(
             parent_requirements=requirements.parent_requirements,
             children=requirements.children,
+            replace_clashing_values=True,
         )
     elif model_name.endswith("_Collection"):
         return None

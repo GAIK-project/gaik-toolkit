@@ -1,11 +1,11 @@
 """Give generated field names back the letters of the language they were written in.
 
-The schema generator turns every character outside a-z and 0-9 into an underscore, so
-``päivämäärä`` arrives as ``p_iv_m_r`` and ``tehdyt välittömät toimenpiteet`` as
-``tehdyt_v_litt_m_t_toimenpiteet``. The generator is left as it is. Here the names are
-matched against the words of the prompt and of the field descriptions, and the original
-spelling is put back in what the user sees: the schema listing, the extracted data and
-the report.
+A field name in a schema is an ASCII key: gaik writes ``päivämäärä`` as ``paivamaara``
+and ``Größe`` as ``grosse`` (``gaik.software_components.extractor.field_key``). Releases
+before that key function turned every character outside a-z and 0-9 into an underscore,
+so ``päivämäärä`` arrived as ``p_iv_m_r``. Here the names are matched against the words
+of the prompt and of the field descriptions, and the original spelling is put back in
+what the user sees: the schema listing, the extracted data and the report.
 """
 
 import re
@@ -14,14 +14,30 @@ from typing import Any, get_args
 
 from pydantic import BaseModel
 
+try:
+    from gaik.software_components.extractor import field_key as _gaik_field_key
+except ImportError:  # a gaik release without field_key
+    _gaik_field_key = None
+# A private helper: without it the keys still come from field_key, and a restored
+# label keeps a camelCase word whole.
+try:
+    from gaik.software_components.extractor.schema import _split_camel_case
+except ImportError:
+    _split_camel_case = None
+
 MAX_PHRASE_WORDS = 8
 _SPLIT = re.compile(r"[.\n:;,()!?/|•]+")
 _WORD = re.compile(r"\w+")
 
 
 def _generator_name(text: str) -> str:
-    """What the schema generator makes of a phrase."""
+    """What a gaik release without ``field_key`` makes of a phrase."""
     return re.sub(r"[^a-zA-Z0-9]+", "_", text).strip("_").lower()
+
+
+def field_key(name: str) -> str:
+    """The key the installed gaik gives a field name in a schema and in the data."""
+    return _gaik_field_key(name) if _gaik_field_key else _generator_name(name)
 
 
 def _ascii_name(text: str) -> str:
@@ -38,8 +54,9 @@ def _snake(words: list[str]) -> str:
 def restore_field_names(names: set[str], texts: list[str]) -> dict[str, str]:
     """Map generated names to their original spelling, when a phrase in *texts* gives it.
 
-    A name is restored from a phrase when the generator would have produced exactly that
-    name from the phrase, or when the name is the phrase without its accents.
+    A name is restored from a phrase when gaik, or a gaik release before ``field_key``,
+    would have produced exactly that name from the phrase, or when the name is the
+    phrase without its accents.
     """
     wanted = {name for name in names if name}
     found: dict[str, str] = {}
@@ -54,7 +71,20 @@ def restore_field_names(names: set[str], texts: list[str]) -> dict[str, str]:
                     restored = _snake(phrase)
                     if restored.isascii():
                         continue
-                    for key in (_generator_name(restored), _ascii_name(restored)):
+                    # The key comes from the phrase as written, so "tarkastusPäivä"
+                    # gives "tarkastus_paiva". A schema saved by an older gaik keeps
+                    # its older names, tried only when the key is not a field of its
+                    # own: "Größe" is "grosse", not also a field "gr_e".
+                    key = field_key("_".join(phrase))
+                    if key in wanted:
+                        keys: tuple[str, ...] = (key,)
+                        if _split_camel_case:
+                            # The label keeps the word break the key has, so
+                            # "tarkastusPäivä" and "tarkastuspäivä" stay two names.
+                            restored = _snake([_split_camel_case(word) for word in phrase])
+                    else:
+                        keys = (_generator_name(restored), _ascii_name(restored))
+                    for key in keys:
                         if key in wanted and key not in found:
                             found[key] = restored
     return found

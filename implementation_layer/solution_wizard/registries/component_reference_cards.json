@@ -259,9 +259,9 @@
     "import": "from gaik.software_components.extractor import SchemaGenerator",
     "construct": "schema_gen = SchemaGenerator(config=get_stage_config(config, 'extraction'))",
     "call": "schema, requirements = _load_output_schema(schema_dir)\n    if schema is None:\n        schema = schema_gen.generate_schema(user_requirements=user_requirements)\n        requirements = schema_gen.item_requirements\n        schema_dir.mkdir(parents=True, exist_ok=True)\n        _save_output_schema(schema_gen, schema, requirements, schema_dir)",
-    "returns": "Pydantic model class; .item_requirements = ExtractionRequirements or CompositeExtractionRequirements for parent-with-repeated-record schemas. Since gaik 0.12.0 each ChildRequirements has nullable (default False): a collection the task lets be null is list[Row] | None",
+    "returns": "Pydantic model class; .item_requirements = ExtractionRequirements or CompositeExtractionRequirements for parent-with-repeated-record schemas. Since gaik 0.12.0 each ChildRequirements has nullable (default False): a collection the task lets be null is list[Row] | None. Field keys come from field_key(name) (gaik after 0.12.0): ASCII, accents folded (\"päivämäärä\" -> \"paivamaara\"), camelCase split (\"dueDate\" -> \"due_date\"); two names with one key are refused with ValueError.",
     "install_extra": "extract",
-    "note": "Use _load_output_schema() first -- the wizard pre-generates the schema; only call generate_schema() when _load_output_schema() returns None. Schema files are always named output_schema.* regardless of the class name. When the user changes the requirements after approving a schema, keep the approved requirements and structure before regenerating (the template's _load_output_schema drops them once the requirements hash changes): read output_schema_requirements.json, call generate_schema_with_usage(user_requirements, approved_requirements=<its requirements dict>, approved_structure=<the approved StructureAnalysis or its model_dump() dict when kept, else 'flat' or 'nested_list'>), and show result.diff (structure, fields added, removed, changed; wording apart; notes) for approval before saving. With 'nested_list' the diff notes that a renamed list container cannot be seen, so result.diff.is_empty stays false. A wrong approved_structure raises ValueError before any model call.",
+    "note": "Use _load_output_schema() first -- the wizard pre-generates the schema; only call generate_schema() when _load_output_schema() returns None. Schema files are always named output_schema.* regardless of the class name. When the user changes the requirements after approving a schema, keep the approved requirements and structure before regenerating (the template's _load_output_schema drops them once the requirements hash changes): read output_schema_requirements.json, call generate_schema_with_usage(user_requirements, approved_requirements=<its requirements dict>, approved_structure=<the approved StructureAnalysis or its model_dump() dict when kept, else 'flat' or 'nested_list'>), and show result.diff (structure, fields added, removed, changed; wording apart; notes) for approval before saving. With 'nested_list' the diff notes that a renamed list container cannot be seen, so result.diff.is_empty stays false. A wrong approved_structure raises ValueError before any model call. After an upgrade past gaik 0.12.0, regenerating with approved_requirements saved by an older gaik shows its non-ASCII and camelCase field names as removed plus added (\"p_iv_m_r\" removed, \"paivamaara\" added): their keys changed, so approve the new names or keep the saved schema.",
     "options": [
       {
         "name": "temperature",
@@ -301,7 +301,7 @@
     "import": "from gaik.software_components.extractor import DataExtractor",
     "construct": "extractor = DataExtractor(config=get_stage_config(config, 'extraction'))",
     "call": "extracted_fields = extractor.extract(extraction_model=schema, requirements=requirements, user_requirements=user_requirements, documents=[source_text])",
-    "returns": "list[dict] (one dict per document)",
+    "returns": "list[dict] (one dict per document), keyed by the schema's field keys (field_key(name) in gaik after 0.12.0: \"dueDate\" is \"due_date\")",
     "install_extra": "extract",
     "options": [
       {
@@ -358,7 +358,7 @@
     "import": "from gaik.software_components.vision_extractor import VisionExtractor",
     "construct": "extractor = VisionExtractor(api_config=get_stage_config(config, 'extraction'), include_verification=False)",
     "call": "schema, requirements = _load_output_schema(schema_dir)\n    vr = extractor.extract(file_paths=[input_path], user_requirements=user_requirements, extraction_model=schema, requirements=requirements)\n    extracted_fields = vr.data",
-    "returns": "VisionExtractionResult(.data dict, .model, .documents_processed). With include_verification=True each scalar field in .data (also inside list rows) is {\"value\": ..., \"confidence_score\": float, \"confidence_reason\": str, \"found_in_text\": bool or None, \"page\": int or None, \"file\": str or None}, not the bare value: read field[\"value\"] before comparing or validating it",
+    "returns": "VisionExtractionResult(.data dict, .model, .documents_processed). .data is keyed by the schema's field keys (field_key(name) in gaik after 0.12.0). With include_verification=True each scalar field in .data (also inside list rows) is {\"value\": ..., \"confidence_score\": float, \"confidence_reason\": str, \"found_in_text\": bool or None, \"page\": int or None, \"file\": str or None}, not the bare value: read field[\"value\"] before comparing or validating it",
     "install_extra": "vision-extract",
     "options": [
       {

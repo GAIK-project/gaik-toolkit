@@ -29,7 +29,7 @@ from typing import Any
 
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from fastapi.concurrency import run_in_threadpool
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 try:
     from utils import validate_file_size
@@ -41,6 +41,7 @@ try:
         check_text_sources,
         with_sources,
     )
+    from utils.field_names import field_key
     from utils.model_settings import provider_error_detail
     from utils.schema_view import describe_fields, specs_by_name, structure_of
 except ImportError:
@@ -53,6 +54,7 @@ except ImportError:
         check_text_sources,
         with_sources,
     )
+    from api.utils.field_names import field_key
     from api.utils.model_settings import provider_error_detail
     from api.utils.schema_view import describe_fields, specs_by_name, structure_of
 
@@ -328,15 +330,37 @@ async def extract_data(request: ExtractRequest):
         extractor = DataExtractor(config, model=config["model"], **get_model_options(config))
 
         if request.fields:
-            field_specs = [
-                FieldSpec(
-                    field_name=name,
-                    field_type="str",
-                    description=desc,
-                    required=False,
+            # Two names with one key ("unit-price" and "unit_price", "sää" and "saa")
+            # would write one value: say which, instead of guessing. A name with no
+            # usable key ("名前") is named below as one that cannot be used.
+            by_key: dict[str, list[str]] = {}
+            for name in request.fields:
+                key = field_key(name)
+                if key:
+                    by_key.setdefault(key, []).append(name)
+            clashes = [names for names in by_key.values() if len(names) > 1]
+            if clashes:
+                listed = "; ".join(" and ".join(f'"{n}"' for n in names) for names in clashes)
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"These fields get the same name in the schema: {listed}. "
+                    "Rename one of them.",
                 )
-                for name, desc in request.fields.items()
-            ]
+            field_specs = []
+            for name, desc in request.fields.items():
+                try:
+                    field_specs.append(
+                        FieldSpec(
+                            field_name=name, field_type="str", description=desc, required=False
+                        )
+                    )
+                except ValidationError as e:
+                    # A name without a letter to start its key ("123", "名前") or a key
+                    # Pydantic reserves ("modelConfig"): the caller can rename it.
+                    reason = e.errors()[0].get("msg", "invalid name").removeprefix("Value error, ")
+                    raise HTTPException(
+                        status_code=400, detail=f'Field "{name}" cannot be used: {reason}.'
+                    ) from e
             try:
                 requirements = ExtractionRequirements(
                     use_case_name="DynamicExtraction",
