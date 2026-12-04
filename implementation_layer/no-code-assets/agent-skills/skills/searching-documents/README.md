@@ -39,7 +39,7 @@ with Hit@K.
 
 ## Needs
 
-Postgres with pgvector, `pip install "gaik[pg-vector-store,embedder,ranker]==0.13.0"`, and
+Postgres with pgvector, `pip install "gaik[pg-vector-store,embedder,ranker]==0.14.0"`, and
 `gaik[finnish-rag]` for Finnish. Embeddings need a provider key.
 
 Install the skill with the [gaik-toolkit plugin](../../README.md#installing).
