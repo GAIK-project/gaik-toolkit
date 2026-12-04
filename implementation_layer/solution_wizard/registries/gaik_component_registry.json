@@ -32,7 +32,9 @@
       "enhanced_transcript",
       "transcription_config",
       "extraction_config",
-      "extractor_ctor"
+      "extractor_ctor",
+      "retry_when_empty",
+      "transcription_retries"
     ],
     "supported_providers": [
       "openai",
