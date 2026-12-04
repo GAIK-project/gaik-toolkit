@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   composeEnv,
@@ -112,6 +114,21 @@ const CONFIG = (provider: string, stage?: string) =>
   ].join("\n");
 
 const names = (variables: { name: string }[]) => variables.map((v) => v.name);
+
+describe("the scaffolder's own .env.example", () => {
+  it("gives each Vertex AI location variable the help that is about it", () => {
+    // The form shows the comments above a variable as its help, so the guidance for
+    // the location must not sit above the fallback.
+    const shipped = readFileSync(
+      path.resolve(__dirname, "../../solution_wizard/templates/poc/_common/env.example.tmpl"),
+      "utf8",
+    );
+    const help = Object.fromEntries(parseEnvExample(shipped).map((v) => [v.name, v.help]));
+    expect(help.GOOGLE_CLOUD_LOCATION).toContain("A location set here is used as given");
+    expect(help.GOOGLE_CLOUD_LOCATION_FALLBACK).toContain("Only with GOOGLE_CLOUD_LOCATION unset");
+    expect(help.GOOGLE_CLOUD_LOCATION_FALLBACK).not.toContain("used as given");
+  });
+});
 
 describe("parseEnvExample", () => {
   it("lists each variable once, in the file's order, with the comments above it as help", () => {

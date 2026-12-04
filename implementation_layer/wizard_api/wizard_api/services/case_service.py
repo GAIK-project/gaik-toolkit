@@ -1450,6 +1450,20 @@ _SPEAKS_OF_THE_RUN = re.compile(
 )
 #: How many record numbers one warning names.
 _WARNING_RECORDS_TOLD = 10
+#: The reasons a PoC writes under "blocked" for a reply gaik's ContentBlockedError
+#: stopped, with an answer that starts "No answer: ". A field of that name in
+#: another record is a use case's own data.
+_BLOCKED_REASONS = ("content_filter", "refusal")
+
+
+def _is_blocked_answer(record: dict[str, Any]) -> bool:
+    """Whether the PoC wrote the record for a reply the provider blocked or declined."""
+    answer = record.get("answer")
+    return (
+        record.get("blocked") in _BLOCKED_REASONS
+        and isinstance(answer, str)
+        and answer.startswith("No answer: ")
+    )
 
 
 def _is_blank(value: Any) -> bool:
@@ -1559,6 +1573,10 @@ def output_warnings(
       model asks for its input or says it was given none. "No attachments were
       provided" alone is a value about the source and is not told; nor is any
       text of a field the spec gives allowed values or a type other than text.
+    - ``answer_blocked``: a record the PoC wrote for a reply the model provider
+      blocked or declined (gaik's ``ContentBlockedError``; ``"blocked"`` names
+      the reason and its answer starts "No answer: "). It has no answer, so the
+      sources and no-input checks leave it out, on both sides of the comparison.
 
     No model is asked, and a run with warnings is still a succeeded run: the
     person and the agent are told, and look.
@@ -1585,6 +1603,17 @@ def output_warnings(
             f"{_records_text(empty, total)} {verb} no values: every field is empty.",
         )
 
+    blocked = [i for i, r in enumerate(records, 1) if _is_blocked_answer(r)]
+    if blocked:
+        verb = "has" if len(blocked) == 1 else "have"
+        warn(
+            "answer_blocked",
+            blocked,
+            f"{_records_text(blocked, total)} {verb} no answer: the model provider "
+            "blocked or declined the reply.",
+        )
+    skipped = {*empty, *blocked}
+
     required = (spec or {}).get("required_fields")
     for field in required if isinstance(required, list) else []:
         if not isinstance(field, str) or "." in field:
@@ -1609,8 +1638,8 @@ def output_warnings(
         if isinstance(name, str) and "." not in name and _is_sources_field(name)
     }
     sourced = [_has_sources(r, sources_fields) for r in records]
-    without = [i for i, has in enumerate(sourced, 1) if has is False and i not in empty]
-    if without and any(sourced):
+    without = [i for i, has in enumerate(sourced, 1) if has is False and i not in skipped]
+    if without and any(has for i, has in enumerate(sourced, 1) if i not in skipped):
         verb = "names" if len(without) == 1 else "name"
         warn(
             "sources_missing",
@@ -1621,7 +1650,7 @@ def output_warnings(
     no_input = [
         i
         for i, r in enumerate(records, 1)
-        if any(_says_no_input(text) for text in _free_texts(r, spec))
+        if i not in blocked and any(_says_no_input(text) for text in _free_texts(r, spec))
     ]
     if no_input:
         verb = "reads" if len(no_input) == 1 else "read"

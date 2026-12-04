@@ -27,6 +27,7 @@ from dotenv import load_dotenv
 # Only the PoC's own .env, never one from a parent folder.
 load_dotenv(Path(__file__).parent / ".env")
 
+from gaik.software_components.llm import ContentBlockedError  # noqa: E402
 from gaik.software_modules.RAG_workflow import RAGWorkflow  # noqa: E402
 sys.path.insert(0, str(Path(__file__).parent))
 from input_bundle import uploaded_names  # noqa: E402
@@ -308,16 +309,37 @@ def main() -> None:
 
     _pdf_source = None
 
-    if args.query:
-        result = workflow.ask(args.query, stream=False)
+    def answer_record(query: str) -> dict:
+        """The question's result: its answer and citations, or why it has none."""
+        try:
+            result = workflow.ask(query, stream=False)
+        except ContentBlockedError as exc:
+            # A filtered or declined reply is this question's result: the other
+            # questions are still asked, and the answers before it are saved.
+            if exc.reason == "content_filter":
+                note = "the model provider's content filter blocked the question or its answer"
+            else:
+                note = "the model declined to answer"
+            return {
+                "query": query,
+                "answer": f"No answer: {note}.",
+                "blocked": exc.reason,
+                "citations": [],
+            }
         answer = getattr(result, "answer", str(result))
+        return {"query": query, "answer": answer, "citations": answer_citations(result)}
+
+    if args.query:
+        record = answer_record(args.query)
+        answer = record["answer"]
         if poc_output.VERBOSE:
             print(f"\nQ: {args.query}")
             print(f"A: {answer}")
+        elif "blocked" in record:
+            print(f"\nAnswer: {answer}")
         else:
             print(f"\nAnswer: {len(str(answer))} characters (run with --verbose to print it)")
         output_path = output_dir / "query_result.json"
-        record = {"query": args.query, "answer": answer, "citations": answer_citations(result)}
         output_path.write_text(
             json.dumps(record, indent=2, ensure_ascii=False),
             encoding="utf-8",
@@ -329,15 +351,13 @@ def main() -> None:
         session_results = []
 
         def ask(query: str, show: bool) -> None:
-            result = workflow.ask(query, stream=False)
-            answer = getattr(result, "answer", str(result))
-            if show:
+            record = answer_record(query)
+            answer = record["answer"]
+            if show or "blocked" in record:
                 print(f"\nAnswer: {answer}")
             else:
                 print(f"\nAnswer: {len(str(answer))} characters (run with --verbose to print it)")
-            session_results.append(
-                {"query": query, "answer": answer, "citations": answer_citations(result)}
-            )
+            session_results.append(record)
 
         if questions is not None:
             # Nobody types these questions here: as with --query, the answers go to
