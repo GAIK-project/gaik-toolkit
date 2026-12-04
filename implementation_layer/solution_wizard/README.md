@@ -554,7 +554,7 @@ The validator (`src/solution_wizard/validator.py`) checks:
 10. `schema_ref`/`requirements_ref` follow the `schemas/output_schema.*` naming convention (warning if not)
 11. Assumptions well-formed; high-impact unconfirmed assumptions surfaced as warnings
 12. Redundant sub-component already provided internally — a step whose component is `subsumes`-ed or `uses_components`-ed by another step in the workflow is surfaced as a warning (e.g. a separate `TranscriptEnhancer` step when the `Transcriber` already produces an enhanced transcript)
-13. The governance flags decide the providers: a blueprint that allows no external model API, or requires local processing, names a local endpoint for every stage; otherwise a missing `models.provider` is reported, since the PoC then uses the default
+13. The governance flags decide the providers: a blueprint that allows no external model API, or requires local processing, names a local endpoint for every stage; otherwise a warning names each stage the PoC uses that has neither `models.provider` nor a provider of its own, since that stage gets the default
 14. A declared hallucination check still receives its grounding artifact
 15. External services in `technical_spec.external_services` agree with what the user and the governance flags allow
 16. A step's `performed_by` names a `business_process` participant (when participants are listed)

@@ -409,8 +409,8 @@ text = result["text_content"]
 The class method and the module-level `parse_document()` both return a dict; there is
 no `parse()` method.
 
-**Supported formats:** PDF; with Docling's converters also .docx, .doc, .txt, .ppt and .pptx.
-Other files, images included, raise `ValueError`.
+**Supported formats:** PDF, .docx and .txt with the Docling version `gaik[parser]` pins.
+Other files, images and .pptx included, raise `ValueError`.
 
 ### VisionPlusParser
 
