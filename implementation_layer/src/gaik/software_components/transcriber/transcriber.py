@@ -23,6 +23,7 @@ from pydub.audio_segment import fix_wav_headers
 from pydub.exceptions import CouldntDecodeError
 
 from gaik.observability import measure_duration
+from gaik.observability.tracing import llm_span, provider_of, record_response
 from gaik.software_components.config import create_openai_client
 from gaik.software_components.endpoints import check_endpoint
 from gaik.software_components.enhance_transcript import (
@@ -615,10 +616,21 @@ class Transcriber:
         """
         audio_client = _create_audio_client(self.api_config)
         try:
-            with file_path.open("rb") as f:
+            # The file is opened first: a missing file is not a model call.
+            with (
+                file_path.open("rb") as f,
+                llm_span(
+                    "Transcriber",
+                    provider=provider_of(audio_client),
+                    model=transcription_model,
+                    operation="transcription",
+                ) as call,
+            ):
                 response = audio_client.audio.transcriptions.create(
                     **_transcription_request(transcription_model, f, prompt, self.language)
                 )
+                record_response(response)
+                call.record_text(prompt, getattr(response, "text", None))
             if usage is not None:
                 usage.add(_transcription_usage(response))
             return response.text
@@ -752,9 +764,20 @@ def split_and_transcribe_with_context(
 
             try:
                 with open(chunk_path, "rb") as chunk_file:
-                    transcript_response = audio_client.audio.transcriptions.create(
-                        **_transcription_request(transcription_model, chunk_file, prompt, language)
-                    )
+                    # The span covers the request only, not the pause between chunks.
+                    with llm_span(
+                        "Transcriber",
+                        provider=provider_of(audio_client),
+                        model=transcription_model,
+                        operation="transcription",
+                    ) as call:
+                        transcript_response = audio_client.audio.transcriptions.create(
+                            **_transcription_request(
+                                transcription_model, chunk_file, prompt, language
+                            )
+                        )
+                        record_response(transcript_response)
+                        call.record_text(prompt, getattr(transcript_response, "text", None))
 
                     chunk_transcript = transcript_response.text
                     transcripts.append(chunk_header + chunk_transcript)

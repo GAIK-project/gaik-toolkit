@@ -7,6 +7,7 @@ from typing import Any
 
 from pydantic import BaseModel
 
+from gaik.observability.tracing import record_request, record_response
 from gaik.software_components.config import create_openai_client
 from gaik.software_components.llm.base import ChatMessage, ChatResponse, UsageCounter
 from gaik.software_components.llm.blocked import (
@@ -59,11 +60,13 @@ class OpenAIProvider:
     def chat(self, messages: list[ChatMessage], **kwargs: Any) -> ChatResponse:
         model = kwargs.pop("model", self.model)
         kwargs = normalize_chat_kwargs(model, kwargs, config=self._config)
+        record_request(kwargs)
         completion = self._send(
             self.raw.chat.completions.create, model, messages=messages, **kwargs
         )
         usage = _usage(completion)
         self.usage.add(usage)
+        record_response(completion)
         check_openai_choice(completion.choices[0], provider=self.provider, model=model)
         choice = completion.choices[0].message
         return ChatResponse(
@@ -82,6 +85,7 @@ class OpenAIProvider:
     ) -> BaseModel:
         model = kwargs.pop("model", self.model)
         kwargs = normalize_chat_kwargs(model, kwargs, config=self._config)
+        record_request(kwargs)
         completion = self._send(
             self.raw.beta.chat.completions.parse,
             model,
@@ -90,6 +94,7 @@ class OpenAIProvider:
             **kwargs,
         )
         self.usage.add(_usage(completion))
+        record_response(completion)
         check_openai_choice(completion.choices[0], provider=self.provider, model=model)
         parsed = completion.choices[0].message.parsed
         if parsed is None:
@@ -123,4 +128,5 @@ class OpenAIProvider:
                 "supported by the endpoint, or embed(..., model=...)."
             )
         response = self.raw.embeddings.create(model=model, input=texts, **kwargs)
+        record_response(response)
         return [item.embedding for item in sorted(response.data, key=lambda item: item.index)]

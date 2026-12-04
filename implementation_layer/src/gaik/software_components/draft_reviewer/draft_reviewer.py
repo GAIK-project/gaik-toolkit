@@ -8,6 +8,7 @@ from difflib import SequenceMatcher
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from gaik.observability import component_scope
 from gaik.software_components.llm import create_llm_client
 from gaik.software_components.source_material import (
     SourceMaterial,
@@ -214,6 +215,7 @@ class DraftReviewer:
         self.chat_options = chat_options or {}
         self.client = create_llm_client({**config, "model": model} if model else config)
 
+    @component_scope("DraftReviewer")
     def review(
         self, draft: str, *, reference: str | Mapping[str, str], instructions: str = ""
     ) -> ReviewResult:

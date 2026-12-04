@@ -10,6 +10,7 @@ from typing import Literal
 
 import requests
 
+from gaik.observability.tracing import llm_span
 from gaik.software_components.config import create_openai_client, get_openai_config
 from gaik.software_components.endpoints import check_endpoint, log_endpoint
 from gaik.software_components.env_file import load_env_file
@@ -221,11 +222,19 @@ class TextToSpeech:
         if resolved_instructions is not None:
             request["instructions"] = resolved_instructions
 
-        if self.api_config.get("use_azure", False):
-            audio_bytes = self._synthesize_with_azure_endpoint(request)
-        else:
-            with self.client.audio.speech.with_streaming_response.create(**request) as response:
-                audio_bytes = b"".join(response.iter_bytes())
+        use_azure = self.api_config.get("use_azure", False)
+        with llm_span(
+            "TextToSpeech",
+            provider="azure" if use_azure else "openai",
+            model=self.model,
+            operation="text_to_speech",
+        ) as call:
+            if use_azure:
+                audio_bytes = self._synthesize_with_azure_endpoint(request)
+            else:
+                with self.client.audio.speech.with_streaming_response.create(**request) as response:
+                    audio_bytes = b"".join(response.iter_bytes())
+            call.record_text(text)
 
         return SpeechSynthesisResult(
             audio_bytes=audio_bytes,

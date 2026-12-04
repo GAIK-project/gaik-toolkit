@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 
 
 try:
@@ -11,12 +11,14 @@ try:
 except ImportError:
     Document = None  # type: ignore[assignment]
 
+from gaik.observability.tracing import llm_span, provider_of, record_request, record_response
 from gaik.software_components.config import get_openai_config
 from gaik.software_components.llm.base import ProviderClient
 from gaik.software_components.llm.blocked import checked_openai
 from gaik.software_components.llm.factory import build_compat_client
 from gaik.software_components.llm.parameters import normalize_chat_kwargs
 from gaik.software_components.llm.retries import with_retries
+from gaik.software_components.llm.traced_client import traced_stream
 from gaik.software_components.source_material import (
     SourceMaterial,
     with_source_material_instruction,
@@ -177,27 +179,36 @@ class AnswerGenerator:
     def _answer(
         self, messages: list[dict], query: str, *, resolver: CitationResolver | None = None
     ) -> str:
-        if isinstance(self.client, ProviderClient):
-            result = with_retries(
-                lambda: self.client.chat(messages=messages, model=self.model, temperature=0.0)
-            )
-            answer = result.text or ""
-        else:
-            response = with_retries(
-                lambda: checked_openai(self.client).chat.completions.create(
-                    model=self.model,
-                    messages=messages,
-                    **normalize_chat_kwargs(self.model, {"temperature": 0.0}, config=self.config),
-                )
-            )
-            if not response or not response.choices:
-                answer = ""
-            else:
-                answer = response.choices[0].message.content or ""
+        with llm_span(
+            "AnswerGenerator", provider=provider_of(self.client), model=self.model
+        ) as call:
+            answer = self._model_answer(messages)
+            call.record_text(messages, answer)
         if resolver is not None:
             answer = resolver.resolve(answer)
         self._remember(query, answer)
         return answer
+
+    def _model_answer(self, messages: list[dict]) -> str:
+        if isinstance(self.client, ProviderClient):
+            result = with_retries(
+                lambda: self.client.chat(messages=messages, model=self.model, temperature=0.0)
+            )
+            return result.text or ""
+
+        def create():
+            settings = normalize_chat_kwargs(self.model, {"temperature": 0.0}, config=self.config)
+            record_request(settings)
+            response = checked_openai(self.client).chat.completions.create(
+                model=self.model, messages=messages, **settings
+            )
+            record_response(response)
+            return response
+
+        response = with_retries(create)
+        if not response or not response.choices:
+            return ""
+        return response.choices[0].message.content or ""
 
     def _build_prompt(self, query: str, context_text: str) -> str:
         """The user message: the context blocks and the question."""
@@ -245,35 +256,16 @@ class AnswerGenerator:
     def _stream_answer(
         self, messages: list[dict], query: str, *, resolver: CitationResolver | None = None
     ) -> Iterable[str]:
-        def deltas():
-            if isinstance(self.client, ProviderClient):
-                stream = self.client.chat_stream(
-                    messages=messages, model=self.model, temperature=0.0
-                )
-                for delta in stream:
-                    if delta:
-                        yield delta
-            else:
-                response = with_retries(
-                    lambda: checked_openai(self.client).chat.completions.create(
-                        model=self.model,
-                        messages=messages,
-                        **normalize_chat_kwargs(
-                            self.model, {"temperature": 0.0}, config=self.config
-                        ),
-                        stream=True,
-                    )
-                )
-                for chunk in response:
-                    if not chunk.choices:
-                        continue
-                    delta = chunk.choices[0].delta.content
-                    if delta:
-                        yield delta
-
         def iterator():
             collected = []
-            shown = deltas() if resolver is None else resolver.stream(deltas())
+            deltas = traced_stream(
+                self._deltas(messages),
+                component="AnswerGenerator",
+                provider=provider_of(self.client),
+                model=self.model,
+                messages=messages,
+            )
+            shown = deltas if resolver is None else resolver.stream(deltas)
             for delta in shown:
                 collected.append(delta)
                 yield delta
@@ -281,6 +273,32 @@ class AnswerGenerator:
             self._remember(query, answer)
 
         return iterator()
+
+    def _deltas(self, messages: list[dict]) -> Iterator[str]:
+        """The answer's text deltas; the request is made at the first read.
+
+        A stream records no tokens: the API sends usage only when the request
+        asks for it (``stream_options``), and this request is left as it was.
+        """
+        if isinstance(self.client, ProviderClient):
+            stream = self.client.chat_stream(messages=messages, model=self.model, temperature=0.0)
+            for delta in stream:
+                if delta:
+                    yield delta
+            return
+        settings = normalize_chat_kwargs(self.model, {"temperature": 0.0}, config=self.config)
+        record_request(settings)
+        response = with_retries(
+            lambda: checked_openai(self.client).chat.completions.create(
+                model=self.model, messages=messages, **settings, stream=True
+            )
+        )
+        for chunk in response:
+            if not chunk.choices:
+                continue
+            delta = chunk.choices[0].delta.content
+            if delta:
+                yield delta
 
     def _remember(self, query: str, answer: str) -> None:
         if not self.conversation_history:
