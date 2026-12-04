@@ -19,6 +19,10 @@ regexes = [
   # runner must not read, and a made-up key the error redaction must hide.
   '''^CANARY-ENV-0451$''',
   '''^abcdefgh12345$''',
+  # Observability call-site tests: a model name passed after the SECRET
+  # placeholder, and the placeholder passed as a keyword argument.
+  '''^gpt-4o-transcribe$''',
+  '''^initial_prompt=SECRET$''',
 ]
 paths = [
   # A manifest of test fixtures: file names and their sha256 digests.
