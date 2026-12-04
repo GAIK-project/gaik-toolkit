@@ -392,13 +392,15 @@ oc set env deployment/gaik-demo REPORT_WRITER_MAX_UPLOAD_MB=100 -n gaik
 oc set env deployment/gaik-demo-api REPORT_WRITER_MAX_UPLOAD_MB=100 -n gaik
 ```
 
-The variable can lower the limit at runtime, but raising it needs new images. The V1
-page refuses more than `REPORT_UPLOAD_MAX_MB` (100) of files before sending
-(`lib/report-writer/upload-limit.ts`), and these run routes read at most 128 MiB of a
-request (`max_mb` in `api/upload_limits.json`, built into both images). The frontend
-image also sets `experimental.proxyClientMaxBodySize` to **128 MiB** so multipart
-boundaries, filenames and configuration fit above the file budget. Change those
-values and rebuild the images to go higher. The Route retains
+The variable changes the server-side limit at runtime, within two caps built into the
+images. The V1 page itself refuses more than `REPORT_UPLOAD_MAX_MB` (100) of input
+files and sample report before sending (`lib/report-writer/upload-limit.ts`), so V1
+stays at 100 MiB whatever the variable says; additional context attached as a file
+counts only on the server. Every one of these run routes reads at most 128 MiB of a
+request (`max_mb` in `api/upload_limits.json`, built into both images), and the
+frontend image sets `experimental.proxyClientMaxBodySize` to **128 MiB** so multipart
+boundaries, filenames and configuration fit above the file budget. Going past either
+cap means changing those values and rebuilding the images. The Route retains
 a matching body-size annotation as a hint; do not rely on it as enforcement.
 The Report Writer handler enforces the file budget; unrelated demos retain their
 own limits. The Route timeout remains 15 minutes.

@@ -288,5 +288,6 @@ Insert the new page slug after the last method slug below the `---Output Evaluat
 ```
 
 The slug must exactly match the `.mdx` filename (without extension). Keep every slug
-listed: a `"..."` entry is not shorthand here, Fumadocs reads it as "all other pages,
-sorted by name".
+listed: a `"..."` entry is not shorthand here. Fumadocs fills it with the remaining
+pages in its own order (by path), which would put `llm-judge-benchmark` before
+`llm-judge`.
