@@ -331,6 +331,10 @@ Invoke this phase only for extraction and structured-output use cases (patterns:
 1. Present the field list from `target_output_spec` to the user.
 2. Ask: "Are these the right fields? Add, remove, or rename any before I generate the schema."
 3. After confirmation, record the agreed field definitions in the blueprint under `target_output_spec`.
+   Write each field name as its gaik key: lowercase ASCII snake_case starting with a letter
+   (`due_date`, `toimituspaivamaara`). Since gaik 0.13.0 the schema stores `dueDate` as `due_date`
+   and `toimituspäivämäärä` as `toimituspaivamaara`, so the scaffolder refuses a name that is not
+   its own key, and gaik refuses two names with one key (`sää` and `saa`).
 
 **Step 4.2 — Write `extraction_requirements.md`**
 
@@ -352,6 +356,16 @@ said nothing about them or showed a placeholder:
 - **Normalise dates to ISO 8601 (`YYYY-MM-DD`)**, taking the year from the document or meeting
   date when the source says only "September 29th". Keep a date the source does not pin down
   (`next Friday` with no reference date) as `null` with the reason, not as spoken text.
+- **Keep dates as written only on purpose.** Since gaik 0.13.0 the schema generator gives a date
+  field the format written in that field's own line, else one the file gives for all dates ("Use
+  DD.MM.YYYY for all dates"). A sentence that keeps dates as written ("Keep all dates as
+  written", "Preserve original wording, dimensions, dates, and labels", "Säilytä päivämäärät
+  sellaisinaan") makes the date fields without a format of their own text, unless the file names
+  ISO 8601 anywhere, asks to convert dates (the ISO rule above does both) or gives a format for all
+  dates, or the sentence covers one part of the document only (under a `## Line items` heading,
+  "in the notes"). Write it only when the user wants dates as written, drop the ISO rule then, and
+  give a date field that still needs a format its pattern in its own line (`YYYY-MM-DD`; naming
+  ISO 8601 there cancels the sentence for every field).
 - **A statement that something was *not* decided is not a decision.** "We will not approve the
   budget today; finance has to answer first" belongs under unresolved issues (or the equivalent
   open-items field), never as a decision. Say so in the decisions field's rule.
