@@ -72,6 +72,21 @@ export class MemoryWindows {
 
 const memory = new MemoryWindows();
 
+/**
+ * When the fixed window of `windowMs` running at `now` ends. Both counters use
+ * windows aligned to the epoch: MemoryWindows above and Upstash's fixedWindow,
+ * which buckets by floor(now / window).
+ */
+export function windowEnd(windowMs: number, now = Date.now()): number {
+  return now - (now % windowMs) + windowMs;
+}
+
+/** The refusal shown on the admin sign-in form, with the wait in whole minutes. */
+export function signInRefusal(retryAt: number, now = Date.now()): string {
+  const minutes = Math.max(1, Math.ceil((retryAt - now) / 60_000));
+  return `Too many sign-in attempts. Try again in ${minutes} minute${minutes === 1 ? "" : "s"}.`;
+}
+
 let redis: Redis | null | undefined;
 function getRedis(): Redis | null {
   if (redis !== undefined) return redis;
@@ -81,15 +96,19 @@ function getRedis(): Redis | null {
   return redis;
 }
 
+/** Null when the attempt is allowed, else when the refusing window ends. */
+export type AttemptResult = number | null;
+
 function takeInMemory(
   address: string,
   limits: SignInLimits,
   windows: MemoryWindows,
-): boolean {
-  return (
-    windows.take(`address:${address}`, limits.perAddress, ADDRESS_WINDOW_MS) &&
-    windows.take("total", limits.total, TOTAL_WINDOW_MS)
-  );
+): AttemptResult {
+  if (!windows.take(`address:${address}`, limits.perAddress, ADDRESS_WINDOW_MS))
+    return windowEnd(ADDRESS_WINDOW_MS);
+  if (!windows.take("total", limits.total, TOTAL_WINDOW_MS))
+    return windowEnd(TOTAL_WINDOW_MS);
+  return null;
 }
 
 /** One shared counter: a Redis rate limit, or a stand-in in the tests. */
@@ -114,14 +133,15 @@ function redisLimit(client: Redis): SharedLimit {
  * Count one attempt from `address` in `shared` counters, or in `windows` when
  * there are none or they do not answer. Upstash's rate limit lets a request
  * through after its own timeout instead of failing (`reason: "timeout"`), so a
- * timed-out answer is counted in memory too.
+ * timed-out answer is counted in memory too. Returns null when the attempt is
+ * allowed, else when the window that refused it ends.
  */
 export async function takeAttempt(
   shared: SharedLimit | null,
   address: string,
   limits: SignInLimits,
   windows: MemoryWindows = memory,
-): Promise<boolean> {
+): Promise<AttemptResult> {
   if (!shared) return takeInMemory(address, limits, windows);
   try {
     const byAddress = await shared(
@@ -132,7 +152,7 @@ export async function takeAttempt(
     );
     if (byAddress.reason === "timeout")
       return takeInMemory(address, limits, windows);
-    if (!byAddress.success) return false;
+    if (!byAddress.success) return windowEnd(ADDRESS_WINDOW_MS);
     const all = await shared(
       "gaik-demo:admin-sign-in-total",
       limits.total,
@@ -140,7 +160,7 @@ export async function takeAttempt(
       "all",
     );
     if (all.reason === "timeout") return takeInMemory(address, limits, windows);
-    return all.success;
+    return all.success ? null : windowEnd(TOTAL_WINDOW_MS);
   } catch (error) {
     console.warn(
       "[admin] Redis unavailable, sign-in attempts counted in memory:",
@@ -151,12 +171,13 @@ export async function takeAttempt(
 }
 
 /**
- * Count one admin sign-in attempt from `address`. False when the address or
- * all addresses together have used their attempts for the current window.
+ * Count one admin sign-in attempt from `address`. Null when it is allowed;
+ * when the address or all addresses together have used their attempts, the
+ * time the refusing window ends.
  */
 export async function takeAdminSignInAttempt(
   address: string,
-): Promise<boolean> {
+): Promise<AttemptResult> {
   const client = getRedis();
   return takeAttempt(
     client ? redisLimit(client) : null,

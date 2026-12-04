@@ -13,7 +13,10 @@ import {
   createAdminSessionValue,
   currentAdminSessionId,
 } from "@/lib/admin/session";
-import { takeAdminSignInAttempt } from "@/lib/admin/sign-in-limit";
+import {
+  signInRefusal,
+  takeAdminSignInAttempt,
+} from "@/lib/admin/sign-in-limit";
 import { clientIp } from "@/lib/client-ip";
 import {
   getMailConfig,
@@ -79,9 +82,10 @@ export async function verifyAdminPassword(
   }
 
   // Every attempt counts, before the password is looked at.
-  if (!(await takeAdminSignInAttempt(clientIp(await headers())))) {
+  const retryAt = await takeAdminSignInAttempt(clientIp(await headers()));
+  if (retryAt !== null) {
     console.warn("[admin] sign-in refused: too many attempts");
-    return { error: "Too many sign-in attempts. Try again later." };
+    return { error: signInRefusal(retryAt) };
   }
 
   if (!adminPasswordMatches(password)) {
