@@ -259,9 +259,9 @@
     "import": "from gaik.software_components.extractor import SchemaGenerator",
     "construct": "schema_gen = SchemaGenerator(config=get_stage_config(config, 'extraction'))",
     "call": "schema, requirements = _load_output_schema(schema_dir)\n    if schema is None:\n        schema = schema_gen.generate_schema(user_requirements=user_requirements)\n        requirements = schema_gen.item_requirements\n        schema_dir.mkdir(parents=True, exist_ok=True)\n        _save_output_schema(schema_gen, schema, requirements, schema_dir)",
-    "returns": "Pydantic model class; .item_requirements = ExtractionRequirements or CompositeExtractionRequirements for parent-with-repeated-record schemas. Since gaik 0.12.0 each ChildRequirements has nullable (default False): a collection the task lets be null is list[Row] | None. Field keys come from field_key(name) (gaik after 0.12.0): ASCII, accents folded (\"päivämäärä\" -> \"paivamaara\"), camelCase split (\"dueDate\" -> \"due_date\"); two names with one key are refused with ValueError.",
+    "returns": "Pydantic model class; .item_requirements = ExtractionRequirements or CompositeExtractionRequirements for parent-with-repeated-record schemas. Since gaik 0.12.0 each ChildRequirements has nullable (default False): a collection the task lets be null is list[Row] | None. Since gaik 0.13.0 field keys come from field_key(name): ASCII, accents folded (\"päivämäärä\" -> \"paivamaara\"), camelCase split (\"dueDate\" -> \"due_date\"); two names with one key are refused with ValueError.",
     "install_extra": "extract",
-    "note": "Use _load_output_schema() first -- the wizard pre-generates the schema; only call generate_schema() when _load_output_schema() returns None. Schema files are always named output_schema.* regardless of the class name. When the user changes the requirements after approving a schema, keep the approved requirements and structure before regenerating (the template's _load_output_schema drops them once the requirements hash changes): read output_schema_requirements.json, call generate_schema_with_usage(user_requirements, approved_requirements=<its requirements dict>, approved_structure=<the approved StructureAnalysis or its model_dump() dict when kept, else 'flat' or 'nested_list'>), and show result.diff (structure, fields added, removed, changed; wording apart; notes) for approval before saving. With 'nested_list' the diff notes that a renamed list container cannot be seen, so result.diff.is_empty stays false. A wrong approved_structure raises ValueError before any model call. After an upgrade past gaik 0.12.0, regenerating with approved_requirements saved by an older gaik shows its non-ASCII and camelCase field names as removed plus added (\"p_iv_m_r\" removed, \"paivamaara\" added): their keys changed, so approve the new names or keep the saved schema.",
+    "note": "Use _load_output_schema() first -- the wizard pre-generates the schema; only call generate_schema() when _load_output_schema() returns None. Schema files are always named output_schema.* regardless of the class name. When the user changes the requirements after approving a schema, keep the approved requirements and structure before regenerating (the template's _load_output_schema drops them once the requirements hash changes): read output_schema_requirements.json, call generate_schema_with_usage(user_requirements, approved_requirements=<its requirements dict>, approved_structure=<the approved StructureAnalysis or its model_dump() dict when kept, else 'flat' or 'nested_list'>), and show result.diff (structure, fields added, removed, changed; wording apart; notes) for approval before saving. With 'nested_list' the diff notes that a renamed list container cannot be seen, so result.diff.is_empty stays false. A wrong approved_structure raises ValueError before any model call. Since gaik 0.13.0 a date field gets the format written in its own line or clause of user_requirements, else one given for all dates (\"Use DD.MM.YYYY for all dates\"); a rule to keep dates as written (\"Keep all dates as written\", \"Preserve original wording, dimensions, dates, and labels\") makes the date fields without a format of their own str, unless the task names ISO 8601 anywhere, asks to convert dates or gives a format for all dates, or scopes the rule to one part of the document. After an upgrade to gaik 0.13.0, regenerating with approved_requirements saved by an older gaik shows its non-ASCII and camelCase field names as removed plus added (\"p_iv_m_r\" removed, \"paivamaara\" added): their keys changed, so approve the new names or keep the saved schema.",
     "options": [
       {
         "name": "temperature",
@@ -301,7 +301,7 @@
     "import": "from gaik.software_components.extractor import DataExtractor",
     "construct": "extractor = DataExtractor(config=get_stage_config(config, 'extraction'))",
     "call": "extracted_fields = extractor.extract(extraction_model=schema, requirements=requirements, user_requirements=user_requirements, documents=[source_text])",
-    "returns": "list[dict] (one dict per document), keyed by the schema's field keys (field_key(name) in gaik after 0.12.0: \"dueDate\" is \"due_date\")",
+    "returns": "list[dict] (one dict per document), keyed by the schema's field keys (field_key(name) since gaik 0.13.0: \"dueDate\" is \"due_date\")",
     "install_extra": "extract",
     "options": [
       {
@@ -358,7 +358,7 @@
     "import": "from gaik.software_components.vision_extractor import VisionExtractor",
     "construct": "extractor = VisionExtractor(api_config=get_stage_config(config, 'extraction'), include_verification=False)",
     "call": "schema, requirements = _load_output_schema(schema_dir)\n    vr = extractor.extract(file_paths=[input_path], user_requirements=user_requirements, extraction_model=schema, requirements=requirements)\n    extracted_fields = vr.data",
-    "returns": "VisionExtractionResult(.data dict, .model, .documents_processed). .data is keyed by the schema's field keys (field_key(name) in gaik after 0.12.0). With include_verification=True each scalar field in .data (also inside list rows) is {\"value\": ..., \"confidence_score\": float, \"confidence_reason\": str, \"found_in_text\": bool or None, \"page\": int or None, \"file\": str or None}, not the bare value: read field[\"value\"] before comparing or validating it",
+    "returns": "VisionExtractionResult(.data dict, .model, .documents_processed). .data is keyed by the schema's field keys (field_key(name) since gaik 0.13.0). With include_verification=True each scalar field in .data (also inside list rows) is {\"value\": ..., \"confidence_score\": float, \"confidence_reason\": str, \"found_in_text\": bool or None, \"page\": int or None, \"file\": str or None}, not the bare value: read field[\"value\"] before comparing or validating it",
     "install_extra": "vision-extract",
     "options": [
       {
@@ -451,7 +451,8 @@
         "selection_relevant": false,
         "infer_from": "leave unset; the defaults fit ordinary files. Only when one call can carry more than 500 pages or very large page images: InputLimits(<field>=None) or a larger value, and tell the user which limit was raised"
       }
-    ]
+    ],
+    "note": "Since gaik 0.13.0 an image file is sent without the text it carries besides its pixels (EXIF, XMP and IPTC fields, comments, PNG text chunks, data after the image; the orientation is kept). A GIF, TIFF or BMP needs Pillow for this, which the vision-extract extra installs since 0.13.0. An image that cannot be cleaned (a damaged file, or one of those types without Pillow) is refused with UnreadableImageError (gaik.software_components.image_metadata; a ValueError whose message says when Pillow is missing) before it is sent."
   },
   "MultimodalParser": {
     "import": "from gaik.software_components.parsers import MultimodalParser",
@@ -634,7 +635,7 @@
         "infer_from": "leave unset; the defaults fit ordinary files. Only when documents can have more than 500 pages: InputLimits(<field>=None) or a larger value, and tell the user which limit was raised"
       }
     ],
-    "note": "The file's type is read from the start of its content, not from its name: a file whose content is not the type its extension says (convert_pdf: another known type than PDF; convert_image: content that is not a PNG, JPEG, GIF, WebP, TIFF or BMP image; an image under another image extension, or a file without a suffix, is sent with the image type its content has) is refused with FileTypeMismatchError (gaik.software_components.file_type; a ValueError naming the file, its extension and the detected type) before it is read or sent to a model."
+    "note": "The file's type is read from the start of its content, not from its name: a file whose content is not the type its extension says (convert_pdf: another known type than PDF; convert_image: content that is not a PNG, JPEG, GIF, WebP, TIFF or BMP image; an image under another image extension, or a file without a suffix, is sent with the image type its content has) is refused with FileTypeMismatchError (gaik.software_components.file_type; a ValueError naming the file, its extension and the detected type) before it is read or sent to a model. Since gaik 0.13.0 convert_image sends the image without the text its file carries besides its pixels (EXIF, XMP and IPTC fields, comments, PNG text chunks, data after the image); a GIF, TIFF or BMP needs Pillow for this (the parser extra installs it through Docling), and an image that cannot be cleaned is refused with UnreadableImageError (gaik.software_components.image_metadata; a ValueError) before it is sent."
   },
   "PyMuPDFParser": {
     "import": "from gaik.software_components.parsers import PyMuPDFParser",
@@ -1202,7 +1203,8 @@
         "selection_relevant": true,
         "infer_from": "Choose this stage from blueprint.models; credentials are read from that provider's environment at runtime."
       }
-    ]
+    ],
+    "note": "Since gaik 0.13.0 validate(source_pages=...) sends the page images without the text their files carry besides the pixels (EXIF, XMP and IPTC fields, comments, PNG text chunks, data after the image). Every page is sent labelled as PNG, so pass PNG page images: render PDF pages and convert other image formats to PNG first. A PNG, JPEG, WebP, GIF, TIFF or BMP that cannot be cleaned (a damaged file, or a GIF, TIFF or BMP without Pillow, which the llm-judge extra does not install) raises UnreadableImageError (gaik.software_components.image_metadata; a ValueError) before the model is called; other bytes, an empty page included, are sent unchecked."
   },
   "LLMJudgePanel": {
     "import": "from gaik.software_components.validators.llm_judge import LLMJudgePanel",
@@ -1219,7 +1221,8 @@
         "selection_relevant": true,
         "infer_from": "high-stakes validation that warrants more than one judge"
       }
-    ]
+    ],
+    "note": "Each judge cleans source_pages as the LLMJudge card's note says (since gaik 0.13.0), so pass PNG page images here too: a PNG, JPEG, WebP, GIF, TIFF or BMP that cannot be cleaned raises UnreadableImageError (gaik.software_components.image_metadata; a ValueError) before any judge is called, while other bytes are sent unchecked."
   },
   "TextToSpeech": {
     "import": "from gaik.software_components.text_to_speech import TextToSpeech",
@@ -1240,7 +1243,7 @@
         "name": "voice",
         "type": "str | None",
         "default": null,
-        "effect": "TTS voice name (provider-specific). Since the gaik release after 0.12.0, None picks one the model takes: 'marin' (DEFAULT_VOICE, a gpt-4o-mini-tts voice) only where the instructions go (a name that contains 'gpt', or send_instructions=True), and 'alloy', which every speech model takes, for any other model, since the tts-1 family (tts, tts-hd, tts-1, tts-1-hd, or a deployment of it named otherwise) refuses 'marin'. Azure's tts-1 voices are alloy, echo, fable, onyx, nova and shimmer. Change when a different persona or language accent is required.",
+        "effect": "TTS voice name (provider-specific). Since gaik 0.13.0, None picks one the model takes: 'marin' (DEFAULT_VOICE, a gpt-4o-mini-tts voice) only where the instructions go (a name that contains 'gpt', or send_instructions=True), and 'alloy', which every speech model takes, for any other model, since the tts-1 family (tts, tts-hd, tts-1, tts-1-hd, or a deployment of it named otherwise) refuses 'marin'. Azure's tts-1 voices are alloy, echo, fable, onyx, nova and shimmer. Change when a different persona or language accent is required.",
         "selection_relevant": true,
         "infer_from": "persona, brand voice, or language accent requirement is stated"
       },
@@ -1942,7 +1945,7 @@
         "name": "chunk_overlap_seconds",
         "type": "float",
         "default": 15.0,
-        "effect": "TranscriptionConfig field. Seconds of audio duplicated between adjacent chunk boundaries so a word or sentence spoken across a cut is not lost. Larger overlap improves boundary accuracy at the cost of slightly more audio processed (and, for GPT4O_DIARIZE, more tokens billed) per chunk. 0 or more: since the gaik release after 0.12.0 a negative value raises ValueError.",
+        "effect": "TranscriptionConfig field. Seconds of audio duplicated between adjacent chunk boundaries so a word or sentence spoken across a cut is not lost. Larger overlap improves boundary accuracy at the cost of slightly more audio processed (and, for GPT4O_DIARIZE, more tokens billed) per chunk. 0 or more: since gaik 0.13.0 a negative value raises ValueError.",
         "selection_relevant": false,
         "infer_from": "leave default unless boundary-accuracy issues are observed (raise) or cost is tight and chunks are long (lower)"
       },

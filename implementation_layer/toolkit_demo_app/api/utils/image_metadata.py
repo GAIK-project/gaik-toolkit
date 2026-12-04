@@ -1,7 +1,7 @@
 """Remove the text an image file carries besides its pixels.
 
-The same code as gaik.software_components.image_metadata (in the gaik release
-after 0.12.0), kept here so the demo cleans uploads before that release reaches
+The same code as gaik.software_components.image_metadata (gaik 0.13.0 and
+later), kept here so the demo cleans uploads before that release reaches
 requirements.txt. Remove this copy and import gaik's once the pin is bumped.
 
 An image file can hold text no one sees in the picture: EXIF fields (a

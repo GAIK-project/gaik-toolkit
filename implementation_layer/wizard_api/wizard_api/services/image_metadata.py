@@ -1,7 +1,7 @@
 """Remove the text an image file carries besides its pixels.
 
-The same code as gaik.software_components.image_metadata (in the gaik release
-after 0.12.0). The API keeps its own copy, so its uploads are cleaned whatever
+The same code as gaik.software_components.image_metadata (gaik 0.13.0 and
+later). The API keeps its own copy, so its uploads are cleaned whatever
 gaik version the image installs.
 
 An image file can hold text no one sees in the picture: EXIF fields (a

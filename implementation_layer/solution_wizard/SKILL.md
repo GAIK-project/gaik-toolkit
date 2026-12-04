@@ -234,6 +234,13 @@ Generate the three specification objects, populating **every field collected in 
 
 **`target_output_spec`** — `schema_name`, `fields`, `field_types`, `required_fields`, `optional_fields`, `field_descriptions`, `allowed_values`, `confidence_required`, `missing_value_policy`, `validation_rules`.
 
+For an extraction output, write every field name, wherever `target_output_spec` names a field, as
+its gaik key, the name the PoC emits: lowercase ASCII snake_case starting with a letter. Since gaik
+0.13.0 the schema and the extracted data use `field_key(name)` (`gaik.software_components.extractor`):
+`dueDate` is `due_date` and `toimituspäivämäärä` is `toimituspaivamaara`, and the scaffolder refuses a
+name that is not its own key. gaik refuses two names with one key (`sää` and `saa`): propose another
+name for one of them and settle it at Gate 1.
+
 **Repeated records inside the output** — when one output holds *many* of
 something (a purchase order's line items, an invoice's rows, a meeting's
 participants), that is not one field. List the container in `fields`, and
@@ -274,7 +281,7 @@ python scripts/check_requirements.py --blueprint <output_dir>/use_case.blueprint
 
 For every **MISSING** checklist point, ask the user a targeted follow-up question and fill the corresponding field — **this is the desired behaviour: ask, do not assume.** Only record an item as `"unknown"` when the user *explicitly* declines, captured as an `assumptions[]` entry. Re-run the checker until all 13 points pass (or are explicitly deferred).
 
-Then present the **complete specification summary** to the user. Read the draft blueprint JSON that was just saved and display **every key-value pair** from all three spec objects (`business_spec`, `technical_spec`, `target_output_spec`) — grouped by section, formatted as readable Markdown. Do not abbreviate, omit, or summarise any field for any reason. Fields whose value is `"unknown"`, `[]`, or `null` must still appear explicitly — they tell the user what was left open.
+Then present the **complete specification summary** to the user. Read the draft blueprint JSON that was just saved and display **every key-value pair** from all three spec objects (`business_spec`, `technical_spec`, `target_output_spec`) — grouped by section, formatted as readable Markdown. Do not abbreviate, omit, or summarise any field for any reason. Fields whose value is `"unknown"`, `[]`, or `null` must still appear explicitly — they tell the user what was left open. For an extraction output the field names shown are the gaik keys the PoC will emit (Phase 3): say where a name the user gave in another form (`dueDate`, `toimituspäivämäärä`) appears as its key, and settle two names with one key with the user before asking for confirmation.
 
 The format is up to you (table, bullet list, or definition list — whichever renders most clearly for the number of fields), but **completeness is mandatory**: every key that exists in the saved JSON must be shown to the user. After displaying the summary, ask:
 
@@ -330,6 +337,8 @@ Invoke this phase only for extraction and structured-output use cases (patterns:
 
 1. Present the field list from `target_output_spec` to the user.
 2. Ask: "Are these the right fields? Add, remove, or rename any before I generate the schema."
+   Show a field the user adds or renames as its gaik key (Phase 3), and settle two names with one
+   key, before they confirm, so the PoC emits the keys the user approved.
 3. After confirmation, record the agreed field definitions in the blueprint under `target_output_spec`.
 
 **Step 4.2 — Write `extraction_requirements.md`**
@@ -352,6 +361,16 @@ said nothing about them or showed a placeholder:
 - **Normalise dates to ISO 8601 (`YYYY-MM-DD`)**, taking the year from the document or meeting
   date when the source says only "September 29th". Keep a date the source does not pin down
   (`next Friday` with no reference date) as `null` with the reason, not as spoken text.
+- **Keep dates as written only on purpose.** Since gaik 0.13.0 the schema generator gives a date
+  field the format written in that field's own line, else one the file gives for all dates ("Use
+  DD.MM.YYYY for all dates"). A sentence that keeps dates as written ("Keep all dates as
+  written", "Preserve original wording, dimensions, dates, and labels", "Säilytä päivämäärät
+  sellaisinaan") makes the date fields without a format of their own text, unless the file names
+  ISO 8601 anywhere, asks to convert dates (the ISO rule above does both) or gives a format for all
+  dates, or the sentence covers one part of the document only (under a `## Line items` heading,
+  "in the notes"). Write it only when the user wants dates as written, drop the ISO rule then, and
+  give a date field that still needs a format its pattern in its own line (`YYYY-MM-DD`; naming
+  ISO 8601 there cancels the sentence for every field).
 - **A statement that something was *not* decided is not a decision.** "We will not approve the
   budget today; finance has to answer first" belongs under unresolved issues (or the equivalent
   open-items field), never as a decision. Say so in the decisions field's rule.
@@ -758,6 +777,7 @@ Then fill the template in:
    - **Embeddings**: configure a separate embedding model/deployment, never the chat model. Anthropic/Foundry has no native embedding API; use another embedding provider. Aitta, custom compatible endpoints and LiteLLM require an explicit offered embedding model. Verify vector dimensions, use the same provider/model for ingestion and query embedding, and rebuild the collection when either changes.
    - **Optional backends**: add `gaik[llm-google]` for native Google/Vertex, `gaik[llm-anthropic]` for Anthropic/Foundry, or `gaik[llm-litellm]` for LiteLLM, alongside component extras. LiteLLM is an optional backend with an explicitly routed model ID such as `azure/<deployment>` or `openai/<model>`; do not add such prefixes to native provider model IDs. Generic OpenAI-compatible endpoints need an explicit `base_url` and model. Aitta uses CSC's documented `https://aitta-api.csc.fi/openai/v1` endpoint and may need its 600-second cold-start timeout.
    - **Endpoints**: Since gaik 0.11.0, a client sends its key only to the provider's own host, the address set in that provider's variable (`OPENAI_BASE_URL`, `AZURE_ENDPOINT`, `AITTA_BASE_URL`, `DOCLING_API_BASE`, `LOCAL_TRANSCRIBER_API_BASE`, `GAIK_DECIDE_URL`; plain http works for that address, with a warning outside a private network), this machine for a local model server, Docling or Whisper, and hosts listed in `GAIK_ALLOWED_ENDPOINT_HOSTS`. Anything else raises `EndpointNotAllowedError` (a `ValueError`) when the component is built. The generated PoC's `get_stage_config` also allows a stage address on this machine and the hosts in `models.local_endpoints`, over http too. Read service addresses from those variables. When the user's server is not a self-hosted one on their own network, have them list its host in `GAIK_ALLOWED_ENDPOINT_HOSTS` in `.env` (`http://host` for plain http) rather than in `models.local_endpoints`, which also counts it as local processing; never build that list from user input.
+   - **Blocked replies**: Since gaik 0.13.0, a model call through gaik's provider layer (the `get_stage_config` configs a PoC passes) raises `ContentBlockedError` (a `RuntimeError` from `gaik.software_components.llm`; `.reason` is `content_filter` or `refusal`) when the provider's content filter blocked the request or the reply, or the model refused, instead of returning empty or partial output; it is not retried. A PoC that processes several files catches it per file and reports that file as blocked in its own words, never with `.refusal_text`, which can quote the document. Tell the user; do not switch providers on your own.
    - **Sampling and reasoning**: omit temperature (`temperature: null` for constructor parameters) for the default GPT-6 setup unless explicitly using a supported `reasoning_effort: none`. Recognized GPT-6/GPT-5.6 paths normalize incompatible sampling controls; do not describe every newer model as rejecting temperature unconditionally. GPT-6 supports `low`, `medium`, `high`, `xhigh`, and `max`; Sol/Luna also support `none`, Astra does not. Set `model_family` for a custom Azure deployment alias. PostgresAgent/TabularAgent drop their `0.0` default for GPT-6/GPT-5.6 automatically; pass `temperature=None` only for other reasoning deployments that reject it. SchemaGenerator is the exception to omitting temperature: keep its defaults, since with no effort its requirements parses send GPT-6 Sol/Luna and GPT-5.6 `reasoning_effort='none'` so their `temperature=0` applies (reasoning with free sampling dropped fields); give it an effort only when schema design should reason. For other model families and native Google/Anthropic, verify their own options rather than applying OpenAI rules globally.
    - Omit an unspecified reasoning effort rather than treating omission as guaranteed zero reasoning. With shared `api_config`, VisionExtractor/MultimodalParser read a configured effort from that dictionary; their legacy constructor defaults do not force that effort on the shared client. GPT-6 tool calling with reasoning requires the Responses API; the shared Chat Completions path does not make that combination available automatically.
    If a required provider, model or capability is unavailable, record the gap and resolve that stage's choice with the user before claiming the PoC is runnable.
