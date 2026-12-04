@@ -2243,8 +2243,6 @@ _NO_PLACE_WORDS = frozenset(
         "documents",
         "extracted",
         "extraction",
-        "field",
-        "fields",
         "file",
         "files",
         "form",
@@ -2269,6 +2267,10 @@ _NO_PLACE_WORDS = frozenset(
         "wording",
     }
 )
+# Every field is no scope either, but "in text fields" and "in this field" are.
+_EVERY_FIELD_PLACES = frozenset(
+    {("all", "fields"), ("all", "the", "fields"), ("every", "field"), ("each", "field")}
+)
 # Finnish places: a word in a place case (-ssa, -sta, -lla, -lta, -lle, -iin,
 # -hin) after the rule, other than the document or its form.
 _FI_PLACE_RE = re.compile(
@@ -2278,10 +2280,22 @@ _FI_PLACE_RE = re.compile(
 # The Finnish words after a rule are read up to a punctuation mark or a joining
 # word: "..., jos muotoa ei voi päätellä" is a condition, not a place.
 _FI_PLACE_STOP_RE = re.compile(r"[,.;:!?]|\b(?:jos|kun|mutta|ja|eli|koska|vaikka|kunhan|ellei)\b")
-# Every field or document is no scope: "... sellaisinaan kaikissa kentissä".
-_FI_EVERY_FIELD_RE = re.compile(r"\bkaik\w*\s+(?:kent|asiakirj|dokument|tiedosto|lomak)\w*")
-# A joining word starts the next instruction, whose places are its own.
-_PLACE_JOIN_RE = re.compile(r"\b(?:and|but|then|so|or)\b")
+# Every field or document is no scope: "... sellaisinaan kaikissa kentissä". Whole
+# words only: "kaikissa kenttämuistiinpanoissa" (in all field notes) is a scope.
+_FI_EVERY_FIELD_RE = re.compile(
+    r"\bkaik\w*\s+(?:kenti|kentti|asiakirjoi|dokumentei|tiedostoi|lomakkei)"
+    r"(?:ssa|sta|lla|lle|in|hin)\b"
+)
+# A joining word and a verb start the next instruction, whose places are its own:
+# "Keep all dates as written and return the invoice number in uppercase". One in
+# a list does not: "Preserve original wording, dates, and labels in the notes".
+# At most one word between them, so a long run of joining words is read in
+# linear time.
+_PLACE_JOIN_RE = re.compile(
+    r"\b(?:and|but|then|so|or)\s+(?:(?:then|also|please|always)\s+)?"
+    rf"(?:{_KEEP_VERBS}|use|include|list|add|set|fill|mark|put|treat|convert|translate|round"
+    r"|sort|ignore|skip|flag)\b"
+)
 # A negation before a colon that introduces the rule governs it: "Do not do the
 # following: keep dates as written". One before any other colon does not: "Do
 # not guess: keep dates as written".
@@ -2358,9 +2372,10 @@ _WHOLE_TASK_SECTION_WORDS = frozenset(
         "yleista",
     }
 )
-# A heading of a date word, alone or with one of the words after it, is about
-# the dates of the whole task ("Dates:", "## Date handling", "Päivämäärät:");
-# "Shipment dates:" and "## Dates for shipments" are about one part.
+# A heading of a date word, alone or with these or whole-task words after it, is
+# about the dates of the whole task ("Dates:", "## Date handling", "## Date
+# extraction rules", "Päivämäärät:"); "Shipment dates:" and "## Dates for
+# shipments" are about one part.
 _DATE_HEADING_WORDS = frozenset(
     {"date", "dates", "paivamaara", "paivamaarat", "paivays", "paivaykset"}
 )
@@ -2389,7 +2404,9 @@ def _sentences_for_every_date(text: str) -> list[str]:
         if set(words) & _ONE_PART_HEADING_WORDS:
             return True
         if words and words[0] in _DATE_HEADING_WORDS:
-            return not set(words) <= _DATE_HEADING_WORDS | _DATE_HEADING_OTHER_WORDS
+            return not set(words) <= (
+                _DATE_HEADING_WORDS | _DATE_HEADING_OTHER_WORDS | _WHOLE_TASK_SECTION_WORDS
+            )
         return not set(words) & _WHOLE_TASK_SECTION_WORDS
 
     sentences: list[str] = []
@@ -2428,17 +2445,17 @@ _LIST_NAMES_SPLIT_RE = re.compile(r"[,;&]|\b(?:and|or)\b")
 
 
 def _listed_names(text: str) -> list[str]:
-    """``=name`` per field a list names: "invoice date, the due date and
-    deadline" gives ``=invoice_date``, ``=due_date`` and ``=deadline``."""
+    """``=name`` per field a list names, its words run together: "invoice date,
+    the DueDate and deadline" gives ``=invoicedate``, ``=duedate`` and
+    ``=deadline`` (the task is lowercase here, so a key is compared without its
+    underscores; see :func:`_keep_rule_covers`)."""
     names = []
     for item in _LIST_NAMES_SPLIT_RE.split(text):
         words = re.findall(r"[a-z0-9]+", item)
         if words and words[0] in ("the", "a", "an", "its", "their"):
             words = words[1:]
         if words:
-            if words[-1] == "dates":
-                words[-1] = "date"
-            names.append("=" + "_".join(words))
+            names.append("=" + "".join(words))
     return names
 
 
@@ -2510,7 +2527,7 @@ def _rule_check(clause: str) -> Callable[[int, int], bool]:
     for found in _PLACE_AFTER_RE.finditer(clause):
         phrase = _PLACE_WORDS_RE.match(clause, found.end())
         words = _PLACE_STOP_RE.split(phrase.group())[0].split() if phrase else []
-        if set(words) - _NO_PLACE_WORDS:
+        if set(words) - _NO_PLACE_WORDS and tuple(words) not in _EVERY_FIELD_PLACES:
             places.append(found.start())
 
     def is_rule(start: int, end: int) -> bool:
@@ -2539,7 +2556,7 @@ def _keep_dates_rule(text: str) -> frozenset[str]:
     Returns the words that narrow it ("Keep revision dates as written" gives
     ``{"revision"}``: date fields with that word in their name), ``=name`` for a
     field it names in a list ("Keep the following dates as written: invoice
-    date" gives ``{"=invoice_date"}``), ``{"*"}`` for every date field, or an
+    date" gives ``{"=invoicedate"}``), ``{"*"}`` for every date field, or an
     empty set when the task has no such rule.
 
     A rule is an instruction that names the dates as the object of an
@@ -2595,10 +2612,8 @@ def _keep_dates_rule(text: str) -> frozenset[str]:
             and _KEEP_NEGATION_RE.search(intro.group())
         ):
             continue
-        # "Keep the following dates as written: invoice date, due date" covers
-        # the fields its line names, and no other.
-        named = _listed_names(sentence.partition(":")[2]) if "following" in sentence else []
-        for clause in _KEEP_CLAUSE_SPLIT_RE.split(sentence):
+        clauses = _KEEP_CLAUSE_SPLIT_RE.split(sentence)
+        for index, clause in enumerate(clauses):
             # A format here is for one named date (any other gives no rule).
             if _detect_date_format(clause) or _ISO_RE.search(clause):
                 continue
@@ -2608,10 +2623,13 @@ def _keep_dates_rule(text: str) -> frozenset[str]:
                     if not is_rule(match.start(), match.end()):
                         continue
                     qualifier = match.groupdict().get("qual")
-                    if qualifier == "following":
-                        covered.update(named)
-                    else:
+                    if qualifier != "following":
                         cover(qualifier)
+                    elif index + 1 < len(clauses):
+                        # "Keep the following dates as written: invoice date,
+                        # due date" covers the fields listed after the colon
+                        # that ends it, and no other.
+                        covered.update(_listed_names(clauses[index + 1]))
             # "Preserve original wording, dimensions, dates, and labels": dates
             # in the list of things to keep in their original form, read up to
             # an item longer than three words.
@@ -2628,8 +2646,21 @@ def _keep_dates_rule(text: str) -> frozenset[str]:
     return frozenset(covered)
 
 
-def _keep_rule_covers(rule: frozenset[str], field_name: str) -> bool:
-    return "*" in rule or f"={field_name}" in rule or bool(rule & set(field_name.split("_")))
+def _keep_rule_covers(rule: frozenset[str], field_name: str, run_together: frozenset[str]) -> bool:
+    """Whether a rule from :func:`_keep_dates_rule` covers the date field ``field_name``.
+
+    A listed name covers the field whose key is the same without underscores
+    ("InvoiceDate" and "invoice date" cover ``invoice_date``). A listed plural
+    ("invoice dates") covers the field of the singular only when no field is the
+    plural. ``run_together`` holds every field key of the schema without its
+    underscores.
+    """
+    key = field_name.replace("_", "")
+    if "*" in rule or f"={key}" in rule:
+        return True
+    if f"={key}s" in rule and f"{key}s" not in run_together:
+        return True
+    return bool(rule & set(field_name.split("_")))
 
 
 # Keywords that are ordinary words in another language ("data" in English, "dato"
@@ -2768,6 +2799,9 @@ def _apply_type_overrides(requirements: ExtractionRequirements, original_text: s
     """
     global_date_format = _detect_global_date_format(original_text)
     keep_dates_rule = _keep_dates_rule(original_text)
+    run_together_keys = frozenset(
+        field.field_name.replace("_", "") for field in requirements.fields
+    )
     contexts = _field_specific_contexts(
         [field.field_name for field in requirements.fields],
         original_text,
@@ -2823,7 +2857,7 @@ def _apply_type_overrides(requirements: ExtractionRequirements, original_text: s
                 not own_format
                 and not any(_ISO_RE.search(piece.lower()) for piece in pieces)
                 and not global_date_format
-                and _keep_rule_covers(keep_dates_rule, field.field_name)
+                and _keep_rule_covers(keep_dates_rule, field.field_name, run_together_keys)
             ):
                 field.field_type = "str"
                 field.format = None

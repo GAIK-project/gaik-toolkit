@@ -649,6 +649,12 @@ def test_a_model_typed_date_is_a_date_whatever_its_name():
         "Don't normalize dates to a different timezone.",
         "Keep dates as written in the notes and comments.",
         "Säilytä päivämäärät sellaisinaan kaikissa muistiinpanoissa.",
+        # A list, a field and a compound noun are places as well (from the second
+        # review of PR #398).
+        "Preserve original wording, dates, and labels in the notes.",
+        "Keep dates as written in text fields.",
+        "Keep dates as written in this field.",
+        "Säilytä päivämäärät sellaisinaan kaikissa kenttämuistiinpanoissa.",
     ],
 )
 def test_a_sentence_that_is_no_rule_to_keep_dates_as_written_leaves_them_dates(rule):
@@ -801,6 +807,7 @@ def test_the_medical_rule_keeps_only_the_dates_without_a_format_of_their_own():
         "Keep the following dates as written: invoice date, due date.",
         "Keep all dates as written and return the invoice number in uppercase.",
         "Keep dates as written in all fields.",
+        "Keep dates as written in every field.",
         "Säilytä päivämäärät sellaisinaan kaikissa kentissä.",
     ],
 )
@@ -1077,6 +1084,8 @@ def test_a_format_before_the_name_of_a_field_typed_date_is_its_format():
         ("Extract the following from each line item:\n- Keep dates as written.\n", False),
         ("## Dates for shipments\nKeep dates as written.\n", False),
         ("Date format for shipments:\n- Keep dates as written.\n", False),
+        ("## Date extraction rules\nKeep all dates as written.\n", True),
+        ("Date extraction rules:\n- Keep all dates as written.\n", True),
     ],
 )
 def test_a_rule_under_a_section_about_one_part_is_no_rule_for_every_date(task, kept):
@@ -1125,6 +1134,8 @@ def test_a_format_for_the_dates_beside_the_rule_is_no_rule(task):
         ("requested delivery date", ["requested_delivery_date"]),
         ("deadline", ["deadline"]),
         ("the invoice date and the deadline", ["invoice_date", "deadline"]),
+        ("InvoiceDate", ["invoice_date"]),
+        ("invoice dates", ["invoice_date"]),
     ],
 )
 def test_a_rule_for_the_following_dates_covers_the_dates_it_lists(listed, kept):
@@ -1134,6 +1145,30 @@ def test_a_rule_for_the_following_dates_covers_the_dates_it_lists(listed, kept):
     result = _overridden(task, **dict.fromkeys(fields, "date"))
 
     assert [name for name in fields if result[name] == ("str", None)] == kept
+
+
+def test_a_listed_plural_covers_the_plural_field_before_the_singular():
+    task = "Keep the following dates as written: invoice dates."
+
+    assert _overridden(task, invoice_date="date", invoice_dates="date") == {
+        "invoice_date": ("date", None),
+        "invoice_dates": ("str", None),
+    }
+
+
+@pytest.mark.parametrize(
+    "task",
+    [
+        "Date handling: keep the following dates as written: invoice date, due date.",
+        "Apply the following rules: keep the following dates as written: invoice date, due date.",
+    ],
+)
+def test_the_list_of_dates_starts_after_the_instruction_that_introduces_it(task):
+    assert _overridden(task, invoice_date="date", due_date="date", ship_date="date") == {
+        "invoice_date": ("str", None),
+        "due_date": ("str", None),
+        "ship_date": ("date", None),
+    }
 
 
 def test_iso_for_one_named_date_beside_the_rule_keeps_that_date_a_date():
@@ -1163,7 +1198,11 @@ def test_date_fields_joined_by_and_share_the_format_after_them(task, shared):
 
 def test_a_long_task_line_is_read_quickly():
     padding = " " * 3000
-    task = f"- Order date\n# Notes{padding}x\nRules:{padding * 10}x\nKeep all dates as written.\n"
+    joins = "and" + " then" * 20_000
+    task = (
+        f"- Order date\n# Notes{padding}x\nRules:{padding * 10}x\nKeep all dates as written.\n"
+        f"Extract the totals {joins} x.\n"
+    )
 
     start = time.perf_counter()
     result = _overridden(task, order_date="date")
