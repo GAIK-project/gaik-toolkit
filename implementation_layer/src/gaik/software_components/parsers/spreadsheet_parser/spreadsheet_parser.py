@@ -239,8 +239,9 @@ def _xlsx_blocks(path: Path, limits: InputLimits) -> list[str]:
         blocks, results = [], []
         for sheet, formula_sheet in zip(values.worksheets, formulas.worksheets):
             rows, number_formats = [], []
-            counted = count_table_rows(sheet_rows(sheet), limits, f"{path.name} / {sheet.title}")
-            for row, formula_cells in zip(counted, sheet_rows(formula_sheet)):
+            name = f"{path.name} / {sheet.title}"
+            counted = count_table_rows(sheet_rows(sheet, limits, name), limits, name)
+            for row, formula_cells in zip(counted, sheet_rows(formula_sheet, limits, name)):
                 rows.append([cell.value for cell in row])
                 number_formats.append([cell.number_format for cell in row])
                 # A formula without a stored result can lie past the values row, which

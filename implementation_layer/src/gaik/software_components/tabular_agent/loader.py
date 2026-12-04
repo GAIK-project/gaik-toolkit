@@ -393,7 +393,7 @@ def _read_grid(
     Stops with ``InputLimitError`` once the sheet has more than ``max_table_rows``.
     """
     limits = limits or InputLimits()
-    rows = count_table_rows(sheet_rows(worksheet, values_only=True), limits, name)
+    rows = count_table_rows(sheet_rows(worksheet, limits, name, values_only=True), limits, name)
     grid = [list(row) for row in rows]
     width = max((len(r) for r in grid), default=0)
     return [list(r) + [None] * (width - len(r)) for r in grid]

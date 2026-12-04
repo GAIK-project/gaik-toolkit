@@ -279,7 +279,8 @@ def _rows_to_markdown_table(rows: list[list[Any]]) -> str:
     return "\n".join(lines)
 
 
-def _xlsx_to_markdown(path: Path) -> str:
+def _xlsx_to_markdown(path: Path, limits: InputLimits | None = None) -> str:
+    limits = limits or InputLimits()
     try:
         from openpyxl import load_workbook
     except ImportError:
@@ -294,9 +295,8 @@ def _xlsx_to_markdown(path: Path) -> str:
     blocks: list[str] = []
     try:
         for ws in wb.worksheets:
-            rows = [
-                [("" if v is None else v) for v in row] for row in sheet_rows(ws, values_only=True)
-            ]
+            sheet = sheet_rows(ws, limits, f"{path.name} / {ws.title}", values_only=True)
+            rows = [[("" if v is None else v) for v in row] for row in sheet]
             rows = [r for r in rows if any(str(c).strip() for c in r)]
             if not rows:
                 continue
@@ -922,7 +922,7 @@ class MultiSourceReportGenerator:
         if source_type == "csv":
             return _csv_to_markdown(path)
         if source_type == "xlsx":
-            return _xlsx_to_markdown(path)
+            return _xlsx_to_markdown(path, self.limits)
         if source_type == "pdf":
             return self._parse_pdf(path, parser_choice=parser_choice, parser_options=parser_options)
         if source_type == "docx":
