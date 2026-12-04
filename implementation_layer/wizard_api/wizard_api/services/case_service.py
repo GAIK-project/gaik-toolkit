@@ -1620,6 +1620,7 @@ def output_warnings(
             "blocked or declined the reply.",
         )
     skipped = {*empty, *blocked}
+    blocked_set = set(blocked)
 
     required = (spec or {}).get("required_fields")
     for field in required if isinstance(required, list) else []:
@@ -1629,7 +1630,7 @@ def output_warnings(
         # A record with nothing in it, or a blocked answer, is told once, above; a
         # blocked answer's text does not fill the field either.
         told = [i for i in blank if i not in skipped]
-        filled = [i for i in range(1, total + 1) if i not in blank and i not in blocked]
+        filled = len(blocked_set.union(blank)) < total
         if told and filled:
             warn(
                 "required_field_empty",
@@ -1659,7 +1660,7 @@ def output_warnings(
     no_input = [
         i
         for i, r in enumerate(records, 1)
-        if i not in blocked and any(_says_no_input(text) for text in _free_texts(r, spec))
+        if i not in blocked_set and any(_says_no_input(text) for text in _free_texts(r, spec))
     ]
     if no_input:
         verb = "reads" if len(no_input) == 1 else "read"
