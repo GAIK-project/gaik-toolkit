@@ -11,6 +11,7 @@ request the component sends is pinned in every run. No network.
 
 from __future__ import annotations
 
+import base64
 import sys
 from contextlib import contextmanager
 from types import SimpleNamespace
@@ -82,6 +83,23 @@ class _Audio:
         pass
 
 
+def _first_call_failing(calls, response, error):
+    """An audio client whose first request raises ``error`` and the others answer.
+
+    A split recording in which every segment fails is no transcript and raises;
+    one failed segment is marked in the transcript (``allow_partial=True``).
+    """
+    answer = _answering(calls, response, None)
+
+    def create(*args, **kwargs):
+        if error is not None and not calls:
+            calls.record(*args, **kwargs)
+            raise error
+        return answer(*args, **kwargs)
+
+    return _ns(audio=_ns(transcriptions=_ns(create=create)), close=lambda: None)
+
+
 class FakeAnthropic:
     """An ``Anthropic`` stand-in: ``messages.create`` and ``messages.stream``."""
 
@@ -107,6 +125,12 @@ def _provider_client(error, result):
 def _chat_response(text=ANSWER):
     usage = {"prompt_tokens": 10, "completion_tokens": 2}
     return ChatResponse(text=text, model="gpt-4.1", provider="openai", usage=usage)
+
+
+# A real 1x1 PNG: the shared provider paths check that a page's content is an image.
+_PNG = base64.b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
+)
 
 
 def _file(tmp_path, name, data=b"fake"):
@@ -407,15 +431,18 @@ def _parallel_transcriber(mp, tmp_path, error):
     calls = _Calls()
     transcriber = _parallel_transcriber_instance(mp, calls, error)
     chunks = [str(_file(tmp_path, f"chunk_{i}.mp3")) for i in range(3)]
-    run = lambda: transcriber._transcribe_chunks_whisper(chunks, None, 3, None, None)  # noqa: E731
+    # A failed chunk ends the run and the chunks not yet started are not sent: with
+    # one worker that is one call, every time.
+    sent = 1 if error else 3
+    run = lambda: transcriber._transcribe_chunks_whisper(chunks, None, sent, None, None)  # noqa: E731
     # One span per chunk, each opened in its worker thread.
     return run, {
         "component": "ParallelTranscriber",
-        "spans": 3,
+        "spans": sent,
         "operation": "transcription",
         "lengths": (len(SECRET), len(SRT)),
         "calls": calls,
-        "requests": [_whisper_request()] * 3,
+        "requests": [_whisper_request()] * sent,
     }
 
 
@@ -545,7 +572,9 @@ def _postgres_agent(mp, tmp_path, error, *, answer=False):
     )
 
     calls = _Calls()
-    agent = PostgresAgent("postgresql://stub:stub@localhost:1/stub", model="gpt-4.1")
+    agent = PostgresAgent(
+        "postgresql://stub:stub@localhost:1/stub", model="gpt-4.1", table_allowlist=["t"]
+    )
     agent._schema = SchemaInfo(schema_name="public", tables=[TableInfo(name="t", columns=[])])
     parsed = GeneratedSQL(sql="SELECT 1", reasoning="stub")
     agent._llm_client = _raw_openai(calls, _completion(parsed=parsed), error)
@@ -615,7 +644,6 @@ def _text_to_speech(mp, tmp_path, error):
                 "model": tts.model,
                 "voice": "nova",
                 "input": SECRET,
-                "instructions": ANY,
                 "response_format": tts.response_format,
                 "speed": 1.25,
             }
@@ -663,7 +691,7 @@ def _transcriber_chunked(mp, tmp_path, error):
     from gaik.software_components.transcriber import transcriber as module
 
     calls = _Calls()
-    client = _Audio(calls, _transcription_response(), error)
+    client = _first_call_failing(calls, _transcription_response(), error)
     mp.setattr(module, "_create_audio_client", lambda config: client)
     mp.setattr(module.time, "sleep", lambda seconds: None)
     audio = _file(tmp_path, "talk.mp3")
@@ -676,6 +704,7 @@ def _transcriber_chunked(mp, tmp_path, error):
             audio=_FakeAudio(),
             base_prompt=SECRET,
             transcription_model="gpt-4o-transcribe",
+            allow_partial=True,  # a failed chunk is marked, not raised
         )
 
     first = {"model": "gpt-4o-transcribe", "file": ANY, "prompt": SECRET}
@@ -685,6 +714,7 @@ def _transcriber_chunked(mp, tmp_path, error):
     return run, {
         "component": "Transcriber",
         "spans": 3,
+        "failed_spans": 1,
         "swallows": True,
         "operation": "transcription",
         "calls": calls,
@@ -719,7 +749,7 @@ def _transcriber_chunked_without_prompt(mp, tmp_path, error):
     from gaik.software_components.transcriber import transcriber as module
 
     calls = _Calls()
-    client = _Audio(calls, _transcription_response(), error)
+    client = _first_call_failing(calls, _transcription_response(), error)
     mp.setattr(module, "_create_audio_client", lambda config: client)
     mp.setattr(module.time, "sleep", lambda seconds: None)
     audio = _file(tmp_path, "talk.mp3")
@@ -732,6 +762,7 @@ def _transcriber_chunked_without_prompt(mp, tmp_path, error):
             audio=_FakeAudio(),
             base_prompt=None,
             transcription_model="gpt-4o-transcribe",
+            allow_partial=True,  # a failed chunk is marked, not raised
         )
 
     bare = {"model": "gpt-4o-transcribe", "file": ANY}
@@ -739,11 +770,12 @@ def _transcriber_chunked_without_prompt(mp, tmp_path, error):
     return run, {
         "component": "Transcriber",
         "spans": 3,
+        "failed_spans": 1,
         "swallows": True,
         "operation": "transcription",
         "calls": calls,
         # A failed chunk leaves no transcript, so the next one has no prompt either.
-        "requests": [bare, bare, bare] if error else [bare, later, later],
+        "requests": [bare, bare, later] if error else [bare, later, later],
     }
 
 
@@ -818,7 +850,7 @@ def _vision_extractor(provider):
         from gaik.software_components.vision_extractor import vision_extractor as module
 
         calls = _Calls()
-        page = _file(tmp_path, "page.png", b"\x89PNG fake")
+        page = _file(tmp_path, "page.png", _PNG)
         extractor = object.__new__(module.VisionExtractor)
         extractor.reasoning_effort = "low"
         extractor.limits = InputLimits()  # as __init__ sets it
@@ -984,7 +1016,7 @@ def _multimodal_parser(provider):
                 "requests": [{"max_tokens": 32768}],
             }
 
-        document = _file(tmp_path, "page.png", b"\x89PNG fake")
+        document = _file(tmp_path, "page.png", _PNG)
         run = lambda: call(document, "system", SECRET)[0]  # noqa: E731
         run.parse = call  # for test_a_missing_pdf_makes_no_span
         return run, expected
@@ -1251,9 +1283,12 @@ def test_a_failed_call_records_only_the_error_s_type(name, spans, monkeypatch, t
     assert expected["calls"] == expected["requests"]
     recorded = spans()
     assert len(recorded) == expected.get("spans", 1)
-    for span in recorded:
+    failed = [span for span in recorded if "error.type" in span.attributes]
+    assert len(failed) == expected.get("failed_spans", len(recorded))
+    for span in failed:
         assert span.attributes["error.type"] == "builtins.RuntimeError"
         assert span.status.status_code == tracing_tests.trace.StatusCode.ERROR
+    for span in recorded:
         _assert_clean(span)
 
 

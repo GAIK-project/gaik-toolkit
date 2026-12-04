@@ -172,6 +172,10 @@ def _anthropic_client(usage=None):
         def __exit__(self, *exc):
             return False
 
+        def get_final_message(self):
+            # Checked for a content-filter refusal once the text has been read.
+            return SimpleNamespace(stop_reason="end_turn", content=[])
+
     client.raw = SimpleNamespace(
         messages=SimpleNamespace(create=create, stream=lambda **kwargs: _Stream())
     )
@@ -939,7 +943,8 @@ def test_gemini_s_thinking_tokens_count_as_output(spans):
 
     response = client.chat(MESSAGES)
 
-    assert response.usage == {"prompt_tokens": 120, "completion_tokens": 30}  # unchanged
+    # The adapter counts the thinking tokens Gemini bills as output, as the span does.
+    assert response.usage == {"prompt_tokens": 120, "completion_tokens": 80}
     (span,) = spans()
     assert span.attributes["gen_ai.usage.output_tokens"] == 80
     assert span.attributes["gaik.usage.thinking_tokens"] == 50

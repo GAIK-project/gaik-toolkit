@@ -194,15 +194,23 @@ def _streamed_answer(words=("Asiakas ", "valittaa ", "laskusta")):
     yield from words
 
 
+def _chunk():
+    """A chunk as the parsers return it: text and metadata."""
+    return SimpleNamespace(page_content="chunk", metadata={})
+
+
 def _rag(*, answer=None):
     # A plain import: a module that cannot be loaded must fail its tests, not skip them.
     module = importlib.import_module("gaik.software_modules.RAG_workflow.pipeline")
     workflow = object.__new__(module.RAGWorkflow)  # the components below stand in for __init__
     workflow.parser_kind = "vision"
-    workflow.parser = SimpleNamespace(
-        convert_doc_to_chunks_with_vision=_model_call("VisionParser", ["chunk"])
-    )
-    workflow.embedder = SimpleNamespace(embed=_model_call("Embedder", ([[0.1]], ["chunk"])))
+
+    def parse(*args, **kwargs):
+        # Fresh chunks for each file: indexing writes each chunk's document_id.
+        return _model_call("VisionParser", [_chunk()])(*args, **kwargs)
+
+    workflow.parser = SimpleNamespace(convert_doc_to_chunks_with_vision=parse)
+    workflow.embedder = SimpleNamespace(embed=_model_call("Embedder", ([[0.1]], [_chunk()])))
     workflow.vector_store = SimpleNamespace(add=lambda *a: None, persist=False, persist_path=None)
     workflow.retriever = SimpleNamespace(search=_model_call("Embedder", ["chunk"]))
     generate = answer or _model_call("AnswerGenerator", "Asiakas valittaa laskusta")

@@ -342,6 +342,8 @@ def test_the_judge_sends_source_pages_without_their_metadata(monkeypatch):
 
     judge = LLMJudge.__new__(LLMJudge)
     judge.config = {"provider": "openai"}
+    # As __init__ sets them; the call's trace span names the provider and model.
+    judge.model_provider, judge.model = "openai", "gpt-4.1"
     monkeypatch.setattr(
         LLMJudge, "_call_shared", lambda self, u, s, pages: dispatch(self, pages, u, s)
     )

@@ -419,9 +419,9 @@ def test_tabular_agent_retries_are_counted_in_one_span(spans, tmp_path, monkeypa
     agent._llm_client = SimpleNamespace(
         beta=SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(parse=parse)))
     )
-    import gaik.software_components.tabular_agent.agent as module
+    from gaik.software_components.llm import retries
 
-    monkeypatch.setattr(module.time, "sleep", lambda seconds: None)
+    monkeypatch.setattr(retries.time, "sleep", lambda seconds: None)
     agent._parse_structured([{"role": "user", "content": SECRET}], GeneratedSQL)
 
     assert len(attempts) == 2
