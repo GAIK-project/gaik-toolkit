@@ -244,10 +244,12 @@ _ONE_LINE_PATTERN = r"^[^\x00-\x1f\x7f\x85\u2028\u2029]+$"
 #: provider key included, through a proxy or a certificate the service chose.
 #: gaik's own include the provider it picks (LLM_PROVIDER), the addresses it trusts
 #: with a key (TTS_ENDPOINT, TYPESAFE_BASE_URL, API_BASE for Docling) and the
-#: transcriber's settings (TranscriptionConfig.from_env); a test reads gaik's source
-#: and fails on a variable gaik reads that is missing here.
+#: transcriber's settings (TranscriptionConfig.from_env), and OpenTelemetry's, which
+#: say where gaik sends its trace spans (OTEL_EXPORTER_OTLP_ENDPOINT); a test reads
+#: gaik's source and fails on a variable gaik reads that is missing here.
 RESERVED_ENV_PREFIXES = (
     "GAIK_",
+    "OTEL_",
     "AZURE_",
     "OPENAI_",
     "AITTA_",
