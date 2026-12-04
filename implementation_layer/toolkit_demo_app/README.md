@@ -88,6 +88,13 @@ text layer. It roughly triples the output tokens of an extraction.
     estimated cost reaches it; the session then takes no more messages, and its files
     stay to download.
   - The admin account (`DEMO_USER_NAME`) has no cost limit and no daily limit.
+  - **Use your own key** starts a session on the user's own Anthropic API key. The API
+    checks the key with Anthropic (one model listing, no tokens), the agent then calls
+    Anthropic with it instead of Foundry, and the session has no cost, message or daily
+    limit, and its cost is not counted in `/admin`. The page keeps the key in memory and
+    sends it in `x-gaik-wizard-anthropic-key` with the session's requests; the API takes
+    a message on a key only for a session on the same key. The grant, the session cap
+    and the tool guard still hold.
   - `/admin` shows each granted user's sessions, messages and estimated cost, and the
     cost of all users, and resets a user's messages of the day. The cost is the CLI's
     estimate; a session's last reply, cut off midway, may be missing from it.

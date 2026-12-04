@@ -69,7 +69,7 @@ export async function wizardMessageRefusal(
   const refusal = await checkRateLimit(
     store,
     userId,
-    "You've used today's messages in the first wizard. Continue after midnight UTC, or run it on your own computer with your own Claude account (Both wizards, How to run it).",
+    "You've used today's messages in the first wizard. Continue after midnight UTC, or start a session on your own Anthropic API key (Use your own key).",
     "[wizard-limit]",
   );
   return refusal && { status: refusal.status, error: refusal.error };

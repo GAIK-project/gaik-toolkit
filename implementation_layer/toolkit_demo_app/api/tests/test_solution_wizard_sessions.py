@@ -339,7 +339,7 @@ def test_starts_at_the_same_moment_do_not_pass_the_limits(api, monkeypatch) -> N
     async def run() -> list[int]:
         async def start(owner: str) -> int:
             try:
-                await route.start_session(owner)
+                await route.start_session(owner, unlimited="", own_key_header="")
             except route.HTTPException as refused:
                 return refused.status_code
             return 200
@@ -448,7 +448,7 @@ def test_the_unlimited_header_reaches_the_options(api, monkeypatch) -> None:
         extra = {} if value is None else {route.WIZARD_UNLIMITED_HEADER: value}
         assert api.post("/wizard/start", headers={**ALICE, **extra}).is_success
 
-    assert seen == [{"unlimited": value} for value in (False, True, False, False)]
+    assert seen == [{"unlimited": value, "own_key": None} for value in (False, True, False, False)]
 
 
 def test_the_cli_expands_nothing_in_a_prompt(monkeypatch, tmp_path) -> None:
@@ -682,3 +682,142 @@ def test_the_agent_sends_nothing_but_its_model_calls(monkeypatch) -> None:
 
     assert env["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"] == "1"
     assert env["DISABLE_TELEMETRY"] == "1"
+
+
+# ---------------------------------------------------------------------------
+# A session on the user's own Anthropic API key
+# ---------------------------------------------------------------------------
+
+OWN_KEY = "sk-ant-api03-" + "a" * 40
+OTHER_KEY = "sk-ant-api03-" + "b" * 40
+
+
+@pytest.fixture
+def checked_keys(monkeypatch) -> list[str]:
+    """The keys /start asked Anthropic about; every one is accepted."""
+    keys: list[str] = []
+
+    async def accept(key: str) -> None:
+        keys.append(key)
+
+    monkeypatch.setattr(route, "_check_own_key", accept)
+    return keys
+
+
+def _own(key: str = OWN_KEY) -> dict:
+    return {**ALICE, route.WIZARD_OWN_KEY_HEADER: key}
+
+
+def test_a_session_starts_on_the_users_key_once_anthropic_accepts_it(
+    api, monkeypatch, checked_keys
+) -> None:
+    seen: list[dict] = []
+    monkeypatch.setattr(route, "_build_options", lambda o, c, **kwargs: seen.append(kwargs))
+
+    sid = _start(api, _own())
+
+    assert checked_keys == [OWN_KEY]
+    assert seen == [{"unlimited": False, "own_key": OWN_KEY}]
+    digest = route.WIZARD_SESSIONS[sid]["own_key_digest"]
+    assert digest and OWN_KEY not in digest
+
+
+@pytest.mark.parametrize("key", ["sk-proj-" + "a" * 40, "sk-ant-short", OWN_KEY + "\nx"])
+def test_what_is_not_an_anthropic_key_starts_nothing(api, checked_keys, key) -> None:
+    refused = api.post("/wizard/start", headers={**ALICE, route.WIZARD_OWN_KEY_HEADER: key})
+
+    assert refused.status_code == 400
+    assert checked_keys == []
+    assert route.WIZARD_SESSIONS == {}
+
+
+def _anthropic(monkeypatch, status: int) -> list[dict]:
+    """Anthropic's answer to the key check, and the requests it got."""
+    requests: list[dict] = []
+    real = route.httpx.AsyncClient
+
+    def handler(request):
+        requests.append(dict(request.headers))
+        return route.httpx.Response(status, json={"error": {"message": "upstream text"}})
+
+    monkeypatch.setattr(
+        route.httpx,
+        "AsyncClient",
+        lambda **kwargs: real(transport=route.httpx.MockTransport(handler), **kwargs),
+    )
+    return requests
+
+
+def test_a_key_anthropic_refuses_starts_nothing(api, monkeypatch) -> None:
+    requests = _anthropic(monkeypatch, 401)
+
+    refused = api.post("/wizard/start", headers=_own())
+
+    assert refused.status_code == 400
+    assert refused.json()["detail"] == route.OWN_KEY_REFUSED
+    assert requests[0]["x-api-key"] == OWN_KEY
+    assert route.WIZARD_SESSIONS == {}
+    assert Client.started == []
+
+
+def test_anthropic_down_is_not_taken_for_a_bad_key(api, monkeypatch) -> None:
+    _anthropic(monkeypatch, 529)
+
+    refused = api.post("/wizard/start", headers=_own())
+
+    assert refused.status_code == 502
+    assert "upstream text" not in refused.text
+    assert route.WIZARD_SESSIONS == {}
+
+
+def test_an_accepted_key_starts_the_session(api, monkeypatch) -> None:
+    _anthropic(monkeypatch, 200)
+    assert _start(api, _own())
+
+
+def test_a_session_on_the_users_key_has_no_message_limit(api, monkeypatch, checked_keys) -> None:
+    monkeypatch.setenv("WIZARD_MAX_MESSAGES", "1")
+    sid = _start(api, _own())
+    for _ in range(3):
+        sent = api.post(f"/wizard/message/{sid}", json={"text": "hi"}, headers=_own())
+        assert sent.is_success, sent.text
+
+
+def test_a_message_on_a_key_goes_only_to_a_session_on_that_key(api, checked_keys) -> None:
+    server = _start(api, ALICE)
+    refused = api.post(f"/wizard/message/{server}", json={"text": "hi"}, headers=_own())
+    assert refused.status_code == 403
+
+    own = _start(api, _own())
+    other = api.post(f"/wizard/message/{own}", json={"text": "hi"}, headers=_own(OTHER_KEY))
+    assert other.status_code == 403
+    assert Client.started[-1].queries == []
+
+
+def test_on_the_users_key_the_agent_calls_anthropic_with_it_and_no_limit(
+    monkeypatch, tmp_path
+) -> None:
+    monkeypatch.setenv("ANTHROPIC_FOUNDRY_BASE_URL", "https://foundry.example")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "server-anthropic")
+
+    options = _options(monkeypatch, tmp_path, own_key=OWN_KEY)
+
+    assert options.max_budget_usd is None
+    assert options.env["ANTHROPIC_API_KEY"] == OWN_KEY
+    for name in (
+        "CLAUDE_CODE_USE_FOUNDRY",
+        "ANTHROPIC_FOUNDRY_API_KEY",
+        "ANTHROPIC_FOUNDRY_RESOURCE",
+        "ANTHROPIC_FOUNDRY_BASE_URL",
+        "ANTHROPIC_BASE_URL",
+    ):
+        assert options.env[name] == "", name
+    # The server's sessions keep the Foundry settings and the cost limit.
+    server = _options(monkeypatch, tmp_path)
+    assert server.max_budget_usd == 2
+    assert "CLAUDE_CODE_USE_FOUNDRY" not in server.env
+
+
+def test_a_session_on_the_users_key_reports_no_cost() -> None:
+    session = {"client": _Results(0.25), "last_active": 0.0, "own_key_digest": "x"}
+    assert "event: cost" not in _turn(session)

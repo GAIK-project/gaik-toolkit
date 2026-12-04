@@ -2,6 +2,7 @@ import {
   SIGNED_IN_HEADER,
   USER_HEADER,
   namesItsUser,
+  WIZARD_OWN_KEY_HEADER,
   WIZARD_UNLIMITED_HEADER,
   WIZARD_USER_HEADER,
   accessRefusal,
@@ -9,6 +10,7 @@ import {
   isStateChanging,
   isWizardApiPath,
   needsApprovedUser,
+  wizardOwnKey,
   wizardRefusal,
   writesSharedData,
 } from "@/lib/api-access";
@@ -252,10 +254,30 @@ async function route(request: NextRequest): Promise<NextResponse> {
       }
     }
 
+    // The user's own Anthropic key for the first wizard. One in any other form
+    // is refused here; the API checks a well-formed one with Anthropic.
+    const rawOwnKey = wizardApi
+      ? request.headers.get(WIZARD_OWN_KEY_HEADER)
+      : null;
+    const ownWizardKey = wizardOwnKey(rawOwnKey);
+    if (rawOwnKey?.trim() && !ownWizardKey) {
+      return reply(
+        NextResponse.json(
+          { error: "That is not an Anthropic API key." },
+          { status: 400 },
+        ),
+      );
+    }
+
     // A message to the first wizard also counts against its user's day
     // (lib/wizard-limit.ts), once every gate above let it through. Not the admin
-    // account's.
-    if (wizardApi && wizardUseKind(request.method, pathname) === "message") {
+    // account's, and not one on the user's own key: the API takes that only for
+    // a session that runs on the same key.
+    if (
+      wizardApi &&
+      !ownWizardKey &&
+      wizardUseKind(request.method, pathname) === "message"
+    ) {
       const { userId, email } = await accessState();
       const refusal =
         userId && !hasNoWizardLimit(email)
@@ -317,6 +339,7 @@ async function route(request: NextRequest): Promise<NextResponse> {
       const { userId, email } = await accessState();
       if (userId) headers.set(WIZARD_USER_HEADER, userId);
       if (hasNoWizardLimit(email)) headers.set(WIZARD_UNLIMITED_HEADER, "1");
+      if (ownWizardKey) headers.set(WIZARD_OWN_KEY_HEADER, ownWizardKey);
     }
     // A generated result (PDF, subtitles, tabular session) belongs to the user
     // whose run made it; the API serves it only to the same user. Set on every
