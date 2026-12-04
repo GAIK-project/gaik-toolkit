@@ -276,11 +276,17 @@ Insert the new page slug after the last method slug below the `---Output Evaluat
     "---Output Evaluation Methods---",
     "transcription-eval",
     "extraction-eval",
-    "...",
+    "llm-judge",
+    "llm-judge-benchmark",
+    "rag-eval",
+    "report-writing-eval",
+    "translation-eval",
     "video-search-eval",
     "{{component}}-eval"   ← insert here
   ]
 }
 ```
 
-The slug must exactly match the `.mdx` filename (without extension).
+The slug must exactly match the `.mdx` filename (without extension). Keep every slug
+listed: a `"..."` entry is not shorthand here, Fumadocs reads it as "all other pages,
+sorted by name".

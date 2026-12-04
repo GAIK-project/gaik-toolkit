@@ -404,8 +404,9 @@ result = parser.parse_document("complex_document.pdf")   # -> dict
 text = result["text_content"]
 ```
 
-**Returns:** `dict` — text under `text_content`, plus `file_name`, `content_length`,
-`word_count`, `parsing_method` and `format_used`; no chunks.
+**Returns:** `dict` — text under `text_content`, plus `file_path`, `file_name`,
+`file_extension`, `content_length`, `word_count`, `parsing_method` and `format_used`;
+no chunks.
 The class method and the module-level `parse_document()` both return a dict; there is
 no `parse()` method.
 

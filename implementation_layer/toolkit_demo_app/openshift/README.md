@@ -381,18 +381,24 @@ Both Report Writer versions allow **100 MiB per run** by default, set by
 `REPORT_WRITER_MAX_UPLOAD_MB`. The **frontend** route handlers read it at runtime for
 both versions: V1 counts the uploaded files and the sample report, V2 also counts the
 workspace artifacts sent with each stage, so a V2 run with 100 MiB of files alone is
-already over. The Python API reads it again for V1 only (`api/utils/report_runs.py`,
-checked in `api/routers/report_writer.py`). The manifests set it on the frontend only;
-to change the limit, set it on both deployments without applying their manifests:
+already over. The Source Normalizer, Knowledge Curator and Knowledge Synthesis run
+routes use the same value. The Python API reads it again for V1 only
+(`api/utils/report_runs.py`, checked in `api/routers/report_writer.py`). The manifests
+set it on the frontend only; to change the limit, set it on both deployments without
+applying their manifests:
 
 ```bash
 oc set env deployment/gaik-demo REPORT_WRITER_MAX_UPLOAD_MB=100 -n gaik
 oc set env deployment/gaik-demo-api REPORT_WRITER_MAX_UPLOAD_MB=100 -n gaik
 ```
 
-The frontend image sets `experimental.proxyClientMaxBodySize` to **128 MiB** so
-multipart boundaries, filenames and configuration fit above the file budget.
-Changing that setting requires rebuilding the frontend image. The Route retains
+The variable can lower the limit at runtime, but raising it needs new images. The V1
+page refuses more than `REPORT_UPLOAD_MAX_MB` (100) of files before sending
+(`lib/report-writer/upload-limit.ts`), and these run routes read at most 128 MiB of a
+request (`max_mb` in `api/upload_limits.json`, built into both images). The frontend
+image also sets `experimental.proxyClientMaxBodySize` to **128 MiB** so multipart
+boundaries, filenames and configuration fit above the file budget. Change those
+values and rebuild the images to go higher. The Route retains
 a matching body-size annotation as a hint; do not rely on it as enforcement.
 The Report Writer handler enforces the file budget; unrelated demos retain their
 own limits. The Route timeout remains 15 minutes.
