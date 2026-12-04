@@ -10,6 +10,7 @@ import threading
 import time
 from typing import Any, Literal
 
+from gaik.observability.tracing import llm_span, record_request, record_response
 from gaik.software_components.env_file import load_env_file
 from gaik.software_components.image_metadata import strip_image_metadata
 from gaik.software_components.llm import create_llm_client, get_llm_config, resolve_provider
@@ -323,15 +324,19 @@ class LLMJudge:
         # Every path sends the pages without the text their files carry besides
         # the pixels (image_metadata): a caller may pass a photo or a scan.
         source_pages = [strip_image_metadata(page, strict=True)[0] for page in source_pages]
-        if self.config is not None:
-            return self._call_shared(user_prompt, system_prompt, source_pages)
-        provider_call = {
-            "openai": self._call_openai,
-            "azure": self._call_openai,
-            "anthropic": self._call_anthropic,
-            "google": self._call_google,
-        }[self.model_provider]
-        return provider_call(source_pages, user_prompt, system_prompt)
+        with llm_span("LLMJudge", provider=self._span_provider(), model=self.model) as call:
+            if self.config is not None:
+                result = self._call_shared(user_prompt, system_prompt, source_pages)
+            else:
+                provider_call = {
+                    "openai": self._call_openai,
+                    "azure": self._call_openai,
+                    "anthropic": self._call_anthropic,
+                    "google": self._call_google,
+                }[self.model_provider]
+                result = provider_call(source_pages, user_prompt, system_prompt)
+            call.record_text([system_prompt, user_prompt], _answer_of(result))
+        return result
 
     def _dispatch_text(
         self,
@@ -340,6 +345,14 @@ class LLMJudge:
     ) -> tuple[str, int, int]:
         """Route a text-only call (no source images) to the right provider."""
         return self._dispatch([], user_prompt, system_prompt)
+
+    def _span_provider(self) -> str:
+        """gaik's provider name for this judge's calls, for its trace spans."""
+        if self.config is None and self.model_provider == "openai" and self.use_azure:
+            return "azure"
+        if self.config is None and self.model_provider == "google" and self.use_vertexai:
+            return "vertex"
+        return str(self.model_provider)
 
     def _call_shared(
         self,
@@ -421,9 +434,10 @@ class LLMJudge:
         if self.reasoning_effort:
             kwargs["reasoning_effort"] = self.reasoning_effort
 
-        resp = client.chat.completions.create(
-            **normalize_chat_kwargs(self.model, kwargs, config=config)
-        )
+        request = normalize_chat_kwargs(self.model, kwargs, config=config)
+        record_request(request)
+        resp = client.chat.completions.create(**request)
+        record_response(resp)
         text = resp.choices[0].message.content or ""
         usage = resp.usage
         return (
@@ -460,12 +474,14 @@ class LLMJudge:
         content: str | list[dict] = user_prompt
         if image_parts:
             content = [*image_parts, {"type": "text", "text": user_prompt}]
+        record_request({"max_tokens": self.max_tokens})
         resp = client.messages.create(
             model=self.model,
             max_tokens=self.max_tokens,
             system=system_prompt,
             messages=[{"role": "user", "content": content}],
         )
+        record_response(resp)
         text = "".join(block.text for block in resp.content if getattr(block, "type", "") == "text")
         return text, resp.usage.input_tokens, resp.usage.output_tokens
 
@@ -513,7 +529,9 @@ class LLMJudge:
                 ),
             )
 
+        record_request({"max_tokens": self.max_tokens})
         resp = generate(client)
+        record_response(resp)
         # The provider's count, which holds the thinking tokens Gemini bills as output.
         from gaik.software_components.llm.google_provider import _usage as google_usage
 
@@ -601,6 +619,11 @@ def _call_vertex(
         response.usage.get("prompt_tokens", 0),
         response.usage.get("completion_tokens", 0),
     )
+
+
+def _answer_of(result: Any) -> str | None:
+    """The answer text of a ``_call_*`` result, for its span's length."""
+    return result[0] if isinstance(result, tuple) and result else None
 
 
 def _strip_json_fences(raw_text: str) -> str:

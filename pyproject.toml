@@ -43,6 +43,17 @@ dependencies = [
 # Data extraction with LLM providers (core deps provide openai, pydantic, python-dotenv)
 extract = []
 
+# OpenTelemetry spans for LLM calls, sent over OTLP/HTTP. Installing it turns
+# nothing on: gaik traces only when OTEL_EXPORTER_OTLP_ENDPOINT is set or
+# GAIK_TRACING=true (to the application's own tracer provider); any other
+# GAIK_TRACING value (false, say) or OTEL_SDK_DISABLED=true keeps it off
+# (see gaik.observability.tracing).
+otel = [
+    "opentelemetry-api>=1.40,<2",
+    "opentelemetry-sdk>=1.40,<2",
+    "opentelemetry-exporter-otlp-proto-http>=1.40,<2",
+]
+
 # Text embeddings
 embedder = [
     "openai>=1.58.0",
@@ -286,6 +297,7 @@ rag-response-evaluator = [
 # All features
 all = [
     "gaik[extract]",
+    "gaik[otel]",
     "gaik[parser]",
     "gaik[transcriber]",
     "gaik[enhance-transcript]",
@@ -454,6 +466,7 @@ documents-to-structured-data-cpu = [
 
 all-cpu = [
     "gaik[extract]",
+    "gaik[otel]",
     "gaik[parser-cpu]",
     "gaik[transcriber]",
     "gaik[enhance-transcript]",

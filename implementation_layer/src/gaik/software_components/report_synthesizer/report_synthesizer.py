@@ -20,6 +20,7 @@ except ImportError as exc:
         '    pip install "gaik[report-synthesizer]"'
     ) from exc
 
+from gaik.observability import component_scope
 from gaik.software_components.draft_reviewer import DraftReviewer
 from gaik.software_components.knowledge_curator.models import (
     KnowledgeBase,
@@ -209,18 +210,19 @@ class ReportSynthesizer:
                     sample_report=sample_report,
                     blocks=blocks,
                 )
-                response = client.chat(
-                    [
-                        {
-                            "role": "system",
-                            "content": with_source_material_instruction(
-                                writer_system_prompt(self.citations)
-                            ),
-                        },
-                        {"role": "user", "content": prompt},
-                    ],
-                    **self.writer_options,
-                )
+                with component_scope("ReportSynthesizer"):
+                    response = client.chat(
+                        [
+                            {
+                                "role": "system",
+                                "content": with_source_material_instruction(
+                                    writer_system_prompt(self.citations)
+                                ),
+                            },
+                            {"role": "user", "content": prompt},
+                        ],
+                        **self.writer_options,
+                    )
                 draft = _without_echoed_title(
                     blocks.strip_echo(response.text).strip(), section.title
                 )

@@ -12,6 +12,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field
 
+from gaik.observability.tracing import llm_span, provider_of, record_request, record_response
 from gaik.software_components._log_names import error_text, file_tag
 from gaik.software_components.file_type import detect_file_type
 from gaik.software_components.input_limits import InputLimitError, InputLimits
@@ -406,22 +407,29 @@ Provide your classification with:
         messages = source_material_messages(SYSTEM_PROMPT, user_prompt)
 
         try:
-            if isinstance(self.client, ProviderClient):
-                parsed = self.client.chat_parsed(
-                    messages=messages,
-                    response_format=ClassificationModel,
-                    model=self.model,
-                )
-            else:
-                sampling = {} if self.temperature is None else {"temperature": self.temperature}
-                response = checked_openai(self.client).beta.chat.completions.parse(
-                    model=self.model,
-                    messages=messages,
-                    response_format=ClassificationModel,
-                    **normalize_chat_kwargs(self.model, sampling, config=self.config),
-                    timeout=30,
-                )
-                parsed = response.choices[0].message.parsed
+            with llm_span(
+                "DocumentClassifier", provider=provider_of(self.client), model=self.model
+            ) as call:
+                if isinstance(self.client, ProviderClient):
+                    parsed = self.client.chat_parsed(
+                        messages=messages,
+                        response_format=ClassificationModel,
+                        model=self.model,
+                    )
+                else:
+                    sampling = {} if self.temperature is None else {"temperature": self.temperature}
+                    settings = normalize_chat_kwargs(self.model, sampling, config=self.config)
+                    record_request(settings)
+                    response = checked_openai(self.client).beta.chat.completions.parse(
+                        model=self.model,
+                        messages=messages,
+                        response_format=ClassificationModel,
+                        **settings,
+                        timeout=30,
+                    )
+                    record_response(response)
+                    parsed = response.choices[0].message.parsed
+                call.record_text(messages, parsed)
 
             return {
                 "class": parsed.document_class,

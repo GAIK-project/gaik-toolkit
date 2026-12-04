@@ -8,6 +8,7 @@ from typing import Any
 import litellm
 from pydantic import BaseModel
 
+from gaik.observability.tracing import record_request, record_response
 from gaik.software_components.endpoints import check_endpoint, log_endpoint
 from gaik.software_components.llm.base import (
     DEFAULT_MAX_RETRIES,
@@ -94,6 +95,7 @@ class LiteLLMProvider:
 
     def chat(self, messages: list[ChatMessage], **kwargs: Any) -> ChatResponse:
         options = self._options(kwargs)
+        record_request(options)
         model, response = self._completion(messages, options)
         usage = (
             {k: v for k, v in response.usage.model_dump().items() if isinstance(v, int)}
@@ -101,6 +103,7 @@ class LiteLLMProvider:
             else {}
         )
         self.usage.add(usage)
+        record_response(response)
         check_openai_choice(response.choices[0], provider=self.provider, model=str(model))
         return ChatResponse(
             text=response.choices[0].message.content or "",
@@ -144,4 +147,5 @@ class LiteLLMProvider:
         if not model:
             raise ValueError("LiteLLM embeddings require an explicit embedding_model")
         response = litellm.embedding(model=model, input=texts, **self._options(kwargs, chat=False))
+        record_response(response)
         return [item["embedding"] for item in sorted(response.data, key=lambda item: item["index"])]

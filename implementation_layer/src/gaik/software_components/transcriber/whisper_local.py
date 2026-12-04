@@ -7,6 +7,7 @@ from pathlib import Path
 
 import requests
 
+from gaik.observability.tracing import llm_span
 from gaik.software_components.endpoints import check_endpoint
 from gaik.software_components.input_limits import media_input_args
 
@@ -124,14 +125,18 @@ def transcribe(
             }
             files = {"file": (upload_file.name, f)}
             print("Transcribing... (this may take a while)")
-            r = requests.post(
-                f"{api_base}/transcribe",
-                data=payload,
-                files=files,
-                headers={"key": key},
-                timeout=60 * 30,
-            )
-            r.raise_for_status()
+            with llm_span(
+                "Transcriber", provider="whisper_local", model="whisper", operation="transcription"
+            ) as call:
+                r = requests.post(
+                    f"{api_base}/transcribe",
+                    data=payload,
+                    files=files,
+                    headers={"key": key},
+                    timeout=60 * 30,
+                )
+                r.raise_for_status()
+                call.record_text(initial_prompt)
 
         result = r.json()
         elapsed_seconds = time.perf_counter() - start_time

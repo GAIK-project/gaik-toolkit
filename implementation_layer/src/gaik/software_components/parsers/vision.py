@@ -23,6 +23,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from gaik.observability.tracing import llm_span, provider_of, record_request, record_response
 from gaik.software_components._log_names import file_tag
 from gaik.software_components.endpoints import check_openai_endpoint
 from gaik.software_components.env_file import load_env_file
@@ -592,6 +593,14 @@ class VisionParser:
 
         None when the model returned no content and was not cut off.
         """
+        with llm_span(
+            "VisionParser", provider=provider_of(self._client), model=self.config.model
+        ) as call:
+            text = self._chat_content_traced(messages)
+            call.record_text(messages, text)
+        return text
+
+    def _chat_content_traced(self, messages: list[dict]) -> str | None:
         if isinstance(self._client, ProviderClient):
             chat = self._client.chat(
                 messages,
@@ -606,9 +615,11 @@ class VisionParser:
             {"max_completion_tokens": self.max_tokens, **self._sampling_kwargs()},
             config=self._request_config,
         )
+        record_request(options)
         response = self._client.chat.completions.create(
             model=self.config.model, messages=messages, **options
         )
+        record_response(response)
         if response.usage:
             self.usage.add(
                 {k: v for k, v in response.usage.model_dump().items() if isinstance(v, int)}

@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from gaik.observability import module_span
 from gaik.software_components.config import get_openai_config
 from gaik.software_components.extractor import (
     CompositeExtractionRequirements,
@@ -193,6 +194,7 @@ class AudioToStructuredData:
             extraction_config if extraction_config is not None else self.api_config
         )
 
+    @module_span("AudioToStructuredData")
     def run(
         self,
         *,

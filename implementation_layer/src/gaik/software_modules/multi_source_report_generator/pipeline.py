@@ -33,6 +33,7 @@ from functools import partial
 from pathlib import Path, PurePosixPath
 from typing import Any
 
+from gaik.observability import component_scope, module_span
 from gaik.software_components._log_names import file_tag
 from gaik.software_components._xlsx import sheet_rows
 from gaik.software_components.input_limits import InputLimits
@@ -572,6 +573,10 @@ class MultiSourceReportGenerator:
 
     # -- public API -------------------------------------------------------
 
+    # The module writes and reviews with its own client: those calls name it as their
+    # component. A parser or transcriber it uses names itself.
+    @module_span("MultiSourceReportGenerator")
+    @component_scope("MultiSourceReportGenerator")
     def run(
         self,
         *,

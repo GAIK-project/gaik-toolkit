@@ -18,7 +18,9 @@ row regardless of date suffixes.
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Literal, TypeVar
+
+_Row = TypeVar("_Row")
 
 Provider = Literal[
     "openai",
@@ -56,8 +58,12 @@ OPENAI_PRICING_PER_M: dict[str, tuple[float, float]] = {
 }
 
 ANTHROPIC_PRICING_PER_M: dict[str, tuple[float, float]] = {
-    # "claude-fable-5" also covers Fable 5.1, which has the same price.
+    # "claude-fable-5" also covers Fable 5.1, which has the same price; Fable 5.2
+    # costs less (verified 2026-12-03). Each Mythos model costs what its Fable does.
+    "claude-fable-5-2": (8.00, 40.00),
     "claude-fable-5": (10.00, 50.00),
+    "claude-mythos-5-2": (8.00, 40.00),
+    "claude-mythos-5": (10.00, 50.00),
     "claude-opus-5-5": (4.00, 20.00),
     "claude-opus-5": (5.00, 25.00),
     # Without these rows Opus 4.7 / 4.8 match "claude-opus-4" at 15 / 75.
@@ -76,6 +82,22 @@ ANTHROPIC_PRICING_PER_M: dict[str, tuple[float, float]] = {
     "claude-opus-4-5": (5.00, 25.00),
     "claude-opus-4-1": (15.00, 75.00),
     "claude-opus-4": (15.00, 75.00),
+}
+
+#: Claude's prompt cache, priced as multiples of the base input rate (verified
+#: 2026-12-03 against the Anthropic pricing page above): a 5-minute cache write
+#: costs 1.25x, a 1-hour write 2x and a cache read 0.1x, less on the models listed
+#: in ``ANTHROPIC_CACHE_READ_MULTIPLIER`` (longest prefix wins).
+ANTHROPIC_CACHE_WRITE_MULTIPLIER = 1.25
+ANTHROPIC_CACHE_WRITE_1H_MULTIPLIER = 2.0
+ANTHROPIC_CACHE_READ_DEFAULT = 0.1
+ANTHROPIC_CACHE_READ_MULTIPLIER: dict[str, float] = {
+    "claude-fable-5-1": 0.025,
+    "claude-fable-5-2": 0.025,
+    "claude-mythos-5-1": 0.025,
+    "claude-mythos-5-2": 0.025,
+    "claude-opus-5-5": 0.05,
+    "claude-sonnet-5-5": 0.05,
 }
 
 GEMINI_PRICING_PER_M: dict[str, tuple[float, float]] = {
@@ -110,11 +132,13 @@ def lookup_price(provider: Provider, model: str) -> tuple[float, float]:
     Returns ``(0.0, 0.0)`` if no prefix matches — caller should treat that as
     "pricing unknown" and still report zero cost.
     """
-    table = _TABLE_BY_PROVIDER.get(provider, {})
-    matches = [(p, rates) for p, rates in table.items() if model.startswith(p)]
-    if not matches:
-        return (0.0, 0.0)
-    return max(matches, key=lambda x: len(x[0]))[1]
+    return _longest_prefix(_TABLE_BY_PROVIDER.get(provider, {}), model, (0.0, 0.0))
+
+
+def _longest_prefix(table: dict[str, _Row], model: str, default: _Row) -> _Row:
+    """The row of ``table`` under the longest key ``model`` starts with, else ``default``."""
+    matches = [prefix for prefix in table if model.startswith(prefix)]
+    return table[max(matches, key=len)] if matches else default
 
 
 def compute_cost_usd(
@@ -130,3 +154,35 @@ def compute_cost_usd(
     """
     input_rate, output_rate = lookup_price(provider, model)
     return (input_tokens * input_rate + output_tokens * output_rate) / 1_000_000
+
+
+def cached_input_correction_usd(
+    provider: Provider,
+    model: str,
+    cache_read_tokens: int,
+    cache_write_tokens: int,
+    hour_write_tokens: int = 0,
+) -> float:
+    """What to add to a cost that billed cached input at the base input rate.
+
+    For Claude models: cache reads cost a fraction of the base input rate and
+    cache writes 1.25 times it (the 5-minute cache), or 2 times it for the
+    ``hour_write_tokens`` among ``cache_write_tokens`` (the 1-hour cache). When
+    a response reports only the writes' total, all of them count as 5-minute
+    writes, which underestimates 1-hour ones. ``0.0`` for other providers,
+    whose cached input stays at the base input rate in the estimate (an
+    overestimate), and for models without a price.
+    """
+    if _TABLE_BY_PROVIDER.get(provider) is not ANTHROPIC_PRICING_PER_M:
+        return 0.0
+    input_rate, _ = lookup_price(provider, model)
+    if not input_rate:
+        return 0.0
+    read = _longest_prefix(ANTHROPIC_CACHE_READ_MULTIPLIER, model, ANTHROPIC_CACHE_READ_DEFAULT)
+    extra = (
+        cache_read_tokens * (read - 1.0)
+        + cache_write_tokens * (ANTHROPIC_CACHE_WRITE_MULTIPLIER - 1.0)
+        + hour_write_tokens
+        * (ANTHROPIC_CACHE_WRITE_1H_MULTIPLIER - ANTHROPIC_CACHE_WRITE_MULTIPLIER)
+    )
+    return extra * input_rate / 1_000_000

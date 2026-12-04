@@ -16,6 +16,7 @@ from google.genai import errors as genai_errors
 from google.genai import types as genai_types
 from pydantic import BaseModel
 
+from gaik.observability.tracing import record_request, record_response
 from gaik.software_components.endpoints import log_endpoint, vertex_host
 from gaik.software_components.llm.base import (
     DEFAULT_MAX_RETRIES,
@@ -398,6 +399,7 @@ class GoogleProvider:
         model = kwargs.pop("model", self.model)
         contents = self._to_contents(rest)
         request_config = self._config_for(system, kwargs or None)
+        record_request(request_config.model_dump(exclude_none=True))
         response = self._in_location(
             lambda client: client.models.generate_content(
                 model=model, contents=contents, config=request_config
@@ -406,6 +408,7 @@ class GoogleProvider:
         )
         usage = _usage(response)
         self.usage.add(usage)
+        record_response(response)
         check_google_response(response, provider=self.provider, model=model)
         return ChatResponse(
             text=response.text or "",
@@ -475,6 +478,7 @@ class GoogleProvider:
             },
         )
         contents = self._to_contents(rest)
+        record_request(config.model_dump(exclude_none=True))
         response = self._in_location(
             lambda client: client.models.generate_content(
                 model=model, contents=contents, config=config
@@ -482,6 +486,7 @@ class GoogleProvider:
             model,
         )
         self.usage.add(_usage(response))
+        record_response(response)
         check_google_response(response, provider=self.provider, model=model)
         if response.parsed is not None:
             if isinstance(response.parsed, response_format):

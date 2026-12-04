@@ -9,6 +9,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from gaik.observability.tracing import llm_span, provider_of, record_request, record_response
 from gaik.software_components.llm.base import ProviderClient
 from gaik.software_components.llm.blocked import checked_openai
 from gaik.software_components.llm.factory import build_compat_client
@@ -265,19 +266,27 @@ class FormUnderstander:
                     response_format=LabelMapping,
                     temperature=0,
                 )
+            settings = normalize_chat_kwargs(
+                self.model, {"temperature": 0, "top_p": 1.0, "timeout": 30}, config=self.config
+            )
+            record_request(settings)
             response = checked_openai(self.client).beta.chat.completions.parse(
                 model=self.model,
                 messages=messages,
                 response_format=LabelMapping,
-                **normalize_chat_kwargs(
-                    self.model, {"temperature": 0, "top_p": 1.0, "timeout": 30}, config=self.config
-                ),
+                **settings,
             )
+            record_response(response)
             return response.choices[0].message.parsed
 
         # A refused request (400, 401) is raised at once; rate limits, server errors
-        # and timeouts are tried three times in all.
-        parsed: LabelMapping | None = with_retries(_call, tries=3)
+        # and timeouts are tried three times in all. Retries happen inside the span,
+        # so it counts every attempt's tokens.
+        with llm_span(
+            "FormUnderstander", provider=provider_of(self.client), model=self.model
+        ) as call:
+            parsed: LabelMapping | None = with_retries(_call, tries=3)
+            call.record_text(messages, parsed)
         if parsed is None:
             raise ValueError("The model did not return a structured label mapping")
 
