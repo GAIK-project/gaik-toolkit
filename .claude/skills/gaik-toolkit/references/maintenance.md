@@ -23,4 +23,7 @@ The script uses only Python stdlib (no external dependencies). It fetches versio
 
 ## Version Management
 
-Package version is managed in `implementation_layer/src/gaik/_version.py` and `pyproject.toml`. Release process uses `release.py` at the project root.
+The package version comes from the `vX.Y.Z` git tag: setuptools-scm writes the git-ignored
+`implementation_layer/src/gaik/_version.py`, so no version string is edited by hand. Before
+any tag, follow "release certification" in `AGENTS.md`; `release.py` only creates and pushes
+the tag.

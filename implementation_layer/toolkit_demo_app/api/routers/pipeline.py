@@ -335,7 +335,7 @@ async def audio_pipeline(
     - **generate_pdf**: Whether to generate a PDF report
     - **pdf_title**: Title for the generated PDF report
     - **enhanced**: Whether to enhance transcript with LLM
-    - **compress_audio**: Whether to compress audio before sending
+    - **compress_audio**: Accepted for backward compatibility; the Transcriber ignores it
     """
     job_id = str(uuid.uuid4())
     remember_owner(job_id, user)

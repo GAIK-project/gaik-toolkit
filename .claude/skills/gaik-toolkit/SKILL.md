@@ -281,7 +281,7 @@ Use when building a dashboard, logging pipeline, or compliance reporter that nee
 
 ## Use Cases
 
-Documented in `guidance_layer/website/content/docs/use-cases/`: incident reporting, dental transcription & captioning, semantic dental video search, construction diary, dental learning assistant, purchase order processing, report writing, sales proposal generation, customer onboarding.
+Documented in `guidance_layer/website/content/docs/use-cases/` (its `meta.json` lists them): incident reporting, purchase order processing, transcription, captioning & translation, semantic video search, construction site diary, safety observation reporting, dental learning assistant, report writing.
 
 ## When to Update Documentation
 

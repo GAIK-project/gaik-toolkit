@@ -4,7 +4,9 @@ description: >-
   Creates a use-case description page under guidance_layer/website/content/docs/use-cases/
   following the established GAIK format (business layer → strategy → no-code → code-based →
   components → evaluation → resources). Accepts user-provided context and marks any missing
-  sections as Coming Soon. Updates meta.json to register the new page.
+  sections as Coming Soon. Updates meta.json and the use-case overview to register the new page.
+  Use when the user asks to write up or document a GAIK use case for the docs site, or to
+  promote a Coming Soon use-case stub.
 argument-hint: "[use-case-name] [context: components, workflow, business value, demo link]"
 ---
 
@@ -24,6 +26,7 @@ Generates a use-case documentation page under `guidance_layer/website/content/do
 |------|--------|
 | `guidance_layer/website/content/docs/use-cases/{slug}.mdx` | Create (new) or promote (stub → full) |
 | `guidance_layer/website/content/docs/use-cases/meta.json` | Update if slug not yet registered |
+| `guidance_layer/website/content/docs/use-cases/index.mdx` | Update if the use case is not listed yet |
 
 ---
 
@@ -68,6 +71,7 @@ Adaptable to Other Domains                 ✅ / Coming Soon
 Evaluation Methods                         ✅ / Coming Soon
 Related Resources                          ✅
 meta.json                                  update / no change needed
+use-cases/index.mdx                        update / no change needed
 ```
 
 ### Phase 3 — Plan Review *(never skip)*
@@ -76,7 +80,7 @@ Present the outline to the user and wait for explicit approval before writing an
 
 ### Phase 4 — Generate Content
 
-Run both sub-steps in order. Do not commit.
+Run the sub-steps in order. Do not commit.
 
 **4a — MDX Page**
 
@@ -202,6 +206,10 @@ Use Structure B when both `implementation_layer/no-code-assets/prompts/` and `im
 
 If the slug is not already in `guidance_layer/website/content/docs/use-cases/meta.json`, insert it in the `pages` array at the appropriate position.
 
+**4c — Update the overview (`use-cases/index.mdx`)**
+
+The overview lists every use case: add a row to the "Use cases at a glance" table (`| Use case | From | To | Built with |`, linking `/use-cases/{slug}`) and a `###` summary with the same link under the matching group, in the style of the existing entries.
+
 ### Phase 5 — Verification Summary
 
 After writing, print:
@@ -210,6 +218,7 @@ After writing, print:
 Files created / modified:
   ✓ guidance_layer/website/content/docs/use-cases/{slug}.mdx  (N lines)
   ✓ guidance_layer/website/content/docs/use-cases/meta.json   (updated / unchanged)
+  ✓ guidance_layer/website/content/docs/use-cases/index.mdx   (updated / unchanged)
 
 Sections marked Coming Soon: [list or "none"]
 
@@ -243,4 +252,4 @@ To verify:
 **Pattern references (read before generating — do not skip):**
 - `guidance_layer/website/content/docs/use-cases/incident-reporting.mdx` — gold-standard reference; follow its structure, style, and diagram approach exactly
 - `guidance_layer/website/content/docs/use-cases/purchase-order-processing.mdx` — alternative component set
-- `guidance_layer/website/content/docs/use-cases/dental-transcription-close-captioning.mdx` — shorter format
+- `guidance_layer/website/content/docs/use-cases/transcription-captioning-translation.mdx` — shorter format

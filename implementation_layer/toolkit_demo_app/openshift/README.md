@@ -378,12 +378,14 @@ cd implementation_layer/toolkit_demo_app/openshift
 ## Report Writer upload limits
 
 Both Report Writer versions allow **100 MiB total file content per run**, including
-the sample report. `REPORT_WRITER_MAX_UPLOAD_MB` is read at runtime by the
-**frontend** route handlers, not by the Python API. Update an existing deployment
-without applying its manifest:
+the sample report. `REPORT_WRITER_MAX_UPLOAD_MB` (default 100) is read at runtime by
+the **frontend** route handlers and again by the Python API
+(`api/utils/report_runs.py`); the manifests set it on the frontend only. To change
+the limit, set it on both deployments without applying their manifests:
 
 ```bash
 oc set env deployment/gaik-demo REPORT_WRITER_MAX_UPLOAD_MB=100 -n gaik
+oc set env deployment/gaik-demo-api REPORT_WRITER_MAX_UPLOAD_MB=100 -n gaik
 ```
 
 The frontend image sets `experimental.proxyClientMaxBodySize` to **128 MiB** so

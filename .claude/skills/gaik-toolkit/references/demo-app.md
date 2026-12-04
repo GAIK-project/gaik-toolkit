@@ -86,14 +86,14 @@ toolkit_demo_app/
 │   └── utils/               # config.py, pdf_generator.py, sse.py and other helpers
 ├── components/
 │   ├── ui/                  # shadcn/ui components
-│   ├── ai-elements/         # AI chat components (message, streamdown)
+│   ├── ai-elements/         # AI chat components (conversation, message, prompt input, reasoning, sources)
 │   ├── demo/                # Demo-specific shared components
 │   │   ├── demo-page-header.tsx  # Shared Back + title header
 │   │   ├── how-it-works-card.tsx # Shared accordion "How It Works"
 │   │   ├── file-upload.tsx       # File upload widget
 │   │   ├── result-card.tsx       # Result/loading/empty state cards
 │   │   └── example-preview-dialog.tsx
-│   ├── layout/              # Header, footer, nav, main-layout
+│   ├── layout/              # Site nav, footer, account menu, main-layout
 │   └── feedback/            # Feedback widgets
 ├── lib/
 │   ├── api-client.ts        # Typed API client

@@ -91,7 +91,7 @@ text layer. It roughly triples the output tokens of an extraction.
   - `/admin` shows each granted user's sessions, messages and estimated cost, and the
     cost of all users, and resets a user's messages of the day. The cost is the CLI's
     estimate; a session's last reply, cut off midway, may be missing from it.
-  - Attachments (5 per message, 10 MB each) are checked for type, size and content
+  - Attachments (8 per message, 10 MB each) are checked for type, size and content
     before a parser or a model reads them, and reach the agent marked as data.
   - A session's workspace and download archives are removed when it ends or goes idle.
     Sessions are not recorded: the Langfuse diagnostics were not brought back.
@@ -292,11 +292,11 @@ tesseract, pandoc) still come from the Debian mirror at build time, and
 `Dockerfile.pnpm` is not pinned.
 
 - `Dockerfile` and `api/Dockerfile` name each base image by tag and digest
-  (`oven/bun:1.4.4@sha256:…`). Dependabot proposes new ones once a month. To
+  (`oven/bun:<tag>@sha256:…`). Dependabot proposes new ones once a month. To
   move one by hand, look up the digest of the new tag and replace both:
 
   ```bash
-  docker buildx imagetools inspect oven/bun:1.4.4 | grep -m1 Digest
+  docker buildx imagetools inspect oven/bun:<tag> | grep -m1 Digest
   ```
 
   Take the digest of the multi-platform index (the first `Digest:` line), not
