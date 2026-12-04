@@ -15,6 +15,7 @@ from gaik.software_components._xlsx import EXCEL_MAX_ROWS, sheet_rows  # noqa: E
 from gaik.software_components.input_limits import InputLimitError, InputLimits  # noqa: E402
 from openpyxl.utils.datetime import CALENDAR_MAC_1904  # noqa: E402
 from openpyxl.worksheet._read_only import ReadOnlyWorksheet  # noqa: E402
+from packaging.version import Version  # noqa: E402
 
 from ._xlsx_files import rewrite_sheet1  # noqa: E402
 
@@ -121,62 +122,70 @@ def test_an_empty_cell_stored_out_of_order_does_not_widen_its_row(tmp_path):
         book.close()
 
 
-def _far_row_book(tmp_path, number=10**9):
+def _book(tmp_path, rows, last_row=None):
+    """A one-column workbook; ``rows`` maps row numbers to values."""
     source = tmp_path / "source.xlsx"
     workbook = openpyxl.Workbook()
-    workbook.active.append(["far"])
+    for number, value in rows.items():
+        workbook.active.cell(row=number, column=1, value=value)
     workbook.save(source)
     path = tmp_path / "far.xlsx"
-    rewrite_sheet1(source, path, last_row=number)
+    rewrite_sheet1(source, path, last_row=last_row)
     return path
 
 
-@pytest.mark.parametrize(
-    "limits, error, message",
-    [
-        (InputLimits(max_table_rows=None), ValueError, f"past row {EXCEL_MAX_ROWS}"),
-        (InputLimits(max_table_rows=1000), InputLimitError, "more than the 1000 rows"),
-    ],
-    ids=["past-excel", "past-row-limit"],
-)
-def test_a_row_past_the_limit_is_refused_before_the_rows_above_it(tmp_path, limits, error, message):
-    path = _far_row_book(tmp_path)
+def _read(path, limits, taken=None):
+    """The rows ``sheet_rows`` yields, appended to ``taken`` as they come."""
+    taken = [] if taken is None else taken
     book = openpyxl.load_workbook(path, read_only=True)
-    taken = []
-    started = time.monotonic()
     try:
-        with pytest.raises(error, match=message):
-            for row in sheet_rows(book.active, limits, "far.xlsx / Sheet", values_only=True):
-                taken.append(row)
+        for row in sheet_rows(book.active, limits, "far.xlsx / Sheet", values_only=True):
+            taken.append(row)
     finally:
         book.close()
+    return taken
+
+
+@pytest.mark.parametrize("limits", [LIMITS, InputLimits(max_table_rows=None)])
+def test_a_row_past_the_last_excel_row_is_refused_before_the_rows_above_it(tmp_path, limits):
+    path = _book(tmp_path, {1: "far"}, last_row=10**9)
+    taken = []
+    started = time.monotonic()
+
+    with pytest.raises(ValueError, match=f"past row {EXCEL_MAX_ROWS}"):
+        _read(path, limits, taken)
 
     assert taken == []  # No empty row was handed out before the check.
     assert time.monotonic() - started < 20
 
 
-def test_a_row_within_the_limits_comes_after_its_empty_rows(tmp_path):
-    path = _far_row_book(tmp_path, number=5)
-    book = openpyxl.load_workbook(path, read_only=True)
-    try:
-        rows = list(sheet_rows(book.active, InputLimits(max_table_rows=4), "s", values_only=True))
-    finally:
-        book.close()
+def test_the_row_limit_is_checked_before_the_empty_rows_above_a_row(tmp_path):
+    path = _book(tmp_path, {1: "Item", 2: "Bolt", 3: "Nut"}, last_row=1_000_000)
+    taken = []
 
-    assert rows == [(), (), (), (), ("far",)]
+    with pytest.raises(InputLimitError, match="more than the 1 rows"):
+        _read(path, InputLimits(max_table_rows=1), taken)
+
+    assert taken == [("Item",), ("Bolt",)]  # Not the empty rows above "Nut".
+
+
+def test_blank_rows_do_not_count_against_the_row_limit(tmp_path):
+    path = _book(tmp_path, {1: "Item", 3: "Bolt"})  # Row 2 is not stored.
+
+    assert _read(path, InputLimits(max_table_rows=1)) == [("Item",), (), ("Bolt",)]
 
 
 def _spreadsheet_parser():
     from gaik.software_components.parsers.spreadsheet_parser import SpreadsheetParser
 
-    return SpreadsheetParser().parse_spreadsheet
+    return lambda path, limits: SpreadsheetParser(limits=limits).parse_spreadsheet(path)
 
 
 def _tabular_loader():
     pytest.importorskip("duckdb")
     from gaik.software_components.tabular_agent.loader import read_sheet_grid
 
-    return read_sheet_grid
+    return lambda path, limits: read_sheet_grid(path, limits=limits)
 
 
 def _report_generator():
@@ -185,16 +194,56 @@ def _report_generator():
     return pipeline._xlsx_to_markdown
 
 
-@pytest.mark.parametrize("reader", [_spreadsheet_parser, _tabular_loader, _report_generator])
-def test_each_reader_refuses_a_row_past_its_row_limit(tmp_path, reader):
+READERS = pytest.mark.parametrize(
+    "reader", [_spreadsheet_parser, _tabular_loader, _report_generator]
+)
+
+
+@READERS
+def test_each_reader_refuses_a_row_past_the_last_excel_row(tmp_path, reader):
     read = reader()
-    path = _far_row_book(tmp_path)
+    path = _book(tmp_path, {1: "far"}, last_row=10**9)
     started = time.monotonic()
 
     with pytest.raises(ValueError, match="far.xlsx / Sheet"):
-        read(path)
+        read(path, LIMITS)
 
     assert time.monotonic() - started < 20
+
+
+@READERS
+def test_each_reader_counts_data_rows_not_row_numbers(tmp_path, reader):
+    path = _book(tmp_path, {1: "Item", 3: "Bolt"})  # A header, a blank row, one data row.
+
+    assert "Bolt" in str(reader()(path, InputLimits(max_table_rows=1)))
+
+
+@pytest.mark.skipif(
+    Version(openpyxl.__version__) < Version("3.1.3"),
+    reason="before 3.1.3, openpyxl keeps a sheet's file open until garbage collection "
+    "when its row reader is closed early",
+)
+@READERS
+@pytest.mark.parametrize(
+    "rows, last_row, limits",
+    [
+        ({1: "far"}, 10**9, LIMITS),
+        ({1: "Item", 2: "Bolt", 3: "Nut"}, None, InputLimits(max_table_rows=1)),
+    ],
+    ids=["past-excel", "past-row-limit"],
+)
+def test_each_reader_lets_go_of_a_file_it_refuses(tmp_path, reader, rows, last_row, limits):
+    read = reader()
+    path = _book(tmp_path, rows, last_row=last_row)
+
+    try:
+        read(path, limits)
+    except ValueError:
+        path.unlink()  # A caller removes the upload while it handles the error.
+    else:
+        pytest.fail("the reader did not refuse the file")
+
+    assert not path.exists()
 
 
 def test_without_get_row_the_rows_are_openpyxls_and_a_warning_says_so(

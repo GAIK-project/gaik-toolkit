@@ -37,7 +37,7 @@ from typing import Any
 
 from .._log_names import file_tag
 from .._xlsx import sheet_rows
-from ..input_limits import InputLimits, count_table_rows
+from ..input_limits import InputLimits
 from .models import SheetLayout
 
 logger = logging.getLogger(__name__)
@@ -393,8 +393,7 @@ def _read_grid(
     Stops with ``InputLimitError`` once the sheet has more than ``max_table_rows``.
     """
     limits = limits or InputLimits()
-    rows = count_table_rows(sheet_rows(worksheet, limits, name, values_only=True), limits, name)
-    grid = [list(row) for row in rows]
+    grid = [list(row) for row in sheet_rows(worksheet, limits, name, values_only=True)]
     width = max((len(r) for r in grid), default=0)
     return [list(r) + [None] * (width - len(r)) for r in grid]
 
@@ -584,6 +583,7 @@ def read_sheet_grid(
 
     Raises:
         InputLimitError: If the file or the sheet is over one of ``limits``.
+        ValueError: If a row is numbered past the last row an Excel sheet can have.
     """
     limits = limits or InputLimits()
     try:

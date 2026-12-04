@@ -11,10 +11,10 @@ and has openpyxl size each row by its cells instead (see :func:`_size_rows_by_ce
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterator
 from typing import Any
 
-from .input_limits import InputLimits
+from .input_limits import InputLimits, count_table_rows
 
 logger = logging.getLogger(__name__)
 
@@ -33,17 +33,19 @@ def sheet_rows(
     reads it, or as its rightmost cell with a value if that is further right, so an
     empty cell that only carries formatting widens it only where openpyxl's would.
     The rows, their values and their gaps are otherwise openpyxl's ``iter_rows()``.
-    The row limit is checked before missing rows are filled in.
+    The row limit is checked before missing rows are filled in: the empty rows above
+    a row come out after the row has been counted.
 
     Args:
         worksheet: A worksheet of a workbook opened with ``read_only=True``; it keeps
             the change :func:`_size_rows_by_cells` makes.
-        limits: The row limit, ``max_table_rows``.
+        limits: The row limit, ``max_table_rows``, counted as
+            :func:`~gaik.software_components.input_limits.count_table_rows` counts.
         name: The sheet's name in an error message.
         values_only: Yield cell values instead of cells.
 
-    Raises (while the rows are read):
-        InputLimitError: If the sheet is over ``max_table_rows``.
+    Raises (while the rows are read, once openpyxl's reader of the sheet is closed):
+        InputLimitError: If the sheet has more than ``max_table_rows`` data rows.
         ValueError: If a row is numbered past ``EXCEL_MAX_ROWS``, the last row an
             Excel sheet can have.
     """
@@ -83,26 +85,31 @@ def _size_rows_by_cells(worksheet: Any) -> None:
     worksheet._get_row = _get_row
 
 
-def _checked(rows: Iterable[Any], limits: InputLimits, name: str) -> Iterator[Any]:
-    """Yield ``rows``, checking each row number before the empty rows above it."""
-    last = EXCEL_MAX_ROWS
-    if limits.max_table_rows is not None:
-        last = min(last, limits.max_table_rows + 1)
+def _checked(rows: Iterator[Any], limits: InputLimits, name: str) -> Iterator[Any]:
+    """Yield ``rows``, each row counted before the empty rows above it come out.
+
+    openpyxl fills in a missing row as an empty one; these are held back as a count
+    until the next row has been checked. ``rows`` is closed when this stops, so that
+    an error does not keep the workbook's file open.
+    """
     empty = 0
-    for number, row in enumerate(rows, start=1):
-        if number > last:
+    try:
+        for number, row in enumerate(count_table_rows(rows, limits, name), start=1):
             if number > EXCEL_MAX_ROWS:
                 raise ValueError(
                     f"{name} has a row past row {EXCEL_MAX_ROWS}, the last row "
                     "an Excel sheet can have."
                 )
-            limits.check_table_rows(number - 1, name)
-        if not row:
-            empty += 1
-            continue
+            if not row:
+                empty += 1
+                continue
+            for _ in range(empty):
+                yield ()
+            empty = 0
+            yield row
         for _ in range(empty):
             yield ()
-        empty = 0
-        yield row
-    for _ in range(empty):
-        yield ()
+    finally:
+        close = getattr(rows, "close", None)
+        if close is not None:
+            close()

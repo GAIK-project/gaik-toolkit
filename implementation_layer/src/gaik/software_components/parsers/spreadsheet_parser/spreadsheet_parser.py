@@ -7,6 +7,7 @@ import io
 import math
 from collections import Counter
 from collections.abc import Iterable, Sequence
+from dataclasses import replace
 from datetime import datetime, time
 from decimal import Decimal
 from pathlib import Path
@@ -240,8 +241,11 @@ def _xlsx_blocks(path: Path, limits: InputLimits) -> list[str]:
         for sheet, formula_sheet in zip(values.worksheets, formulas.worksheets):
             rows, number_formats = [], []
             name = f"{path.name} / {sheet.title}"
-            counted = count_table_rows(sheet_rows(sheet, limits, name), limits, name)
-            for row, formula_cells in zip(counted, sheet_rows(formula_sheet, limits, name)):
+            # The values sheet counts the rows; a formula is not a data row of its own.
+            formula_limits = replace(limits, max_table_rows=None)
+            for row, formula_cells in zip(
+                sheet_rows(sheet, limits, name), sheet_rows(formula_sheet, formula_limits, name)
+            ):
                 rows.append([cell.value for cell in row])
                 number_formats.append([cell.number_format for cell in row])
                 # A formula without a stored result can lie past the values row, which
@@ -344,8 +348,9 @@ class SpreadsheetParser:
         """Return the spreadsheet as Markdown: one ``## Sheet: <name>`` table per sheet.
 
         Raises:
-            ValueError: For an unsupported type, a spreadsheet without rows, or a
-                CSV whose text cannot be decoded (the message names the fix).
+            ValueError: For an unsupported type, a spreadsheet without rows, a row
+                numbered past the last row an Excel sheet can have, or a CSV whose
+                text cannot be decoded (the message names the fix).
             FileTypeMismatchError: If the content is not the type the file's
                 extension says: an .xlsx that is no XLSX workbook, a .csv that is
                 not text (a ``ValueError``).
