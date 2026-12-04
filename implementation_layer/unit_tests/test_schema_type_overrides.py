@@ -1006,6 +1006,9 @@ def test_the_written_key_wins_over_the_same_words_run_together():
         "Order date: Convert YYYY-MM-DD to DD/MM/YYYY",
         "Order date: from YYYY-MM-DD into DD/MM/YYYY",
         "Order date: not YYYY-MM-DD but DD/MM/YYYY",
+        "Order date: Convert (YYYY-MM-DD) to DD/MM/YYYY",
+        'Order date: convert "YYYY-MM-DD" into "DD/MM/YYYY"',
+        "Order date: `YYYY-MM-DD` in the source, DD/MM/YYYY",
     ],
 )
 def test_a_conversion_takes_the_format_it_converts_to(task):
