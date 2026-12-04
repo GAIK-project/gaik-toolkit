@@ -11,6 +11,8 @@ from gaik.software_components.parsers.spreadsheet_parser import SpreadsheetParse
 from gaik.software_components.parsers.spreadsheet_parser.spreadsheet_parser import _cell
 from openpyxl import Workbook
 
+from ._xlsx_files import rewrite_sheet1
+
 
 def _xlsx(path, sheets: dict[str, list[list]]):
     workbook = Workbook()
@@ -264,3 +266,32 @@ def test_xlsx_reads_its_rows_when_the_stated_size_is_stale(tmp_path, ref):
 
     assert result.splitlines()[4:] == [f"| {n + 1} | Item {n} | {n} | ok |" for n in range(1, 6)]
     assert result.splitlines()[0] == "## Sheet: Log"
+
+
+@pytest.mark.parametrize("ref", [None, "A1"], ids=["stated-size-right", "stated-size-stale"])
+def test_xlsx_reads_a_row_whose_cells_are_stored_out_of_column_order(tmp_path, ref):
+    source = _xlsx(
+        tmp_path / "source.xlsx", {"Log": [["Item", "Cost"], ["Item 1", 1], ["Item 2", 2]]}
+    )
+    path = tmp_path / "out_of_order.xlsx"
+    rewrite_sheet1(source, path, ref=ref, reverse_row=2)  # B2 is stored before A2
+
+    result = SpreadsheetParser().parse_spreadsheet(path)
+
+    assert result.splitlines() == [
+        "## Sheet: Log",
+        "",
+        "| Row | Item | Cost |",
+        "| --- | --- | --- |",
+        "| 2 | Item 1 | 1 |",
+        "| 3 | Item 2 | 2 |",
+    ]
+
+
+def test_a_formula_without_a_result_stored_out_of_column_order_raises(tmp_path):
+    source = _xlsx(tmp_path / "source.xlsx", {"Budget": [["Item", "Total"], ["Tax", "=1+1"]]})
+    path = tmp_path / "budget.xlsx"
+    rewrite_sheet1(source, path, reverse_row=2)  # B2, the formula, is stored before A2
+
+    with pytest.raises(ValueError, match="budget.xlsx: its formulas have no stored results"):
+        SpreadsheetParser().parse_spreadsheet(path)
