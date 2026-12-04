@@ -7,6 +7,10 @@
 
 # FastAPI and ASGI
 fastapi>=0.128.0
+# opentelemetry-api 1.46.0 takes get_logger's arguments by keyword only, and FastAPI 0.165's
+# built-in telemetry still passes them by position, so every request failed. Lift the cap
+# once FastAPI calls it the new way.
+opentelemetry-api<1.46
 uvicorn[standard]>=0.40.0
 
 # File upload handling
