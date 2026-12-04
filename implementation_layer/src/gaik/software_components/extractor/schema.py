@@ -1610,10 +1610,10 @@ DATE_KEYWORDS = [
 _SOURCE_FORMAT_LEADS = ("from", "not", "insteadof", "ratherthan")
 # "YYYY-MM-DD in the source", and "output DD/MM/YYYY", "output format: ...".
 _IN_THE_SOURCE_RE = re.compile(
-    r"[)`'\"*]*(?:in|on|from)(?:the)?(?:source|document|original|input|scan|pdf|file)s?"
+    r"(?:in|on|from)(?:the)?(?:source|document|original|input|scan|pdf|file)s?"
 )
 _OUTPUT_FORMAT_LEAD_RE = re.compile(r"output(?:as|in|format)?[:=]?$")
-_CONVERTED_TO_RE = re.compile(r"[)`'\"*]*(?:into|to|->|→|=>)(?:the)?(?:format)?[:(`'\"*]*")
+_CONVERTED_TO_RE = re.compile(r"(?:into|to|->|→|=>)(?:the)?(?:format)?[:(`'\"*]*")
 
 
 def _detect_date_format(text: str) -> str | None:
@@ -1655,7 +1655,11 @@ def _detect_date_format(text: str) -> str | None:
             if _OUTPUT_FORMAT_LEAD_RE.search(text_lower, max(0, lead - 16), lead):
                 return strftime_fmt
     for (position, length, strftime_fmt), following in zip(candidates, candidates[1:]):
+        # Skip the format's closing brackets and quotes here, not in the patterns,
+        # so a long run of them is read once.
         end = position - length
+        while end < len(text_lower) and text_lower[end] in ")`'\"*":
+            end += 1
         converted = _CONVERTED_TO_RE.match(text_lower, end)
         if (
             text_lower.endswith(_SOURCE_FORMAT_LEADS, 0, lead_end(position))
