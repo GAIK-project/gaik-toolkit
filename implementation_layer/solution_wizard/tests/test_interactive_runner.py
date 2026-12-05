@@ -118,6 +118,17 @@ def test_the_session_loads_no_user_settings_and_no_mcp_servers(output) -> None:
     assert options.max_budget_usd is None  # no limit unless --max-budget-usd is given
 
 
+def _flag_values(command: list[str], flag: str) -> list[str]:
+    """The values a CLI command line gives ``flag``.
+
+    The SDK has passed a value as the argument after the flag and, from
+    claude-agent-sdk 0.2.190, as one ``--flag=value`` argument; take both.
+    """
+    values = [arg[len(flag) + 1 :] for arg in command if arg.startswith(flag + "=")]
+    values += [command[i + 1] for i, arg in enumerate(command[:-1]) if arg == flag]
+    return values + (["<no value>"] if command[-1:] == [flag] else [])
+
+
 def _cli_command(options: ClaudeAgentOptions, monkeypatch) -> list[str]:
     """The command line the SDK starts the CLI with, captured without starting it."""
     seen: list[str] = []
@@ -146,11 +157,11 @@ def test_the_cli_is_started_with_strict_mcp_config_and_the_budget(output, tmp_pa
     options = runner.build_session_options(output, env, "m", cli_path=str(cli))
     command = _cli_command(options, monkeypatch)
     assert command.count("--strict-mcp-config") == 1
-    assert "--max-budget-usd" not in command
+    assert _flag_values(command, "--max-budget-usd") == []
 
     options = runner.build_session_options(output, env, "m", max_budget_usd=2.5, cli_path=str(cli))
     command = _cli_command(options, monkeypatch)
-    assert command[command.index("--max-budget-usd") + 1] == "2.5"
+    assert _flag_values(command, "--max-budget-usd") == ["2.5"]
 
 
 @pytest.mark.parametrize("value", ["0", "-1", "nan", "inf", "five"])
@@ -202,10 +213,10 @@ def test_the_budget_option_reaches_the_cli_through_main(
     assert command, "main did not reach the point where the SDK starts the CLI"
     printed = capsys.readouterr().out
     if given is None:
-        assert "--max-budget-usd" not in command
+        assert _flag_values(command, "--max-budget-usd") == []
         assert "Budget:" not in printed
     else:
-        assert command[command.index("--max-budget-usd") + 1] == on_the_command_line
+        assert _flag_values(command, "--max-budget-usd") == [on_the_command_line]
         assert f"Budget: {shown} for the whole session" in printed
         assert "a little over" in printed
         assert "e+" not in printed
