@@ -1505,6 +1505,10 @@ def cmd_checks(args):
         elif key in ("solution-wizard", "image-pins", "unit-tests", "wizard-api"):
             res["summary"] = pytest_summary(output)
             res["status"] = "pass" if code == 0 else ("fail" if code in (1, 2) else "error")
+            # A run in which every selected test was skipped (test_deploy_instances on
+            # Windows) checked nothing, so it is not reported as passed.
+            if code == 0 and not re.search(r"\d+ passed", res["summary"]):
+                res["status"] = "skip"
             res["failed"] = re.findall(r"^FAILED (\S+)", output, re.M)[:20]
         else:
             res["status"] = "pass" if code == 0 else "fail"

@@ -15,14 +15,15 @@ This repo is public: never commit machine-local paths, usernames or secret-store
   `implementation_layer/deploy/`, `gaik-aiops/`, the workflows `solution-wizard-v2.yml`,
   `wizard-v2-*.yml` and `aiops.yml`, and the other paths in `WIZARD_OWNED` in
   `.claude/skills/wizard-upstream-sync/scripts/upstream_sync.py`) is developed in the fork
-  `NCF-public/gaik-toolkit-configuration-wizard-v2` and arrives here as a merge of the fork's
-  `release/wizard-v2`, never of an open fork pull request. Change it there, since an edit here
-  conflicts with the next delivery: a fix a delivery needs to pass the checks here goes into
-  the fork first, and a Dependabot pull request that touches only these paths is redone in
-  the fork and closed here with a link (one that also updates upstream's files stays). An
-  upstream change that breaks it (a test fixture after a provider change) may fix it in the
-  same pull request; say so there, so the fork's next sync keeps the fix. Running it
-  locally: `implementation_layer/WIZARD-DEV.md`.
+  `NCF-public/gaik-toolkit-configuration-wizard-v2` and arrives in
+  `GAIK-project/gaik-toolkit` as a merge of the fork's `release/wizard-v2`, never of an open
+  fork pull request. In `GAIK-project/gaik-toolkit`, change it in the fork instead, since an
+  edit there conflicts with the next delivery: a fix a delivery needs to pass upstream's
+  checks goes into the fork first, and an upstream Dependabot pull request that touches only
+  these paths is redone in the fork and closed with a link (one that also updates upstream's
+  files stays). An upstream change that breaks it (a test fixture after a provider change)
+  may fix it in the same pull request; say so there, so the fork's next sync keeps the fix.
+  Running it locally: `implementation_layer/WIZARD-DEV.md`.
 - `implementation_layer/toolkit_demo_app/`: the demo, Next.js on bun with a FastAPI
   backend in `api/`, deployed on Rahti.
 - `implementation_layer/api/`: a separate, smaller REST API over gaik with its own
