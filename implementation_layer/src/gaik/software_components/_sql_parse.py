@@ -443,15 +443,16 @@ def _lost_in_render(tree: exp.Expression, dialect: str) -> exp.Expression | None
         if not isinstance(call, exp.Func):
             continue
         source = _source_arguments(original, written_calls)
+        rewritten = _rewrites_an_argument(original, source)
         context = _in_context(call)
         rendered = _render(context, dialect)
         if rendered is None:
             continue  # the validator's own render refuses the query
         for key, value in list(call.args.items()):
             if isinstance(value, list):
-                lost = _lost_items(context, call, key, value, source, rendered, dialect)
+                lost = _lost_items(context, call, key, value, source, rewritten, rendered, dialect)
             elif isinstance(value, exp.Expression):
-                lost = _written(value, source) and _ignored(
+                lost = _written(value, source, rewritten) and _ignored(
                     context, call, key, None, value, rendered, dialect
                 )
                 lost = lost or (
@@ -488,7 +489,21 @@ def _source_arguments(node: exp.Expression, written_calls: Sequence[_Source]) ->
     return written_calls[at] if at >= 0 else _NO_SOURCE
 
 
-def _written(arg: exp.Expression, source: _Source | None) -> bool:
+def _rewrites_an_argument(call: exp.Expression, source: _Source | None) -> bool:
+    """Whether ``call`` holds one of its written arguments other than it reads alone.
+
+    ``source.values`` holds each written argument that no node comes from, as sqlglot
+    reads it alone. One that ``call`` does not hold was rewritten on the way in, as
+    ``last_day(ts, 'week')`` holds ``'week'`` as the bare word ``WEEK``; the rewritten
+    node has no position, so ``_written`` counts every argument without one as written.
+    """
+    if source is None or not source.values:
+        return False
+    held = set(call.walk())
+    return any(value not in held for value in source.values)
+
+
+def _written(arg: exp.Expression, source: _Source | None, rewritten: bool = False) -> bool:
     """Whether ``arg`` is written in the query, not added by sqlglot.
 
     It is when a node of it has a position, or when it reads the same as an argument
@@ -499,7 +514,7 @@ def _written(arg: exp.Expression, source: _Source | None) -> bool:
         return True
     if source is None:
         return type(arg) in _KEYWORD_VALUES
-    return arg in source.values
+    return rewritten or arg in source.values
 
 
 def _rewritten_word(word: str, source: _Source | None, dialect: str) -> bool:
@@ -544,8 +559,20 @@ def _ignored(
     rendered: str,
     dialect: str,
 ) -> bool:
-    """Whether ``context`` renders the same with each probe in place of ``arg``."""
-    probes = _RENDER_PROBES[1] if arg in _RENDER_PROBES[0] else _RENDER_PROBES[0]
+    """Whether ``context`` renders the same with each probe in place of ``arg``.
+
+    A value (a string, number, word, ``NULL``, ``TRUE`` or ``FALSE``) is replaced with
+    a string and then a column. A column or any other expression is replaced with two
+    columns: a render can read the text of a string in its place (``sha2(name, bits)``
+    renders ``SHA256`` for a column and ``SHAGAIK_PROBE_A`` for a string), so only a
+    probe of its own kind shows whether the render uses it.
+    """
+    if isinstance(arg, exp.Var):
+        probes = (exp.var("GAIK_PROBE_A"), exp.var("GAIK_PROBE_B"))
+    elif isinstance(arg, (exp.Literal, *_KEYWORD_VALUES)):
+        probes = _RENDER_PROBES[1] if arg in _RENDER_PROBES[0] else _RENDER_PROBES[0]
+    else:
+        probes = tuple(column for _, column in _RENDER_PROBES)
     return all(
         _render_with(context, call, key, index, probe, dialect) == rendered for probe in probes
     )
@@ -557,6 +584,7 @@ def _lost_items(
     key: str,
     items: list,
     source: _Source | None,
+    rewritten: bool,
     rendered: str,
     dialect: str,
 ) -> bool:
@@ -569,7 +597,7 @@ def _lost_items(
     written = [
         index
         for index, item in enumerate(items)
-        if isinstance(item, exp.Expression) and _written(item, source)
+        if isinstance(item, exp.Expression) and _written(item, source, rewritten)
     ]
     if not written:
         return False
