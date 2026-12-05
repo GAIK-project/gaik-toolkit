@@ -49,9 +49,9 @@ Without it pydub only warns at import, then fails deep inside the transcriber.
 ## Version pinning
 
 `GAIK_VERSION` pins the toolkit the runs execute against (currently 0.14.0 from
-PyPI). A generated PoC's `requirements.txt` asks for `gaik[extract]` and friends
-unversioned, so without the pin two runs a week apart could use different
-toolkits. The wizard's component registry is synced against one version — bump
+PyPI). A generated PoC's `requirements.txt` asks for any release of the validated
+minor version (for example `gaik[extract]>=0.14.0,<0.15`), so without the pin two
+runs a week apart could use different patch releases. The wizard's component registry is synced against one version — bump
 this together with `gaik-sync` (see AGENTS.md), never on its own.
 
 ## Verified locally, and what is not
