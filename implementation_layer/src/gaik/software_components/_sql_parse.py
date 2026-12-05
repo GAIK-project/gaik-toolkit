@@ -29,9 +29,9 @@ string, a JSON path, or a sort order that picks another function.
   other one is replaced in the call's text with a probe (a string and a column, in
   turn), and the call alone is parsed again; when every probe parses to the same
   node as the call, the argument was ignored. It does not hook into the parser, so
-  it covers the functions sqlglot reads with a parser of its own (``ARG_MAX``,
-  ``QUANTILE``, ``CEIL``, DuckDB's ``MAP`` and others), which the builder table does
-  not reach.
+  it covers the functions sqlglot reads with a parser of its own (``QUANTILE``,
+  ``CEIL``, DuckDB's ``MAP`` and others, and ``ARG_MAX`` before sqlglot 30.38), which
+  the builder table does not reach.
 
 With sqlglot's compiled build (``sqlglot[c]``, the ``sqlglotc`` package) the builder
 check cannot run: its parser classes are native, and an instance attribute cannot be
@@ -208,10 +208,12 @@ def _checked_functions(parser_class: type) -> dict[str, Callable]:
 
 
 def _checked(build: Callable) -> Callable:
-    # ``dialect`` has no default: sqlglot calls a builder with the arguments only and
-    # retries with ``dialect=`` on a TypeError, so this always receives it.
-    def checked_build(args: list, dialect: Dialect) -> exp.Expression:
-        node = _call(build, args, dialect)
+    # Passes each call on as sqlglot makes it, and builds the probes the same way.
+    # sqlglot's function-call parser gives the arguments only and retries with
+    # ``dialect=`` on a TypeError, while from 30.38 its ARG_MAX and MAX_BY parsers
+    # give the arguments only, with no retry.
+    def checked_build(args: list, *rest: Any, **kwargs: Any) -> exp.Expression:
+        node = build(args, *rest, **kwargs)
         if not isinstance(node, exp.Expression):
             return node
         # An argument the node holds, or holds part of, is used. Only the others,
@@ -222,7 +224,7 @@ def _checked(build: Callable) -> Callable:
                 continue
             if any(id(part) in held for part in arg.walk()):
                 continue
-            if _ignores(build, args, index, node, dialect):
+            if _ignores(build, args, index, node, rest, kwargs):
                 node.meta[_DROPPED] = True
                 break
         return node
@@ -230,23 +232,20 @@ def _checked(build: Callable) -> Callable:
     return checked_build
 
 
-def _call(build: Callable, args: list, dialect: Dialect):
-    """Call a builder the way sqlglot's parser does."""
-    try:
-        return build(args)
-    except TypeError:
-        return build(args, dialect=dialect)
-
-
 def _ignores(
-    build: Callable, args: list, index: int, built: exp.Expression, dialect: Dialect
+    build: Callable,
+    args: list,
+    index: int,
+    built: exp.Expression,
+    rest: tuple,
+    kwargs: dict[str, Any],
 ) -> bool:
     """Whether the call is built the same when argument ``index`` is another value."""
     probe = _PROBES[1] if args[index] == _PROBES[0] else _PROBES[0]
     trial = [a.copy() if isinstance(a, exp.Expression) else a for a in args]
     trial[index] = probe.copy()
     try:
-        other = _call(build, trial, dialect)
+        other = build(trial, *rest, **kwargs)
     except Exception:
         return False  # the builder reads the argument, so it is not ignored
     return other == built
