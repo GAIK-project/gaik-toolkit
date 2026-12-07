@@ -443,6 +443,15 @@ def test_postgres_keeps_arguments_sqlglot_rewrites(sqlglot_build, sql):
             "SELECT time_bucket(INTERVAL '1 day', ts, \"user\") FROM orders",
             "TIME_BUCKET(INTERVAL '1' DAY, ts, USER)",
         ),
+        # A column in a slot the render ignores must be probed with columns, not strings.
+        (
+            "SELECT base64_decode_string(name, alphabet) FROM orders",
+            "DECODE(FROM_BASE64(name))",
+        ),
+        (
+            "SELECT base64_encode(name, 76, alphabet) FROM orders",
+            r"RTRIM(REGEXP_REPLACE(TO_BASE64(name), '(.{76})', '\1' || CHR(10), 'g'), CHR(10))",
+        ),
     ],
 )
 def test_duckdb_refuses_an_argument_the_render_loses(sqlglot_build, sql, runs_as):
@@ -493,6 +502,23 @@ def test_duckdb_refuses_an_argument_the_render_loses(sqlglot_build, sql, runs_as
         (
             "SELECT region, sum(round(amount, 1, 2)) OVER (PARTITION BY region) FROM orders",
             "ROUND(amount, 1)",
+        ),
+        # Rewritten bare words ('week' -> WEEK) and columns the render ignores.
+        (
+            "SELECT last_day(ts, 'week') FROM orders",
+            "CAST(DATE_TRUNC('MONTH', ts) + INTERVAL '1 MONTH' - INTERVAL '1 DAY' AS DATE)",
+        ),
+        (
+            "SELECT last_day(ts, week) FROM orders",
+            "CAST(DATE_TRUNC('MONTH', ts) + INTERVAL '1 MONTH' - INTERVAL '1 DAY' AS DATE)",
+        ),
+        (
+            "SELECT date_diff(a, b, hour_col) FROM orders",
+            "CAST(AGE(CAST(a AS TIMESTAMP), CAST(b AS TIMESTAMP)) AS BIGINT)",
+        ),
+        (
+            "SELECT sha2(name, bits) FROM orders",
+            "ENCODE(SHA256(name), 'hex')",
         ),
     ],
 )
@@ -611,6 +637,7 @@ def test_duckdb_keeps_every_argument_of_round(sqlglot_build):
         "SELECT date_add(ts, INTERVAL 1 DAY), ts + INTERVAL '2 hours', date_diff('day', a, b) "
         "FROM orders",
         "SELECT region, sum(amount) OVER (PARTITION BY region ORDER BY ts) FROM orders",
+        "SELECT date_trunc('month', ts) FROM orders",
     ],
 )
 def test_duckdb_still_accepts_these_calls_written_right(sqlglot_build, sql):
@@ -638,6 +665,10 @@ def test_duckdb_still_accepts_these_calls_written_right(sqlglot_build, sql):
         "SELECT percentile_disc(0.5) WITHIN GROUP (ORDER BY amount) FROM orders",
         "SELECT region, sum(amount) FILTER (WHERE amount > 0) OVER (PARTITION BY region) "
         "FROM orders",
+        "SELECT sha2(name, 512) FROM orders",
+        "SELECT datediff(a, b, 'hour') FROM orders",
+        "SELECT last_day(ts) FROM orders",
+        "SELECT date_trunc('month', ts) FROM orders",
     ],
 )
 def test_postgres_still_accepts_these_calls_written_right(sqlglot_build, sql):
