@@ -1,0 +1,66 @@
+---
+title: Monitoring
+description: Send what gaik's model calls and module runs did to the GAIK monitoring stack
+---
+
+gaik can record each model call and each software module run it makes, and send the records to the
+GAIK monitoring stack. There, every run shows in MLflow under the module's name, with the component
+that made each model call, and in Grafana on the "Toolkit modules" dashboard. Runs of the toolkit are
+kept apart from the Solution Wizard's sessions.
+
+Monitoring is off until you switch it on. With it off, gaik behaves as it does without it.
+
+## What is recorded
+
+For each model call: the module and the component that made it, the provider and the model, the
+request's settings, the tokens used, an estimated cost and how long it took. An error is recorded by
+its type.
+
+What is never recorded: the text sent to a model or returned by it, the files you process, and an
+error's message. Only the lengths of the input and the output are kept.
+
+## Switch it on
+
+You need gaik 0.14.0 or later with the `otel` extra, and the toolkit's token for the stack, which the
+GAIK project's AIOps work package (WP5) hands out.
+
+```bash
+pip install "gaik[otel]"
+
+export OTEL_EXPORTER_OTLP_ENDPOINT=https://otlp-toolkit-gaik-aiops.2.rahtiapp.fi
+export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer%20<the toolkit's token>"
+```
+
+Set them before your program makes its first gaik client. Then run a module as usual:
+
+```python
+from gaik.software_modules.documents_to_structured_data import DocumentsToStructuredData
+
+result = DocumentsToStructuredData().run(
+    file_path="invoice.pdf",
+    user_requirements="Extract invoice number, date and total",
+)
+```
+
+The run is one trace, named after the module, with one span for each model call in it.
+
+Optional:
+
+- `OTEL_RESOURCE_ATTRIBUTES=deployment.environment.name=<your environment>` to tell your runs apart
+  from others, for example `dev` or `test`.
+- `GAIK_TRACING=false` keeps monitoring off even when an endpoint is set, for example one that your
+  own application uses for its other spans.
+
+## Where to see it
+
+| Where | What |
+|---|---|
+| MLflow, experiment `gaik-toolkit` | Each run, its model calls, tokens, cost and duration, filterable by module (`gaik.module.name`) |
+| Grafana, dashboard "Toolkit modules" | Runs, errors and duration per module over time |
+
+Both are behind the GAIK sign-in. Ask WP5 for access.
+
+## If the stack cannot be reached
+
+A failed send never reaches your program. A short script waits up to 10 seconds when it exits
+while the last records are sent (`OTEL_EXPORTER_OTLP_TIMEOUT`).
