@@ -8,6 +8,7 @@
     "software-modules",
     "operations-and-mcp",
     "evaluators",
+    "monitoring",
     "no-code-assets",
     "agent-plugin"
   ]
