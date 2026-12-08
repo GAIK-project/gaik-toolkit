@@ -573,10 +573,16 @@ def region_overrides(provider: str) -> dict:
     return overrides
 
 
-# Gemini menu models go through gaik's LiteLLM connector, the one client the demo
-# is moving every provider to. A location fallback is a feature of gaik's own
-# Google connector only, so a deployment that names one keeps that connector.
-_LITELLM_SERVICE = {"vertex": "vertex_ai", "google": "gemini"}
+# Gemini and Claude menu models go through gaik's LiteLLM connector, the one client
+# the demo is moving every provider to. A location fallback is a feature of gaik's
+# own Google connector only, so a deployment that names one keeps that connector.
+_LITELLM_SERVICE = {
+    "vertex": "vertex_ai",
+    "google": "gemini",
+    "anthropic": "anthropic",
+    "anthropic_foundry": "azure_ai",
+}
+_CLAUDE_PROVIDERS = frozenset({"anthropic", "anthropic_foundry"})
 _GEMINI_EMBEDDING_MODEL = "gemini-embedding-001"
 # OpenAI's embedding models, which a deployment's EMBEDDING_MODEL may name.
 _OPENAI_EMBEDDING_PREFIXES = ("text-embedding-3-", "text-embedding-ada-")
@@ -595,14 +601,25 @@ def _litellm_takes_plain_models() -> bool:
     )
 
 
+def _litellm_sends_claude() -> bool:
+    """Whether the installed gaik's LiteLLM connector sends Claude what its Claude
+    connector sends (effort, output limit, strict schema). An older release keeps
+    the Claude models on gaik's Claude connector."""
+    from gaik.software_components.llm import providers
+
+    return bool(getattr(providers, "LITELLM_CLAUDE", False)) and _litellm_takes_plain_models()
+
+
 def menu_provider(config: dict) -> str | None:
     """The provider the model menu lists a config's model under: ``vertex`` for a
-    Gemini model that runs through LiteLLM (``litellm_config``)."""
+    Gemini model and ``anthropic_foundry`` for a Claude one that runs through LiteLLM
+    (``litellm_config``)."""
     return config.get("menu_provider") or config.get("provider")
 
 
 def with_litellm(config: dict) -> dict:
-    """``config``, or its LiteLLM config when it names a Gemini model (``litellm_config``)."""
+    """``config``, or its LiteLLM config when it names a Gemini or Claude model
+    (``litellm_config``)."""
     provider, model = config.get("provider"), config.get("model")
     if not provider or not model:
         return config
@@ -610,11 +627,13 @@ def with_litellm(config: dict) -> dict:
 
 
 def litellm_config(provider: str, model: str) -> dict | None:
-    """A LiteLLM config for a Gemini menu model, or None to keep the provider's own.
+    """A LiteLLM config for a Gemini or Claude menu model, or None to keep the
+    provider's own.
 
     The model keeps its plain name (``litellm_provider`` names the service), so the
     menu, the allow lists and the messages see the name they always have. Vertex
-    keeps the location ``region_overrides`` names, the EU by default.
+    keeps the location ``region_overrides`` names, the EU by default; Claude on
+    Foundry keeps the deployment's resource.
     """
     import os
 
@@ -625,6 +644,8 @@ def litellm_config(provider: str, model: str) -> dict | None:
         return None
     from gaik.software_components.llm import get_llm_config
 
+    if provider in _CLAUDE_PROVIDERS:
+        return _claude_litellm_config(provider, service, model) if _litellm_sends_claude() else None
     own = get_llm_config(provider, model=model, **region_overrides(provider))
     # EMBEDDING_MODEL may name the deployment's OpenAI model; Gemini needs its own.
     # Any other name (text-embedding-005, text-multilingual-embedding-002) is Google's.
@@ -650,6 +671,36 @@ def litellm_config(provider: str, model: str) -> dict | None:
         )
     else:
         overrides["api_key"] = own["api_key"]
+    return get_llm_config("litellm", **overrides)
+
+
+def _claude_litellm_config(provider: str, service: str, model: str) -> dict:
+    """The LiteLLM config for a Claude menu model: the Anthropic API, or the
+    deployment's Foundry resource, with its key and ANTHROPIC_MAX_TOKENS."""
+    import os
+
+    from gaik.software_components.endpoints import ANTHROPIC_URL, foundry_host
+    from gaik.software_components.llm import get_llm_config
+
+    own = get_llm_config(provider, model=model)
+    overrides: dict = {
+        "model": model,
+        "litellm_provider": service,
+        "menu_provider": provider,
+        "api_key": own["api_key"],
+        # Always named, so gaik checks the address the key goes to: LiteLLM would
+        # otherwise read ANTHROPIC_API_BASE or ANTHROPIC_BASE_URL itself, unchecked.
+        "base_url": own.get("base_url")
+        or os.getenv("ANTHROPIC_BASE_URL", "").strip()
+        or ANTHROPIC_URL,
+        "api_version": None,
+        "max_tokens": own.get("max_tokens"),
+        # Claude has no embeddings, as through gaik's Claude connector.
+        "embedding_model": "",
+    }
+    if provider == "anthropic_foundry":
+        # Checked as gaik's Claude connector checks it: one DNS label.
+        overrides["base_url"] = f"https://{foundry_host(own['resource'])}"
     return get_llm_config("litellm", **overrides)
 
 
