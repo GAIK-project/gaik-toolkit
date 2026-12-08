@@ -161,3 +161,18 @@ def test_report_demos_still_list_the_catalogues_gemini_models(monkeypatch):
     monkeypatch.setattr(model_allow_list, "server_models", lambda: [entry])
 
     assert "gemini-4-carbon" in model_allow_list.chat_models()
+
+
+@pytest.mark.parametrize("name", ["text-embedding-005", "text-multilingual-embedding-002"])
+def test_a_google_embedding_setting_without_the_gemini_prefix_is_kept(monkeypatch, name):
+    monkeypatch.setenv("EMBEDDING_MODEL", name)
+
+    assert litellm_config("vertex", "gemini-4-argon")["embedding_model"] == f"vertex_ai/{name}"
+
+
+def test_an_ada_embedding_setting_is_not_sent_to_gemini(monkeypatch):
+    monkeypatch.setenv("EMBEDDING_MODEL", "text-embedding-ada-002")
+
+    assert litellm_config("vertex", "gemini-4-argon")["embedding_model"] == (
+        "vertex_ai/gemini-embedding-001"
+    )
