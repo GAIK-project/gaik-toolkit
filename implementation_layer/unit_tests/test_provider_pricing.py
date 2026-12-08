@@ -108,3 +108,26 @@ def test_claude_s_one_hour_cache_writes_cost_twice_the_input_rate():
 )
 def test_other_cached_input_keeps_the_input_rate(provider, model):
     assert cached_input_correction_usd(provider, model, 1000, 200) == 0.0
+
+
+def test_litellm_prices_a_gemini_model_by_its_service_prefix():
+    from gaik.observability.pricing import GEMINI_PRICING_PER_M, lookup_price
+
+    assert (
+        lookup_price("litellm", "vertex_ai/gemini-2.5-flash")
+        == (GEMINI_PRICING_PER_M["gemini-2.5-flash"])
+    )
+
+
+def test_litellm_prices_a_plain_gemini_name_like_vertex():
+    from gaik.observability.pricing import lookup_price
+
+    assert lookup_price("litellm", "gemini-2.5-flash") == lookup_price("vertex", "gemini-2.5-flash")
+
+
+def test_litellm_leaves_an_unknown_service_or_plain_name_unpriced():
+    from gaik.observability.pricing import lookup_price
+
+    assert lookup_price("litellm", "bedrock/gemini-2.5-flash") == (0.0, 0.0)
+    assert lookup_price("litellm", "gpt-6-sol") == (0.0, 0.0)
+    assert lookup_price("litellm", "azure/gpt-6-sol") == (0.0, 0.0)

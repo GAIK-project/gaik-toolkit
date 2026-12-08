@@ -132,7 +132,31 @@ def lookup_price(provider: Provider, model: str) -> tuple[float, float]:
     Returns ``(0.0, 0.0)`` if no prefix matches — caller should treat that as
     "pricing unknown" and still report zero cost.
     """
-    return _longest_prefix(_TABLE_BY_PROVIDER.get(provider, {}), model, (0.0, 0.0))
+    if provider == "litellm":
+        table, model = _litellm_table(model)
+    else:
+        table = _TABLE_BY_PROVIDER.get(provider, {})
+    return _longest_prefix(table, model, (0.0, 0.0))
+
+
+#: LiteLLM's service prefixes priced here: the Gemini ones, whose model names are
+#: Google's own. Others stay unpriced, as an Azure deployment name need not be a model.
+_LITELLM_TABLES: dict[str, dict[str, tuple[float, float]]] = {
+    "vertex_ai": GEMINI_PRICING_PER_M,
+    "gemini": GEMINI_PRICING_PER_M,
+}
+
+
+def _litellm_table(model: str) -> tuple[dict[str, tuple[float, float]], str]:
+    """The table a LiteLLM model bills by, and its name without the service prefix.
+
+    A plain name (sent with ``litellm_provider``) is priced only when it is a
+    Gemini model, whose names no other table shares.
+    """
+    if "/" in model:
+        service, name = model.split("/", 1)
+        return _LITELLM_TABLES.get(service, {}), name
+    return (GEMINI_PRICING_PER_M if model.startswith("gemini-") else {}), model
 
 
 def _longest_prefix(table: dict[str, _Row], model: str, default: _Row) -> _Row:
