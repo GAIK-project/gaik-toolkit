@@ -24,6 +24,10 @@ from gaik.software_components.llm.parameters import normalize_chat_kwargs
 class LiteLLMProvider:
     """Use explicit LiteLLM model IDs such as ``azure/gpt-6-luna``.
 
+    A plain model name works too when ``litellm_provider`` names the service, for
+    example ``{"model": "gemini-2.5-flash", "litellm_provider": "vertex_ai"}``, so a
+    caller can keep showing and comparing the name it already uses.
+
     Credentials and options are scoped to each request. This adapter does not
     modify LiteLLM globals, environment variables, callbacks, or logging.
     """
@@ -32,8 +36,12 @@ class LiteLLMProvider:
 
     def __init__(self, config: dict):
         self.model = config.get("model", "")
-        if not self.model or "/" not in self.model:
-            raise ValueError("LiteLLM requires a provider-prefixed model, e.g. azure/gpt-6-luna")
+        self.litellm_provider = config.get("litellm_provider") or None
+        if not self.model or ("/" not in self.model and not self.litellm_provider):
+            raise ValueError(
+                "LiteLLM requires a provider-prefixed model, e.g. azure/gpt-6-luna, "
+                "or a plain model with litellm_provider, e.g. vertex_ai"
+            )
         self.embedding_model = config.get("embedding_model", "")
         if config.get("base_url"):
             host = check_endpoint(
@@ -43,11 +51,15 @@ class LiteLLMProvider:
                 what="base_url",
             )
         else:
-            host = f"default for {self.model.split('/', 1)[0]}"
+            host = f"default for {self._service(self.model)}"
         log_endpoint("litellm", host)
         self._config = dict(config)
         self.raw = litellm
         self.usage = UsageCounter()
+
+    def _service(self, model: str) -> str:
+        """The LiteLLM service a model goes to: its prefix, else ``litellm_provider``."""
+        return model.split("/", 1)[0] if "/" in model else str(self.litellm_provider)
 
     def _options(self, kwargs: dict[str, Any], *, chat: bool = True) -> dict[str, Any]:
         options = {}
@@ -85,6 +97,9 @@ class LiteLLMProvider:
         """The model and ``litellm.completion``'s response, with a content-filter
         refusal raised as ContentBlockedError."""
         model = options.pop("model", self.model)
+        if "/" not in model and self.litellm_provider:
+            # A prefixed model names its own service, so only a plain one gets this.
+            options.setdefault("custom_llm_provider", self.litellm_provider)
         try:
             return model, litellm.completion(model=model, messages=messages, **options)
         except Exception as error:
