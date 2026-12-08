@@ -51,7 +51,8 @@ configuration from `gaik.software_components.llm`. Choose `azure`, `openai`, `go
 `vertex`, `anthropic`, `anthropic_foundry`, `aitta`, `openai_compatible`, or optional
 `litellm`; the model must support structured output. Native Google/Vertex and Anthropic
 need the `llm-google` and `llm-anthropic` extras respectively. LiteLLM requires
-`gaik[llm-litellm]` and a provider-prefixed model identifier. Aitta uses
+`gaik[llm-litellm]` and a provider-prefixed model identifier, or a plain model name with
+`litellm_provider` (for example `vertex_ai`). Aitta uses
 `AITTA_API_KEY` (aliases `AITTA_API_TOKEN`, `AITTA_TOKEN`) and `AITTA_MODEL`, defaulting to
 `google/gemma-4-31b-it`. Other compatible servers require `OPENAI_API_KEY`, `OPENAI_BASE_URL`,
 and `OPENAI_MODEL`, or equivalent explicit config overrides.
