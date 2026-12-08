@@ -80,9 +80,9 @@ def _claude_options(model: str, options: dict[str, Any], config: dict) -> dict[s
 
 
 def _inline_images(messages: list[ChatMessage]) -> list[ChatMessage]:
-    """Image parts as gaik's own Google connector takes them: a base64 data URL
-    only, so LiteLLM fetches no URL for the caller, without the metadata the file
-    carries besides the pixels (``content.image_data``)."""
+    """Image parts as gaik's own Google and Claude connectors take them: a base64
+    data URL only, so LiteLLM fetches no URL for the caller, without the metadata
+    the file carries besides the pixels (``content.image_data``)."""
     result = []
     for message in messages:
         content = message.get("content")
@@ -239,7 +239,7 @@ class LiteLLMProvider:
         if "/" not in model and self.litellm_provider:
             # A prefixed model names its own service, so only a plain one gets this.
             options.setdefault("custom_llm_provider", self.litellm_provider)
-        if self._is_gemini(str(model)):
+        if self._is_gemini(str(model)) or self._is_claude(str(model)):
             messages = _inline_images(messages)
         try:
             return model, _send(
