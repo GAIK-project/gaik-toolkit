@@ -1,0 +1,88 @@
+"""Gemini menu models run through gaik's LiteLLM connector, in the region named."""
+
+from __future__ import annotations
+
+import json
+
+import pytest
+from api.utils.model_settings import litellm_config
+
+ACCOUNT = json.dumps({"type": "service_account", "project_id": "p"})
+
+
+@pytest.fixture(autouse=True)
+def clean_env(monkeypatch):
+    for name in (
+        "GOOGLE_CLOUD_LOCATION",
+        "GOOGLE_CLOUD_LOCATION_FALLBACK",
+        "LITELLM_API_KEY",
+        "LITELLM_BASE_URL",
+        "LITELLM_API_VERSION",
+        "EMBEDDING_MODEL",
+    ):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("GOOGLE_PROJECT_ID", "demo-project")
+    monkeypatch.setenv("GOOGLE_SERVICE_ACCOUNT_JSON", ACCOUNT)
+
+
+def test_a_vertex_model_keeps_its_name_and_the_eu():
+    config = litellm_config("vertex", "gemini-4-argon")
+
+    assert config["provider"] == "litellm"
+    assert config["model"] == "gemini-4-argon"
+    assert config["litellm_provider"] == "vertex_ai"
+    assert config["vertex_project"] == "demo-project"
+    assert config["vertex_location"] == "eu"
+    assert config["vertex_credentials"] == ACCOUNT
+
+
+def test_a_vertex_model_takes_the_location_the_deployment_names(monkeypatch):
+    monkeypatch.setenv("GOOGLE_CLOUD_LOCATION", "europe-north1")
+
+    assert litellm_config("vertex", "gemini-4-argon")["vertex_location"] == "europe-north1"
+
+
+def test_a_named_fallback_keeps_gaiks_google_connector(monkeypatch):
+    monkeypatch.setenv("GOOGLE_CLOUD_LOCATION_FALLBACK", "global")
+
+    assert litellm_config("vertex", "gemini-4-argon") is None
+
+
+def test_a_gemini_api_model_uses_the_google_key(monkeypatch):
+    monkeypatch.setenv("GOOGLE_API_KEY", "g-key")
+
+    config = litellm_config("google", "gemini-4-argon")
+
+    assert config["litellm_provider"] == "gemini"
+    assert config["api_key"] == "g-key"
+
+
+def test_the_deployments_own_litellm_settings_are_not_inherited(monkeypatch):
+    monkeypatch.setenv("LITELLM_API_KEY", "other")
+    monkeypatch.setenv("LITELLM_BASE_URL", "https://proxy.example")
+
+    config = litellm_config("vertex", "gemini-4-argon")
+
+    assert config["api_key"] is None
+    assert config["base_url"] is None
+
+
+def test_embeddings_stay_on_the_same_service():
+    assert litellm_config("vertex", "gemini-4-argon")["embedding_model"] == (
+        "vertex_ai/gemini-embedding-001"
+    )
+
+
+@pytest.mark.parametrize("provider", ["azure", "openai", "aitta", "anthropic_foundry"])
+def test_other_providers_keep_their_own_connector(provider):
+    assert litellm_config(provider, "some-model") is None
+
+
+def test_the_config_builds_gaiks_litellm_client():
+    pytest.importorskip("litellm")
+    from gaik.software_components.llm.factory import create_llm_client
+
+    client = create_llm_client(litellm_config("vertex", "gemini-4-argon"))
+
+    assert client.provider == "litellm"
+    assert client.model == "gemini-4-argon"

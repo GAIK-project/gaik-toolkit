@@ -573,6 +573,47 @@ def region_overrides(provider: str) -> dict:
     return overrides
 
 
+# Gemini menu models go through gaik's LiteLLM connector, the one client the demo
+# is moving every provider to. A location fallback is a feature of gaik's own
+# Google connector only, so a deployment that names one keeps that connector.
+_LITELLM_SERVICE = {"vertex": "vertex_ai", "google": "gemini"}
+
+
+def litellm_config(provider: str, model: str) -> dict | None:
+    """A LiteLLM config for a Gemini menu model, or None to keep the provider's own.
+
+    The model keeps its plain name (``litellm_provider`` names the service), so the
+    menu, the allow lists and the messages see the name they always have. Vertex
+    keeps the location ``region_overrides`` names, the EU by default.
+    """
+    import os
+
+    service = _LITELLM_SERVICE.get(provider)
+    if service is None or (provider == "vertex" and os.getenv("GOOGLE_CLOUD_LOCATION_FALLBACK")):
+        return None
+    from gaik.software_components.llm import get_llm_config
+
+    own = get_llm_config(provider, model=model, **region_overrides(provider))
+    overrides: dict = {
+        "model": model,
+        "litellm_provider": service,
+        # Never inherit a LiteLLM endpoint or key the deployment set for itself.
+        "api_key": None,
+        "base_url": None,
+        "api_version": None,
+        "embedding_model": f"{service}/{own['embedding_model']}",
+    }
+    if provider == "vertex":
+        overrides.update(
+            vertex_project=own["project_id"],
+            vertex_location=own["location"],
+            vertex_credentials=own.get("service_account_json"),
+        )
+    else:
+        overrides["api_key"] = own["api_key"]
+    return get_llm_config("litellm", **overrides)
+
+
 def get_request_api_config() -> dict | None:
     settings = _settings.get()
     if settings is None:
