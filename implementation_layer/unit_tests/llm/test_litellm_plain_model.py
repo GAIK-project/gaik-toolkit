@@ -217,3 +217,62 @@ def test_a_call_time_vertex_model_that_would_move_is_refused(monkeypatch, calls)
 def test_the_demos_gemini_models_stay_in_the_eu(model):
     # LiteLLM's bundled price list gives them no supported_regions that would move them.
     LiteLLMProvider({"model": model, "litellm_provider": "vertex_ai", "vertex_location": "eu"})
+
+
+def _png_with_text() -> bytes:
+    import io
+
+    from PIL import Image
+    from PIL.PngImagePlugin import PngInfo
+
+    info = PngInfo()
+    info.add_text("Comment", "home address: secret street 1")
+    buffer = io.BytesIO()
+    Image.new("RGB", (2, 2), "white").save(buffer, format="PNG", pnginfo=info)
+    return buffer.getvalue()
+
+
+def _image_message(url: str) -> list[dict]:
+    return [
+        {
+            "role": "user",
+            "content": [
+                {"type": "text", "text": "Read it"},
+                {"type": "image_url", "image_url": {"url": url}},
+            ],
+        }
+    ]
+
+
+def test_an_image_goes_to_a_plain_gemini_name_without_its_metadata(calls):
+    import base64
+
+    raw = _png_with_text()
+    url = "data:image/png;base64," + base64.b64encode(raw).decode("ascii")
+
+    LiteLLMProvider({"model": "gemini-test", "litellm_provider": "vertex_ai"}).chat(
+        _image_message(url)
+    )
+
+    sent = calls[0]["messages"][0]["content"][1]["image_url"]["url"]
+    assert sent.startswith("data:image/png;base64,")
+    assert b"secret street" in raw
+    assert b"secret street" not in base64.b64decode(sent.split(",", 1)[1])
+
+
+@pytest.mark.parametrize("service", ["vertex_ai", "gemini"])
+def test_an_image_url_for_a_plain_gemini_name_is_refused_and_never_fetched(calls, service):
+    provider = LiteLLMProvider({"model": "gemini-test", "litellm_provider": service})
+
+    with pytest.raises(ValueError, match="data:image"):
+        provider.chat(_image_message("https://example.org/receipt.png"))
+
+    assert calls == []
+
+
+def test_a_prefixed_gemini_model_keeps_litellms_own_image_handling(calls):
+    LiteLLMProvider({"model": "vertex_ai/gemini-test"}).chat(
+        _image_message("https://example.org/receipt.png")
+    )
+
+    assert calls[0]["messages"][0]["content"][1]["image_url"]["url"].startswith("https://")
