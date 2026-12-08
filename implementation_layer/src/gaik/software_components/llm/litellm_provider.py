@@ -142,9 +142,15 @@ class LiteLLMProvider:
         **kwargs: Any,
     ) -> BaseModel:
         schema: Any = response_format
-        if self._service(str(kwargs.get("model", self.model))) in _GEMINI_SERVICES:
-            # The schema GoogleProvider sends Gemini: no $defs, titles or
-            # additionalProperties, which Gemini can reject.
+        model = str(kwargs.get("model", self.model))
+        if (
+            "/" not in model
+            and self.litellm_provider in _GEMINI_SERVICES
+            and model.startswith("gemini")
+        ):
+            # A plain Gemini name stands in for gaik's Google connector, so it gets
+            # the schema that connector sends: no $defs, titles or
+            # additionalProperties. A prefixed model keeps LiteLLM's own handling.
             schema = {
                 "type": "json_schema",
                 "json_schema": {
