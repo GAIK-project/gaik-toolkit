@@ -579,6 +579,19 @@ def region_overrides(provider: str) -> dict:
 _LITELLM_SERVICE = {"vertex": "vertex_ai", "google": "gemini"}
 
 
+def _litellm_takes_plain_models() -> bool:
+    """Whether the installed gaik's LiteLLM connector takes a plain model name and
+    LiteLLM is installed. The image runs gaik from PyPI, so an older release keeps
+    the Gemini models on gaik's Google connector instead of failing them."""
+    import importlib.util
+
+    from gaik.software_components.llm import providers
+
+    return bool(getattr(providers, "LITELLM_PLAIN_MODELS", False)) and (
+        importlib.util.find_spec("litellm") is not None
+    )
+
+
 def litellm_config(provider: str, model: str) -> dict | None:
     """A LiteLLM config for a Gemini menu model, or None to keep the provider's own.
 
@@ -590,6 +603,8 @@ def litellm_config(provider: str, model: str) -> dict | None:
 
     service = _LITELLM_SERVICE.get(provider)
     if service is None or (provider == "vertex" and os.getenv("GOOGLE_CLOUD_LOCATION_FALLBACK")):
+        return None
+    if not _litellm_takes_plain_models():
         return None
     from gaik.software_components.llm import get_llm_config
 

@@ -51,6 +51,7 @@ def _request_config_for(chosen_provider: str, model: str = "gemini-x") -> dict:
 
 def test_the_server_model_path_sends_vertex_through_litellm_in_the_eu(monkeypatch):
     monkeypatch.setenv("GOOGLE_PROJECT_ID", "p")
+    monkeypatch.setattr(model_settings, "_litellm_takes_plain_models", lambda: True)
 
     config = _request_config_for("vertex")
 

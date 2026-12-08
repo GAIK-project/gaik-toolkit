@@ -5,8 +5,11 @@ from __future__ import annotations
 import json
 
 import pytest
+from api.utils import model_settings
 from api.utils.model_settings import litellm_config
 
+# The real detector, kept before the fixture below replaces it for the other tests.
+TAKES_PLAIN_MODELS = model_settings._litellm_takes_plain_models
 ACCOUNT = json.dumps({"type": "service_account", "project_id": "p"})
 
 
@@ -23,6 +26,8 @@ def clean_env(monkeypatch):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("GOOGLE_PROJECT_ID", "demo-project")
     monkeypatch.setenv("GOOGLE_SERVICE_ACCOUNT_JSON", ACCOUNT)
+    # The demo's local environment may lack litellm; the detector has its own tests.
+    monkeypatch.setattr(model_settings, "_litellm_takes_plain_models", lambda: True)
 
 
 def test_a_vertex_model_keeps_its_name_and_the_eu():
@@ -86,3 +91,22 @@ def test_the_config_builds_gaiks_litellm_client():
 
     assert client.provider == "litellm"
     assert client.model == "gemini-4-argon"
+
+
+def test_an_older_gaik_keeps_the_google_connector(monkeypatch):
+    from gaik.software_components.llm import providers
+
+    monkeypatch.delattr(providers, "LITELLM_PLAIN_MODELS")
+
+    assert TAKES_PLAIN_MODELS() is False
+
+
+def test_without_litellm_installed_the_google_connector_stays(monkeypatch):
+    import importlib.util
+
+    real = importlib.util.find_spec
+    monkeypatch.setattr(
+        importlib.util, "find_spec", lambda name, *a: None if name == "litellm" else real(name, *a)
+    )
+
+    assert TAKES_PLAIN_MODELS() is False
