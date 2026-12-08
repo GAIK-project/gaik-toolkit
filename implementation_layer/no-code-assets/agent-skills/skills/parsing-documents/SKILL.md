@@ -172,7 +172,7 @@ column-collapse and page-drop, which both otherwise read as fine prose.
   Anthropic, Aitta and optional LiteLLM. The selected model must support image inputs.
   `MultimodalParser(api_config=...)` uses the same interface. LiteLLM requires
   `gaik[llm-litellm]` and a provider-prefixed model identifier, or a plain model name with
-  `litellm_provider` (for example `vertex_ai`); capabilities still depend
+  `litellm_provider` (for example `vertex_ai`, or `anthropic` / `azure_ai` for Claude); capabilities still depend
   on that backend/model.
 - Audio transcription components require OpenAI/Azure audio configs. Aitta, native
   Google/Anthropic, and an arbitrary compatible chat endpoint do not acquire audio
