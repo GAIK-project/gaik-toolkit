@@ -58,3 +58,14 @@ def test_a_prefixed_model_without_litellm_provider_works_as_before(calls):
 def test_a_plain_model_without_litellm_provider_is_refused():
     with pytest.raises(ValueError, match="litellm_provider"):
         LiteLLMProvider({"model": "gemini-test"})
+
+
+def test_a_vertex_model_logs_the_host_of_its_location(monkeypatch):
+    logged = []
+    monkeypatch.setattr(litellm_provider, "log_endpoint", lambda p, h: logged.append((p, h)))
+
+    LiteLLMProvider(
+        {"model": "gemini-test", "litellm_provider": "vertex_ai", "vertex_location": "eu"}
+    )
+
+    assert logged == [("litellm", "aiplatform.eu.rep.googleapis.com")]

@@ -9,7 +9,7 @@ import litellm
 from pydantic import BaseModel
 
 from gaik.observability.tracing import record_request, record_response
-from gaik.software_components.endpoints import check_endpoint, log_endpoint
+from gaik.software_components.endpoints import check_endpoint, log_endpoint, vertex_host
 from gaik.software_components.llm.base import (
     DEFAULT_MAX_RETRIES,
     DEFAULT_TIMEOUT_SECONDS,
@@ -50,6 +50,9 @@ class LiteLLMProvider:
                 allowed_hosts=config.get("allowed_endpoint_hosts"),
                 what="base_url",
             )
+        elif self._service(self.model) == "vertex_ai" and config.get("vertex_location"):
+            # The host LiteLLM builds from the location, so the log names the region.
+            host = vertex_host(str(config["vertex_location"]))
         else:
             host = f"default for {self._service(self.model)}"
         log_endpoint("litellm", host)
