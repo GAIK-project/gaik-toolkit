@@ -578,6 +578,8 @@ def region_overrides(provider: str) -> dict:
 # Google connector only, so a deployment that names one keeps that connector.
 _LITELLM_SERVICE = {"vertex": "vertex_ai", "google": "gemini"}
 _GEMINI_EMBEDDING_MODEL = "gemini-embedding-001"
+# OpenAI's embedding models, which a deployment's EMBEDDING_MODEL may name.
+_OPENAI_EMBEDDING_PREFIXES = ("text-embedding-3-", "text-embedding-ada-")
 
 
 def _litellm_takes_plain_models() -> bool:
@@ -625,8 +627,9 @@ def litellm_config(provider: str, model: str) -> dict | None:
 
     own = get_llm_config(provider, model=model, **region_overrides(provider))
     # EMBEDDING_MODEL may name the deployment's OpenAI model; Gemini needs its own.
+    # Any other name (text-embedding-005, text-multilingual-embedding-002) is Google's.
     embedding = str(own.get("embedding_model") or "")
-    if not embedding.startswith("gemini-"):
+    if not embedding or "/" in embedding or embedding.startswith(_OPENAI_EMBEDDING_PREFIXES):
         embedding = _GEMINI_EMBEDDING_MODEL
     overrides: dict = {
         "model": model,
