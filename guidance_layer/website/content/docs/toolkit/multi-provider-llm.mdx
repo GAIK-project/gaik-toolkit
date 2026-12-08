@@ -89,11 +89,11 @@ A legacy dict with neither `provider` nor `use_azure`, such as `{"api_key": key,
 | `aitta` | `AITTA_API_KEY` (aliases: `AITTA_API_TOKEN`, `AITTA_TOKEN`) | `AITTA_MODEL`, default `google/gemma-4-31b-it` |
 | `openai_compatible` | `OPENAI_API_KEY`, `OPENAI_BASE_URL`, `OPENAI_MODEL` | Explicit server model; no default |
 | `vertex` | `GOOGLE_PROJECT_ID` or `GOOGLE_CLOUD_PROJECT`, plus Google credentials | `GOOGLE_MODEL`; location from `GOOGLE_CLOUD_LOCATION`. Unset, gaik uses the EU multi-region (`eu`), and requests stay there: a model the EU does not serve, or an EU that does not answer, is an error unless `GOOGLE_CLOUD_LOCATION_FALLBACK` (for example `global`) or `location_fallback` names a fallback. gaik 0.12.0 and earlier fell back to `global` by themselves; gaik 0.9.1 and earlier used `global`. A location you set is used as given unless you also pass `location_fallback` |
-| `litellm` | `LITELLM_MODEL`; credentials for the selected backend | Provider-prefixed ID, e.g. `azure/gpt-6-luna` |
+| `litellm` | `LITELLM_MODEL`; credentials for the selected backend | Provider-prefixed ID, e.g. `azure/gpt-6-luna`, or a plain model name with `litellm_provider`, e.g. `vertex_ai` |
 
 The Google SDK adapter supports the direct Gemini API and Vertex AI. Vertex accepts application-default credentials (including a `GOOGLE_APPLICATION_CREDENTIALS` file), a `credentials` object, or service-account data via `service_account_json` (`GOOGLE_SERVICE_ACCOUNT_JSON`, inline JSON or a file path). Choose a region where your model is served.
 
-LiteLLM is opt-in: `get_llm_config("litellm", model="azure/gpt-6-luna", api_key=key, base_url=endpoint, api_version=version)`. It uses the same component interface and passes credentials per request. `LITELLM_API_KEY`, `LITELLM_BASE_URL`, `LITELLM_API_VERSION`, and `LITELLM_EMBEDDING_MODEL` are optional environment defaults. Select a provider-prefixed embedding model separately when needed.
+LiteLLM is opt-in: `get_llm_config("litellm", model="azure/gpt-6-luna", api_key=key, base_url=endpoint, api_version=version)`. It uses the same component interface and passes credentials per request. `LITELLM_API_KEY`, `LITELLM_BASE_URL`, `LITELLM_API_VERSION`, and `LITELLM_EMBEDDING_MODEL` are optional environment defaults. Select a provider-prefixed embedding model separately when needed. To keep a plain model name, name the LiteLLM service in `litellm_provider`: `get_llm_config("litellm", model="gemini-2.5-flash", litellm_provider="vertex_ai", vertex_project=project, vertex_location="eu")`. A prefixed model still names its own service.
 
 ### Environment variables and `.env`
 
