@@ -139,11 +139,13 @@ def lookup_price(provider: Provider, model: str) -> tuple[float, float]:
     return _longest_prefix(table, model, (0.0, 0.0))
 
 
-#: LiteLLM's service prefixes priced here: the Gemini ones, whose model names are
-#: Google's own. Others stay unpriced, as an Azure deployment name need not be a model.
+#: LiteLLM's service prefixes priced here: the Gemini and Anthropic ones, whose model
+#: names are the vendor's own. Others stay unpriced, as an Azure deployment name need
+#: not be a model; on Microsoft Foundry (``azure_ai``) only a ``claude-`` name is priced.
 _LITELLM_TABLES: dict[str, dict[str, tuple[float, float]]] = {
     "vertex_ai": GEMINI_PRICING_PER_M,
     "gemini": GEMINI_PRICING_PER_M,
+    "anthropic": ANTHROPIC_PRICING_PER_M,
 }
 
 
@@ -151,12 +153,17 @@ def _litellm_table(model: str) -> tuple[dict[str, tuple[float, float]], str]:
     """The table a LiteLLM model bills by, and its name without the service prefix.
 
     A plain name (sent with ``litellm_provider``) is priced only when it is a
-    Gemini model, whose names no other table shares.
+    Gemini or Claude model, whose names no other table shares. Claude on
+    Microsoft Foundry bills as Claude on Anthropic's API.
     """
     if "/" in model:
         service, name = model.split("/", 1)
+        if service == "azure_ai" and name.startswith("claude-"):
+            return ANTHROPIC_PRICING_PER_M, name
         return _LITELLM_TABLES.get(service, {}), name
-    return (GEMINI_PRICING_PER_M if model.startswith("gemini-") else {}), model
+    if model.startswith("gemini-"):
+        return GEMINI_PRICING_PER_M, model
+    return (ANTHROPIC_PRICING_PER_M if model.startswith("claude-") else {}), model
 
 
 def _longest_prefix(table: dict[str, _Row], model: str, default: _Row) -> _Row:
@@ -189,7 +196,7 @@ def cached_input_correction_usd(
 ) -> float:
     """What to add to a cost that billed cached input at the base input rate.
 
-    For Claude models: cache reads cost a fraction of the base input rate and
+    For Claude models, also through LiteLLM: cache reads cost a fraction of the base input rate and
     cache writes 1.25 times it (the 5-minute cache), or 2 times it for the
     ``hour_write_tokens`` among ``cache_write_tokens`` (the 1-hour cache). When
     a response reports only the writes' total, all of them count as 5-minute
@@ -197,12 +204,16 @@ def cached_input_correction_usd(
     whose cached input stays at the base input rate in the estimate (an
     overestimate), and for models without a price.
     """
-    if _TABLE_BY_PROVIDER.get(provider) is not ANTHROPIC_PRICING_PER_M:
+    if provider == "litellm":
+        table, name = _litellm_table(model)
+    else:
+        table, name = _TABLE_BY_PROVIDER.get(provider), model
+    if table is not ANTHROPIC_PRICING_PER_M:
         return 0.0
     input_rate, _ = lookup_price(provider, model)
     if not input_rate:
         return 0.0
-    read = _longest_prefix(ANTHROPIC_CACHE_READ_MULTIPLIER, model, ANTHROPIC_CACHE_READ_DEFAULT)
+    read = _longest_prefix(ANTHROPIC_CACHE_READ_MULTIPLIER, name, ANTHROPIC_CACHE_READ_DEFAULT)
     extra = (
         cache_read_tokens * (read - 1.0)
         + cache_write_tokens * (ANTHROPIC_CACHE_WRITE_MULTIPLIER - 1.0)
