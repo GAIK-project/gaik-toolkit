@@ -9,7 +9,12 @@ import litellm
 from pydantic import BaseModel
 
 from gaik.observability.tracing import record_request, record_response
-from gaik.software_components.endpoints import check_endpoint, log_endpoint, vertex_host
+from gaik.software_components.endpoints import (
+    EndpointNotAllowedError,
+    check_endpoint,
+    log_endpoint,
+    vertex_host,
+)
 from gaik.software_components.llm.base import (
     DEFAULT_MAX_RETRIES,
     DEFAULT_TIMEOUT_SECONDS,
@@ -23,6 +28,27 @@ from gaik.software_components.llm.parameters import normalize_chat_kwargs
 
 # LiteLLM's services for Gemini models: Vertex AI and the Gemini API.
 _GEMINI_SERVICES = frozenset({"vertex_ai", "gemini"})
+
+
+def _check_vertex_location(model: str, location: str) -> None:
+    """Refuse a Vertex AI request LiteLLM would send to another location.
+
+    LiteLLM swaps a named location for the first of a model's ``supported_regions``
+    in its price list when the location is not among them, with only a warning.
+    gaik uses a named location as given, as its Google connector does, so such a
+    request is an error here instead of leaving the region.
+    """
+    try:
+        from litellm.llms.vertex_ai.vertex_llm_base import VertexBase
+    except ImportError:  # A LiteLLM without the lookup does not swap locations.
+        return
+    name = model.split("/", 1)[1] if model.startswith("vertex_ai/") else model
+    used = VertexBase.get_vertex_region(location, name)
+    if used != location:
+        raise EndpointNotAllowedError(
+            f"LiteLLM would send {name} to Vertex AI location '{used}', not the "
+            f"'{location}' named; name a location the model is served in"
+        )
 
 
 class LiteLLMProvider:
@@ -57,6 +83,7 @@ class LiteLLMProvider:
         elif self._service(self.model) == "vertex_ai" and config.get("vertex_location"):
             # The host LiteLLM builds from the location, so the log names the region.
             host = vertex_host(str(config["vertex_location"]))
+            _check_vertex_location(self.model, str(config["vertex_location"]))
         else:
             host = f"default for {self._service(self.model)}"
         log_endpoint("litellm", host)
@@ -104,6 +131,8 @@ class LiteLLMProvider:
         """The model and ``litellm.completion``'s response, with a content-filter
         refusal raised as ContentBlockedError."""
         model = options.pop("model", self.model)
+        if self._service(model) == "vertex_ai" and self._config.get("vertex_location"):
+            _check_vertex_location(model, str(self._config["vertex_location"]))
         if "/" not in model and self.litellm_provider:
             # A prefixed model names its own service, so only a plain one gets this.
             options.setdefault("custom_llm_provider", self.litellm_provider)
@@ -186,6 +215,8 @@ class LiteLLMProvider:
         if not model:
             raise ValueError("LiteLLM embeddings require an explicit embedding_model")
         options = self._options(kwargs, chat=False)
+        if self._service(model) == "vertex_ai" and self._config.get("vertex_location"):
+            _check_vertex_location(model, str(self._config["vertex_location"]))
         if "/" not in model and self.litellm_provider:
             options.setdefault("custom_llm_provider", self.litellm_provider)
         response = litellm.embedding(model=model, input=texts, **options)
