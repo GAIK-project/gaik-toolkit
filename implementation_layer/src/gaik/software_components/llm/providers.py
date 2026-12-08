@@ -11,6 +11,11 @@ from gaik.software_components.env_file import load_env_file
 logger = logging.getLogger(__name__)
 
 
+# LiteLLMProvider takes a plain model name with ``litellm_provider``. A caller
+# that must also run on an older gaik checks this before relying on it.
+LITELLM_PLAIN_MODELS = True
+
+
 class Provider(str, Enum):
     OPENAI = "openai"
     OPENAI_COMPATIBLE = "openai_compatible"
