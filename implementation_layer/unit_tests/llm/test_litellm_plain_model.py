@@ -162,3 +162,20 @@ def test_a_prefixed_embedding_model_names_its_own_service(monkeypatch):
     provider.embed(["hi"])
 
     assert "custom_llm_provider" not in seen[0]
+
+
+def test_a_prefixed_gemini_model_keeps_litellms_own_schema_handling(monkeypatch):
+    seen = _parsed_calls(monkeypatch)
+
+    LiteLLMProvider({"model": "vertex_ai/gemini-test"}).chat_parsed(USER, _Receipt)
+
+    assert seen[0]["response_format"] is _Receipt
+
+
+def test_a_non_gemini_model_on_vertex_keeps_litellms_own_schema_handling(monkeypatch):
+    seen = _parsed_calls(monkeypatch)
+    provider = LiteLLMProvider({"model": "claude-test", "litellm_provider": "vertex_ai"})
+
+    provider.chat_parsed(USER, _Receipt)
+
+    assert seen[0]["response_format"] is _Receipt
