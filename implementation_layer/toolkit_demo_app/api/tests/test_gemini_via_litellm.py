@@ -110,3 +110,19 @@ def test_without_litellm_installed_the_google_connector_stays(monkeypatch):
     )
 
     assert TAKES_PLAIN_MODELS() is False
+
+
+def test_an_openai_embedding_setting_is_not_sent_to_gemini(monkeypatch):
+    monkeypatch.setenv("EMBEDDING_MODEL", "text-embedding-3-small")
+
+    assert litellm_config("vertex", "gemini-4-argon")["embedding_model"] == (
+        "vertex_ai/gemini-embedding-001"
+    )
+
+
+def test_a_gemini_embedding_setting_is_kept(monkeypatch):
+    monkeypatch.setenv("EMBEDDING_MODEL", "gemini-embedding-002")
+
+    assert litellm_config("vertex", "gemini-4-argon")["embedding_model"] == (
+        "vertex_ai/gemini-embedding-002"
+    )

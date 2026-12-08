@@ -577,6 +577,7 @@ def region_overrides(provider: str) -> dict:
 # is moving every provider to. A location fallback is a feature of gaik's own
 # Google connector only, so a deployment that names one keeps that connector.
 _LITELLM_SERVICE = {"vertex": "vertex_ai", "google": "gemini"}
+_GEMINI_EMBEDDING_MODEL = "gemini-embedding-001"
 
 
 def _litellm_takes_plain_models() -> bool:
@@ -609,6 +610,10 @@ def litellm_config(provider: str, model: str) -> dict | None:
     from gaik.software_components.llm import get_llm_config
 
     own = get_llm_config(provider, model=model, **region_overrides(provider))
+    # EMBEDDING_MODEL may name the deployment's OpenAI model; Gemini needs its own.
+    embedding = str(own.get("embedding_model") or "")
+    if not embedding.startswith("gemini-"):
+        embedding = _GEMINI_EMBEDDING_MODEL
     overrides: dict = {
         "model": model,
         "litellm_provider": service,
@@ -616,7 +621,7 @@ def litellm_config(provider: str, model: str) -> dict | None:
         "api_key": None,
         "base_url": None,
         "api_version": None,
-        "embedding_model": f"{service}/{own['embedding_model']}",
+        "embedding_model": f"{service}/{embedding}",
     }
     if provider == "vertex":
         overrides.update(
