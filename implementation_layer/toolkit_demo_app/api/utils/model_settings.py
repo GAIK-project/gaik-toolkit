@@ -228,7 +228,7 @@ def _server_default() -> tuple[str, str] | None:
         config = server_api_config()
     except Exception:
         return None
-    provider, model = config.get("provider"), config.get("model")
+    provider, model = menu_provider(config), config.get("model")
     return (str(provider), str(model)) if provider and model else None
 
 
@@ -593,6 +593,20 @@ def _litellm_takes_plain_models() -> bool:
     )
 
 
+def menu_provider(config: dict) -> str | None:
+    """The provider the model menu lists a config's model under: ``vertex`` for a
+    Gemini model that runs through LiteLLM (``litellm_config``)."""
+    return config.get("menu_provider") or config.get("provider")
+
+
+def with_litellm(config: dict) -> dict:
+    """``config``, or its LiteLLM config when it names a Gemini model (``litellm_config``)."""
+    provider, model = config.get("provider"), config.get("model")
+    if not provider or not model:
+        return config
+    return litellm_config(str(provider), str(model)) or config
+
+
 def litellm_config(provider: str, model: str) -> dict | None:
     """A LiteLLM config for a Gemini menu model, or None to keep the provider's own.
 
@@ -617,6 +631,8 @@ def litellm_config(provider: str, model: str) -> dict | None:
     overrides: dict = {
         "model": model,
         "litellm_provider": service,
+        # The provider the model menu lists the model under, for its comparisons.
+        "menu_provider": provider,
         # Never inherit a LiteLLM endpoint or key the deployment set for itself.
         "api_key": None,
         "base_url": None,

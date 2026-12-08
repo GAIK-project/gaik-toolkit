@@ -126,3 +126,38 @@ def test_a_gemini_embedding_setting_is_kept(monkeypatch):
     assert litellm_config("vertex", "gemini-4-argon")["embedding_model"] == (
         "vertex_ai/gemini-embedding-002"
     )
+
+
+def test_the_menu_provider_stays_vertex():
+    from api.utils.model_settings import menu_provider
+
+    assert menu_provider(litellm_config("vertex", "gemini-4-argon")) == "vertex"
+    assert menu_provider({"provider": "azure", "model": "gpt-6-luna"}) == "azure"
+
+
+def test_the_deployments_own_gemini_model_runs_through_litellm(monkeypatch):
+    from api.utils.config import server_api_config
+
+    monkeypatch.setenv("DEMO_LLM_PROVIDER", "vertex")
+    monkeypatch.setenv("DEMO_LLM_MODEL", "gemini-4-argon")
+
+    config = server_api_config(team=True)
+
+    assert config["provider"] == "litellm"
+    assert config["model"] == "gemini-4-argon"
+    assert config["vertex_location"] == "eu"
+
+
+def test_report_demos_still_list_the_catalogues_gemini_models(monkeypatch):
+    from api.utils import model_allow_list
+    from api.utils.model_settings import ServerModel
+
+    monkeypatch.setattr(
+        model_allow_list,
+        "_server_config",
+        lambda: litellm_config("vertex", "gemini-4-argon"),
+    )
+    entry = ServerModel(provider="vertex", model="gemini-4-carbon", label="Gemini 4 Carbon")
+    monkeypatch.setattr(model_allow_list, "server_models", lambda: [entry])
+
+    assert "gemini-4-carbon" in model_allow_list.chat_models()
