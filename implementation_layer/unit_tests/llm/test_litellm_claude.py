@@ -273,3 +273,60 @@ def test_the_request_litellm_sends_claude(monkeypatch, service, url):
     assert "thinking" not in body and "temperature" not in body
     schema = body.get("output_format", {}).get("schema") or body["tools"][0]["input_schema"]
     assert "maxLength" not in schema["properties"]["reasoning"]
+
+
+# --- Images -------------------------------------------------------------------
+
+
+def _png_with_text() -> bytes:
+    import io
+
+    from PIL import Image
+    from PIL.PngImagePlugin import PngInfo
+
+    info = PngInfo()
+    info.add_text("Comment", "home address: secret street 1")
+    buffer = io.BytesIO()
+    Image.new("RGB", (2, 2), "white").save(buffer, format="PNG", pnginfo=info)
+    return buffer.getvalue()
+
+
+def _image_message(url: str) -> list[dict]:
+    return [
+        {
+            "role": "user",
+            "content": [
+                {"type": "text", "text": "Read it"},
+                {"type": "image_url", "image_url": {"url": url}},
+            ],
+        }
+    ]
+
+
+def test_an_image_goes_to_claude_without_its_metadata(calls):
+    import base64
+
+    raw = _png_with_text()
+    url = "data:image/png;base64," + base64.b64encode(raw).decode("ascii")
+
+    claude().chat(_image_message(url))
+
+    sent = calls[0]["messages"][0]["content"][1]["image_url"]["url"]
+    assert sent.startswith("data:image/png;base64,")
+    assert b"secret street" in raw
+    assert b"secret street" not in base64.b64decode(sent.split(",", 1)[1])
+
+
+def test_an_image_url_is_refused_and_never_fetched(calls):
+    with pytest.raises(ValueError, match="data:image"):
+        claude().chat(_image_message("https://example.org/receipt.png"))
+
+    assert calls == []
+
+
+def test_a_prefixed_model_keeps_litellms_own_image_handling(calls):
+    LiteLLMProvider({"model": "anthropic/claude-opus-5-5", "api_key": "k"}).chat(
+        _image_message("https://example.org/receipt.png")
+    )
+
+    assert calls[0]["messages"][0]["content"][1]["image_url"]["url"].startswith("https://")
