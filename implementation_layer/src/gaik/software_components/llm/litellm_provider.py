@@ -18,7 +18,11 @@ from gaik.software_components.llm.base import (
     UsageCounter,
 )
 from gaik.software_components.llm.blocked import blocked_request_error, check_openai_choice
+from gaik.software_components.llm.gemini_schema import gemini_schema
 from gaik.software_components.llm.parameters import normalize_chat_kwargs
+
+# LiteLLM's services for Gemini models: Vertex AI and the Gemini API.
+_GEMINI_SERVICES = frozenset({"vertex_ai", "gemini"})
 
 
 class LiteLLMProvider:
@@ -137,7 +141,18 @@ class LiteLLMProvider:
         response_format: type[BaseModel],
         **kwargs: Any,
     ) -> BaseModel:
-        response = self.chat(messages, response_format=response_format, **kwargs)
+        schema: Any = response_format
+        if self._service(str(kwargs.get("model", self.model))) in _GEMINI_SERVICES:
+            # The schema GoogleProvider sends Gemini: no $defs, titles or
+            # additionalProperties, which Gemini can reject.
+            schema = {
+                "type": "json_schema",
+                "json_schema": {
+                    "name": response_format.__name__,
+                    "schema": gemini_schema(response_format),
+                },
+            }
+        response = self.chat(messages, response_format=schema, **kwargs)
         return response_format.model_validate_json(response.text)
 
     def chat_stream(self, messages: list[ChatMessage], **kwargs: Any) -> Iterator[str]:

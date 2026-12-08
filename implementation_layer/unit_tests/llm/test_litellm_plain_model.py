@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import json
 from types import SimpleNamespace
 
 import pytest
+from pydantic import BaseModel
 
 pytest.importorskip("litellm")
 
@@ -69,3 +71,53 @@ def test_a_vertex_model_logs_the_host_of_its_location(monkeypatch):
     )
 
     assert logged == [("litellm", "aiplatform.eu.rep.googleapis.com")]
+
+
+class _Line(BaseModel):
+    name: str
+    price: float | None = None
+
+
+class _Receipt(BaseModel):
+    lines: list[_Line]
+
+
+def _parsed_calls(monkeypatch):
+    seen: list[dict] = []
+
+    def completion(**kwargs):
+        seen.append(kwargs)
+        return SimpleNamespace(
+            model=kwargs["model"],
+            usage=None,
+            choices=[
+                SimpleNamespace(
+                    message=SimpleNamespace(content='{"lines": [{"name": "tea"}]}'),
+                    finish_reason="stop",
+                )
+            ],
+        )
+
+    monkeypatch.setattr(litellm_provider.litellm, "completion", completion)
+    return seen
+
+
+def test_gemini_gets_the_cleaned_schema_gaik_sends_it(monkeypatch):
+    seen = _parsed_calls(monkeypatch)
+    provider = LiteLLMProvider({"model": "gemini-test", "litellm_provider": "vertex_ai"})
+
+    result = provider.chat_parsed(USER, _Receipt)
+
+    sent = seen[0]["response_format"]
+    assert sent["type"] == "json_schema"
+    schema = json.dumps(sent["json_schema"]["schema"])
+    assert "$defs" not in schema and "$ref" not in schema and '"title"' not in schema
+    assert result.lines[0].name == "tea"
+
+
+def test_other_services_get_the_pydantic_model_as_before(monkeypatch):
+    seen = _parsed_calls(monkeypatch)
+
+    LiteLLMProvider({"model": "azure/gpt-test", "api_key": "k"}).chat_parsed(USER, _Receipt)
+
+    assert seen[0]["response_format"] is _Receipt
