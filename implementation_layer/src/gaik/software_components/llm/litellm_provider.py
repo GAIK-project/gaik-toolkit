@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import base64
+import json
+import logging
 from collections.abc import Iterator
 from typing import Any
 
 import litellm
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from gaik.observability.tracing import record_request, record_response
 from gaik.software_components.endpoints import (
@@ -30,11 +32,15 @@ from gaik.software_components.llm.claude_options import (
     DEFAULT_MAX_TOKENS,
     _accepts_effort,
     _is_family,
+    _strict_schema,
+    _within_dropped_bounds,
 )
 from gaik.software_components.llm.content import image_data
 from gaik.software_components.llm.gemini_schema import gemini_schema
 from gaik.software_components.llm.parameters import normalize_chat_kwargs
 from gaik.software_components.llm.retries import with_retries
+
+logger = logging.getLogger(__name__)
 
 # LiteLLM's services for Gemini models: Vertex AI and the Gemini API.
 _GEMINI_SERVICES = frozenset({"vertex_ai", "gemini"})
@@ -276,6 +282,8 @@ class LiteLLMProvider:
     ) -> BaseModel:
         schema: Any = response_format
         model = str(kwargs.get("model", self.model))
+        if self._is_claude(model):
+            return self._claude_parsed(messages, response_format, **kwargs)
         if self._is_gemini(model):
             # A plain Gemini name stands in for gaik's Google connector, so it gets
             # the schema that connector sends: no $defs, titles or
@@ -289,6 +297,67 @@ class LiteLLMProvider:
             }
         response = self.chat(messages, response_format=schema, **kwargs)
         return response_format.model_validate_json(response.text)
+
+    def _claude_parsed(
+        self,
+        messages: list[ChatMessage],
+        response_format: type[BaseModel],
+        **kwargs: Any,
+    ) -> BaseModel:
+        """A plain Claude name's structured answer, as gaik's Claude connector gets it.
+
+        Claude gets the strict schema: every object closed, the bounds it cannot
+        carry stated in the descriptions. An answer that breaks only such a bound
+        on a field marked ``FIT_TO_BOUNDS`` is fitted to it; one cut off at the
+        output limit is an error. A schema Claude refuses in strict form is sent
+        once more as it is.
+        """
+        name = response_format.__name__
+        schema = response_format.model_json_schema()
+
+        def ask(sent: dict, strict: bool) -> ChatResponse:
+            json_schema = {"name": name, "schema": sent, "strict": strict}
+            return self.chat(
+                messages,
+                response_format={"type": "json_schema", "json_schema": json_schema},
+                **kwargs,
+            )
+
+        strict = True
+        try:
+            response = ask(_strict_schema(schema), True)
+        except litellm.BadRequestError as error:
+            message = str(getattr(error, "message", error)).lower()
+            if "strict" not in message and "schema" not in message:
+                raise
+            strict = False
+            response = ask(schema, False)
+        choice = response.raw.choices[0]
+        if getattr(choice, "finish_reason", None) == "length":
+            raise ValueError(
+                f"Claude's answer for '{name}' was cut off at the output limit; "
+                "raise max_tokens or ANTHROPIC_MAX_TOKENS."
+            )
+        try:
+            data = json.loads(response.text)
+        except ValueError as error:
+            raise ValueError(f"Claude did not answer with '{name}'.") from error
+        try:
+            return response_format.model_validate(data)
+        except ValidationError as error:
+            # The model saw the dropped bounds only as words in the descriptions.
+            fitted = _within_dropped_bounds(response_format, error, data) if strict else None
+            if fitted is None:
+                raise
+            data, changed = fitted
+            result = response_format.model_validate(data)
+            logger.warning(
+                "Claude's answer for '%s' broke bounds its strict schema could not hold; "
+                "fitted to them: %s",
+                name,
+                ", ".join(changed),
+            )
+            return result
 
     def chat_stream(self, messages: list[ChatMessage], **kwargs: Any) -> Iterator[str]:
         options = self._options(kwargs)
