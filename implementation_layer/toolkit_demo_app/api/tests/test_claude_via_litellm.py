@@ -159,3 +159,22 @@ def test_the_foundry_claude_judge_runs_through_litellm(monkeypatch):
     assert seen["config"]["provider"] == "litellm"
     assert seen["config"]["litellm_provider"] == "azure_ai"
     assert seen["model"] == "claude-sonnet-5-5"
+
+
+def test_the_anthropic_base_url_host_is_trusted_as_the_claude_connector_trusts_it(monkeypatch):
+    pytest.importorskip("litellm")
+    from gaik.software_components.llm.factory import create_llm_client
+
+    monkeypatch.delenv("GAIK_ALLOWED_ENDPOINT_HOSTS", raising=False)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "a-key")
+    monkeypatch.setenv("ANTHROPIC_BASE_URL", "https://proxy.example.org")
+
+    client = create_llm_client(litellm_config("anthropic", "claude-opus-5-5"))
+
+    assert client.model == "claude-opus-5-5"
+
+
+def test_without_anthropic_base_url_no_other_host_is_allowed(monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "a-key")
+
+    assert litellm_config("anthropic", "claude-opus-5-5")["allowed_endpoint_hosts"] is None
