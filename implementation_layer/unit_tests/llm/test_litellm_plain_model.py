@@ -179,3 +179,41 @@ def test_a_non_gemini_model_on_vertex_keeps_litellms_own_schema_handling(monkeyp
     provider.chat_parsed(USER, _Receipt)
 
     assert seen[0]["response_format"] is _Receipt
+
+
+def test_a_vertex_model_litellm_would_move_to_another_region_is_refused(monkeypatch):
+    from gaik.software_components.endpoints import EndpointNotAllowedError
+
+    monkeypatch.setitem(
+        litellm_provider.litellm.model_cost,
+        "vertex_ai/us-only-test",
+        {"supported_regions": ["us-central1"]},
+    )
+
+    with pytest.raises(EndpointNotAllowedError, match="us-central1"):
+        LiteLLMProvider(
+            {"model": "us-only-test", "litellm_provider": "vertex_ai", "vertex_location": "eu"}
+        )
+
+
+def test_a_call_time_vertex_model_that_would_move_is_refused(monkeypatch, calls):
+    from gaik.software_components.endpoints import EndpointNotAllowedError
+
+    monkeypatch.setitem(
+        litellm_provider.litellm.model_cost,
+        "vertex_ai/us-only-test",
+        {"supported_regions": ["us-central1"]},
+    )
+    provider = LiteLLMProvider(
+        {"model": "gemini-test", "litellm_provider": "vertex_ai", "vertex_location": "eu"}
+    )
+
+    with pytest.raises(EndpointNotAllowedError):
+        provider.chat(USER, model="vertex_ai/us-only-test")
+    assert calls == []
+
+
+@pytest.mark.parametrize("model", ["gemini-4-argon", "gemini-4-carbon"])
+def test_the_demos_gemini_models_stay_in_the_eu(model):
+    # LiteLLM's bundled price list gives them no supported_regions that would move them.
+    LiteLLMProvider({"model": model, "litellm_provider": "vertex_ai", "vertex_location": "eu"})
