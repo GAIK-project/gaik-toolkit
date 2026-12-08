@@ -24,6 +24,13 @@ from gaik.software_components.llm.base import (
     UsageCounter,
 )
 from gaik.software_components.llm.blocked import blocked_request_error, check_openai_choice
+from gaik.software_components.llm.claude_options import (
+    _NO_SAMPLING_MODELS,
+    _SAMPLING_KEYS,
+    DEFAULT_MAX_TOKENS,
+    _accepts_effort,
+    _is_family,
+)
 from gaik.software_components.llm.content import image_data
 from gaik.software_components.llm.gemini_schema import gemini_schema
 from gaik.software_components.llm.parameters import normalize_chat_kwargs
@@ -31,6 +38,39 @@ from gaik.software_components.llm.retries import with_retries
 
 # LiteLLM's services for Gemini models: Vertex AI and the Gemini API.
 _GEMINI_SERVICES = frozenset({"vertex_ai", "gemini"})
+# LiteLLM's services for Claude: the Anthropic API and Microsoft Foundry.
+_CLAUDE_SERVICES = frozenset({"anthropic", "azure_ai"})
+
+
+def _claude_options(model: str, options: dict[str, Any], config: dict) -> dict[str, Any]:
+    """The options gaik's Claude connector sends, for a plain Claude name.
+
+    The effort goes as ``output_config.effort`` to a model that takes that level
+    and is dropped for any other: LiteLLM's ``reasoning_effort`` would also turn
+    on thinking, which the Claude connector never does. Sampling options are
+    dropped for the models that refuse them, one token limit becomes
+    ``max_tokens``, and without one the config's ``max_tokens`` or 16000 applies,
+    not LiteLLM's default of the model's whole output limit.
+    """
+    options = dict(options)
+    effort = options.pop("reasoning_effort", None)
+    if _accepts_effort(model, effort):
+        options["output_config"] = {**(options.get("output_config") or {}), "effort": effort}
+    if _is_family(model, _NO_SAMPLING_MODELS):
+        for key in _SAMPLING_KEYS:
+            options.pop(key, None)
+    token_keys = [
+        key
+        for key in ("max_tokens", "max_completion_tokens", "max_output_tokens")
+        if key in options
+    ]
+    if len(token_keys) > 1:
+        raise ValueError("Use only one token limit: " + ", ".join(token_keys))
+    if token_keys:
+        options["max_tokens"] = options.pop(token_keys[0])
+    else:
+        options["max_tokens"] = config.get("max_tokens") or DEFAULT_MAX_TOKENS
+    return options
 
 
 def _inline_images(messages: list[ChatMessage]) -> list[ChatMessage]:
@@ -141,6 +181,15 @@ class LiteLLMProvider:
             and model.startswith("gemini")
         )
 
+    def _is_claude(self, model: str) -> bool:
+        """A plain Claude name, which stands in for gaik's Claude connector. A
+        prefixed model keeps LiteLLM's own handling."""
+        return (
+            "/" not in model
+            and self.litellm_provider in _CLAUDE_SERVICES
+            and model.startswith("claude")
+        )
+
     def _options(self, kwargs: dict[str, Any], *, chat: bool = True) -> dict[str, Any]:
         options = {}
         for source, target in (
@@ -171,6 +220,8 @@ class LiteLLMProvider:
         if chat:
             model = options.get("model", self.model)
             options = normalize_chat_kwargs(model, options, config=self._config)
+            if self._is_claude(str(model)):
+                options = _claude_options(str(model), options, self._config)
         return options
 
     def _completion(self, messages: list[ChatMessage], options: dict[str, Any]) -> tuple[str, Any]:
@@ -196,7 +247,10 @@ class LiteLLMProvider:
 
     def chat(self, messages: list[ChatMessage], **kwargs: Any) -> ChatResponse:
         options = self._options(kwargs)
-        record_request(options)
+        effort = options.get("reasoning_effort") or (options.get("output_config") or {}).get(
+            "effort"
+        )
+        record_request({**options, "reasoning_effort": effort})
         model, response = self._completion(messages, options)
         usage = (
             {k: v for k, v in response.usage.model_dump().items() if isinstance(v, int)}
