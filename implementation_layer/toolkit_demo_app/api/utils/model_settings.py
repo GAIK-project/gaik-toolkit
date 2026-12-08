@@ -683,6 +683,7 @@ def _claude_litellm_config(provider: str, service: str, model: str) -> dict:
     from gaik.software_components.llm import get_llm_config
 
     own = get_llm_config(provider, model=model)
+    env_url = os.getenv("ANTHROPIC_BASE_URL", "").strip()
     overrides: dict = {
         "model": model,
         "litellm_provider": service,
@@ -690,9 +691,10 @@ def _claude_litellm_config(provider: str, service: str, model: str) -> dict:
         "api_key": own["api_key"],
         # Always named, so gaik checks the address the key goes to: LiteLLM would
         # otherwise read ANTHROPIC_API_BASE or ANTHROPIC_BASE_URL itself, unchecked.
-        "base_url": own.get("base_url")
-        or os.getenv("ANTHROPIC_BASE_URL", "").strip()
-        or ANTHROPIC_URL,
+        "base_url": env_url or ANTHROPIC_URL,
+        # The host the deployment set in ANTHROPIC_BASE_URL is trusted, as gaik's
+        # Claude connector trusts it; LiteLLM's check knows only LITELLM_BASE_URL.
+        "allowed_endpoint_hosts": [env_url] if env_url else None,
         "api_version": None,
         "max_tokens": own.get("max_tokens"),
         # Claude has no embeddings, as through gaik's Claude connector.
