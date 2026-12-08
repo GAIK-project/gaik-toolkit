@@ -179,6 +179,9 @@ class LiteLLMProvider:
         model = kwargs.pop("model", self.embedding_model)
         if not model:
             raise ValueError("LiteLLM embeddings require an explicit embedding_model")
-        response = litellm.embedding(model=model, input=texts, **self._options(kwargs, chat=False))
+        options = self._options(kwargs, chat=False)
+        if "/" not in model and self.litellm_provider:
+            options.setdefault("custom_llm_provider", self.litellm_provider)
+        response = litellm.embedding(model=model, input=texts, **options)
         record_response(response)
         return [item["embedding"] for item in sorted(response.data, key=lambda item: item["index"])]

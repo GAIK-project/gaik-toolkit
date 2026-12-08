@@ -121,3 +121,44 @@ def test_other_services_get_the_pydantic_model_as_before(monkeypatch):
     LiteLLMProvider({"model": "azure/gpt-test", "api_key": "k"}).chat_parsed(USER, _Receipt)
 
     assert seen[0]["response_format"] is _Receipt
+
+
+def _embedding_calls(monkeypatch):
+    seen: list[dict] = []
+
+    def embedding(**kwargs):
+        seen.append(kwargs)
+        return SimpleNamespace(data=[{"index": 0, "embedding": [0.5]}])
+
+    monkeypatch.setattr(litellm_provider.litellm, "embedding", embedding)
+    return seen
+
+
+def test_a_plain_embedding_model_goes_to_the_named_service(monkeypatch):
+    seen = _embedding_calls(monkeypatch)
+    provider = LiteLLMProvider(
+        {
+            "model": "gemini-test",
+            "litellm_provider": "vertex_ai",
+            "embedding_model": "gemini-embedding-001",
+        }
+    )
+
+    assert provider.embed(["hi"]) == [[0.5]]
+    assert seen[0]["model"] == "gemini-embedding-001"
+    assert seen[0]["custom_llm_provider"] == "vertex_ai"
+
+
+def test_a_prefixed_embedding_model_names_its_own_service(monkeypatch):
+    seen = _embedding_calls(monkeypatch)
+    provider = LiteLLMProvider(
+        {
+            "model": "gemini-test",
+            "litellm_provider": "vertex_ai",
+            "embedding_model": "vertex_ai/gemini-embedding-001",
+        }
+    )
+
+    provider.embed(["hi"])
+
+    assert "custom_llm_provider" not in seen[0]
