@@ -622,7 +622,7 @@ def get_request_api_config() -> dict | None:
             return None
         from gaik.software_components.llm import get_llm_config
 
-        return get_llm_config(
+        return litellm_config(chosen.provider, chosen.model) or get_llm_config(
             chosen.provider, model=chosen.model, **region_overrides(chosen.provider)
         )
     from gaik.software_components.llm import get_llm_config
