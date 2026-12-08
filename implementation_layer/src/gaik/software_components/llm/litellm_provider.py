@@ -95,6 +95,15 @@ class LiteLLMProvider:
         """The LiteLLM service a model goes to: its prefix, else ``litellm_provider``."""
         return model.split("/", 1)[0] if "/" in model else str(self.litellm_provider)
 
+    def _is_gemini(self, model: str) -> bool:
+        """A plain Gemini name, which stands in for gaik's Google connector. A
+        prefixed model keeps LiteLLM's own handling."""
+        return (
+            "/" not in model
+            and self.litellm_provider in _GEMINI_SERVICES
+            and model.startswith("gemini")
+        )
+
     def _options(self, kwargs: dict[str, Any], *, chat: bool = True) -> dict[str, Any]:
         options = {}
         for source, target in (
@@ -172,11 +181,7 @@ class LiteLLMProvider:
     ) -> BaseModel:
         schema: Any = response_format
         model = str(kwargs.get("model", self.model))
-        if (
-            "/" not in model
-            and self.litellm_provider in _GEMINI_SERVICES
-            and model.startswith("gemini")
-        ):
+        if self._is_gemini(model):
             # A plain Gemini name stands in for gaik's Google connector, so it gets
             # the schema that connector sends: no $defs, titles or
             # additionalProperties. A prefixed model keeps LiteLLM's own handling.
