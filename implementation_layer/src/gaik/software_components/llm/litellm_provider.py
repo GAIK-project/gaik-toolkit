@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 from collections.abc import Iterator
 from typing import Any
 
@@ -23,11 +24,34 @@ from gaik.software_components.llm.base import (
     UsageCounter,
 )
 from gaik.software_components.llm.blocked import blocked_request_error, check_openai_choice
+from gaik.software_components.llm.content import image_data
 from gaik.software_components.llm.gemini_schema import gemini_schema
 from gaik.software_components.llm.parameters import normalize_chat_kwargs
 
 # LiteLLM's services for Gemini models: Vertex AI and the Gemini API.
 _GEMINI_SERVICES = frozenset({"vertex_ai", "gemini"})
+
+
+def _inline_images(messages: list[ChatMessage]) -> list[ChatMessage]:
+    """Image parts as gaik's own Google connector takes them: a base64 data URL
+    only, so LiteLLM fetches no URL for the caller, without the metadata the file
+    carries besides the pixels (``content.image_data``)."""
+    result = []
+    for message in messages:
+        content = message.get("content")
+        if isinstance(content, list):
+            parts = []
+            for part in content:
+                if isinstance(part, dict) and part.get("type") == "image_url":
+                    mime_type, data = image_data(part)
+                    image = part.get("image_url")
+                    url = f"data:{mime_type};base64,{base64.b64encode(data).decode('ascii')}"
+                    image = {**image, "url": url} if isinstance(image, dict) else {"url": url}
+                    part = {**part, "image_url": image}
+                parts.append(part)
+            message = {**message, "content": parts}
+        result.append(message)
+    return result
 
 
 def _check_vertex_location(model: str, location: str) -> None:
@@ -145,6 +169,8 @@ class LiteLLMProvider:
         if "/" not in model and self.litellm_provider:
             # A prefixed model names its own service, so only a plain one gets this.
             options.setdefault("custom_llm_provider", self.litellm_provider)
+        if self._is_gemini(str(model)):
+            messages = _inline_images(messages)
         try:
             return model, litellm.completion(model=model, messages=messages, **options)
         except Exception as error:
