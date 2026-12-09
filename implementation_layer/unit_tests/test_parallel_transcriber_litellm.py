@@ -137,3 +137,21 @@ def test_with_retry_retries_what_may_pass(monkeypatch, error, tries):
 def test_a_litellm_config_without_a_transcription_model_is_refused():
     with pytest.raises(ValueError, match="LITELLM_TRANSCRIPTION_MODEL"):
         ParallelTranscriber(CONFIG, TranscriptionConfig())
+
+
+def test_an_sdk_server_error_keeps_the_sdks_own_retries(monkeypatch):
+    """The OpenAI SDK retries a 5xx itself; with_retry adds no rounds on top."""
+    import httpx
+    import openai
+
+    monkeypatch.setattr("time.sleep", lambda _: None)
+    calls: list[int] = []
+    response = httpx.Response(500, request=httpx.Request("POST", "https://api.openai.com"))
+
+    def call():
+        calls.append(1)
+        raise openai.InternalServerError("server error", response=response, body=None)
+
+    with pytest.raises(openai.InternalServerError):
+        with_retry(call, max_retries=2, base_delay=0, max_429_retries=2)
+    assert len(calls) == 1
