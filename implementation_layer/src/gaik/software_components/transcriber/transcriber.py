@@ -35,6 +35,7 @@ from gaik.software_components.input_limits import (
     check_not_media_list,
     media_input_args,
 )
+from gaik.software_components.llm.audio import transcription_usage
 from gaik.software_components.llm.base import UsageCounter
 from gaik.software_components.llm.factory import assert_openai_or_azure
 from gaik.software_components.llm.providers import resolve_provider
@@ -138,20 +139,7 @@ def _audio_provider(api_config: dict) -> str:
     return provider
 
 
-def _transcription_usage(response) -> dict[str, int]:
-    """The usage of one transcription response, in chat-style token keys."""
-    usage = response.usage
-    if usage is None:
-        return {}
-    if usage.type == "tokens":
-        return {
-            "prompt_tokens": usage.input_tokens,
-            "completion_tokens": usage.output_tokens,
-            "total_tokens": usage.total_tokens,
-        }
-    if usage.type == "duration":
-        return {"audio_seconds": math.ceil(usage.seconds)}
-    raise ValueError(f"Unknown transcription usage type {usage.type!r}")
+_transcription_usage = transcription_usage
 
 
 # The path the SDK adds itself, at the end of an Azure endpoint's path.
