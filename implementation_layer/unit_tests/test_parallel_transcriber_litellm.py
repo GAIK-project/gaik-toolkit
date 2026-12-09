@@ -14,6 +14,7 @@ from gaik.software_components.parallel_transcriber import (  # noqa: E402
     TranscriptionConfig,
     TranscriptionModel,
 )
+from gaik.software_components.parallel_transcriber._retry import with_retry  # noqa: E402
 
 CONFIG = {
     "provider": "litellm",
@@ -103,3 +104,31 @@ def test_a_busy_litellm_answer_is_retried(tmp_path, requests, monkeypatch):
 def test_diarize_refuses_a_litellm_config():
     with pytest.raises(ValueError, match="azure config"):
         ParallelTranscriber(CONFIG, TranscriptionConfig(model=TranscriptionModel.GPT4O_DIARIZE))
+
+
+@pytest.mark.parametrize(
+    ("error", "tries"),
+    [
+        ("InternalServerError", 2),
+        ("ServiceUnavailableError", 2),
+        ("RateLimitError", 2),
+        ("BadRequestError", 1),
+    ],
+)
+def test_with_retry_retries_what_may_pass(monkeypatch, error, tries):
+    monkeypatch.setattr("time.sleep", lambda _: None)
+    calls: list[int] = []
+    cls = getattr(litellm_provider.litellm, error)
+
+    def call():
+        calls.append(1)
+        if len(calls) == 1:
+            raise cls(message="m", model="whisper", llm_provider="azure")
+        return "ok"
+
+    if tries == 1:
+        with pytest.raises(cls):
+            with_retry(call, max_retries=2, base_delay=0, max_429_retries=2)
+    else:
+        assert with_retry(call, max_retries=2, base_delay=0, max_429_retries=2) == "ok"
+    assert len(calls) == tries
