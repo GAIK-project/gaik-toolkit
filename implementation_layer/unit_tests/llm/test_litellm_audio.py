@@ -259,3 +259,69 @@ def test_a_key_passed_with_the_call_is_sent(requests_sent):
 
     (request,) = requests_sent
     assert request.headers["authorization"] == "Bearer call-key"
+
+
+def _embedding_reply(self, request, **kwargs):
+    body = {
+        "object": "list",
+        "data": [{"object": "embedding", "index": 0, "embedding": [0.1]}],
+        "model": "m",
+        "usage": {"prompt_tokens": 1, "total_tokens": 1},
+    }
+    return httpx.Response(200, json=body, request=request)
+
+
+AZURE_PREFIXED_CHAT = {
+    "provider": "litellm",
+    "model": "azure/gpt-4o",
+    "api_key": "CONFIG-SECRET",
+    "base_url": "https://res1.openai.azure.com",
+    "api_version": "2025-03-01-preview",
+}
+
+
+@pytest.mark.parametrize(
+    ("config", "embedding_model"),
+    [
+        (ANTHROPIC_CHAT, "openai/text-embedding-3-small"),
+        # A plain name without litellm_provider: the service LiteLLM picks, OpenAI.
+        (AZURE_PREFIXED_CHAT, "text-embedding-3-small"),
+    ],
+)
+def test_an_embedding_model_on_another_service_gets_none_of_the_configs_settings(
+    monkeypatch, requests_sent, config, embedding_model
+):
+    sent: list[httpx.Request] = []
+    monkeypatch.setattr(
+        httpx.Client, "send", lambda self, r, **kw: sent.append(r) or _embedding_reply(self, r)
+    )
+    client = create_llm_client({**config, "embedding_model": embedding_model})
+
+    client.embed(["hei"])
+
+    (request,) = sent
+    assert (request.url.host, request.headers["authorization"]) == (
+        "api.openai.com",
+        "Bearer env-openai",
+    )
+    assert not _carries(request, "CONFIG-SECRET")
+
+
+def test_a_plain_embedding_model_on_the_chat_models_service_keeps_its_key(
+    monkeypatch, requests_sent
+):
+    sent: list[httpx.Request] = []
+    monkeypatch.setattr(
+        httpx.Client, "send", lambda self, r, **kw: sent.append(r) or _embedding_reply(self, r)
+    )
+    config = {
+        "provider": "litellm",
+        "model": "openai/gpt-4o",
+        "api_key": "config-openai",
+        "embedding_model": "text-embedding-3-small",
+    }
+
+    create_llm_client(config).embed(["hei"])
+
+    (request,) = sent
+    assert request.headers["authorization"] == "Bearer config-openai"
