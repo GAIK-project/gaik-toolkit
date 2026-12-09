@@ -93,7 +93,7 @@ A legacy dict with neither `provider` nor `use_azure`, such as `{"api_key": key,
 
 The Google SDK adapter supports the direct Gemini API and Vertex AI. Vertex accepts application-default credentials (including a `GOOGLE_APPLICATION_CREDENTIALS` file), a `credentials` object, or service-account data via `service_account_json` (`GOOGLE_SERVICE_ACCOUNT_JSON`, inline JSON or a file path). Choose a region where your model is served.
 
-LiteLLM is opt-in: `get_llm_config("litellm", model="azure/gpt-6-luna", api_key=key, base_url=endpoint, api_version=version)`. It uses the same component interface and passes credentials per request. `LITELLM_API_KEY`, `LITELLM_BASE_URL`, `LITELLM_API_VERSION`, and `LITELLM_EMBEDDING_MODEL` are optional environment defaults. Select a provider-prefixed embedding model separately when needed. To keep a plain model name, name the LiteLLM service in `litellm_provider`: `get_llm_config("litellm", model="gemini-2.5-flash", litellm_provider="vertex_ai", vertex_project=project, vertex_location="eu")`. A prefixed model still names its own service. A plain Claude name with `litellm_provider="anthropic"`, or `"azure_ai"` for Claude on Microsoft Foundry with `base_url="https://<resource>.services.ai.azure.com"`, gets the requests the `anthropic` adapter sends: the effort as `output_config.effort` (never thinking), no sampling options on the models that refuse them, an output limit of `max_tokens` or 16000, and the strict structured-output schema. `providers.LITELLM_CLAUDE` says the installed gaik does this.
+LiteLLM is opt-in: `get_llm_config("litellm", model="azure/gpt-6-luna", api_key=key, base_url=endpoint, api_version=version)`. It uses the same component interface and passes credentials per request. `LITELLM_API_KEY`, `LITELLM_BASE_URL`, `LITELLM_API_VERSION`, `LITELLM_EMBEDDING_MODEL`, `LITELLM_TRANSCRIPTION_MODEL` and `LITELLM_SPEECH_MODEL` are optional environment defaults. Select a provider-prefixed embedding model separately when needed. To keep a plain model name, name the LiteLLM service in `litellm_provider`: `get_llm_config("litellm", model="gemini-2.5-flash", litellm_provider="vertex_ai", vertex_project=project, vertex_location="eu")`. A prefixed model still names its own service. A plain Claude name with `litellm_provider="anthropic"`, or `"azure_ai"` for Claude on Microsoft Foundry with `base_url="https://<resource>.services.ai.azure.com"`, gets the requests the `anthropic` adapter sends: the effort as `output_config.effort` (never thinking), no sampling options on the models that refuse them, an output limit of `max_tokens` or 16000, and the strict structured-output schema. `providers.LITELLM_CLAUDE` says the installed gaik does this.
 
 ### Environment variables and `.env`
 
@@ -170,6 +170,8 @@ Anything else raises `EndpointNotAllowedError` (a `ValueError`), whose message n
 | `chat_parsed(messages, response_format, **kwargs)` | An instance of the Pydantic `response_format` | OpenAI-compatible servers must support the structured-output request |
 | `chat_stream(messages, **kwargs)` | `Iterator[str]` of text deltas | Requires streaming support |
 | `embed(texts, **kwargs)` | `list[list[float]]` | Requires a separate supported embedding model; Anthropic raises `NotImplementedError` |
+| `transcribe(file, **kwargs)` | `Transcript(text, model, provider, raw, usage)` | LiteLLM only; `model`, else the config's `transcription_model`; `language`, `prompt`, `response_format` |
+| `speech(text, *, voice, **kwargs)` | Audio bytes | LiteLLM only; `model`, else the config's `speech_model`; `response_format` (`mp3`), `speed`, `instructions` |
 
 ## Component support
 
@@ -182,7 +184,7 @@ Anything else raises `EndpointNotAllowedError` (a `ValueError`), whose message n
 | PostgresAgent, TabularAgent | Yes | Yes | Yes | Requires structured output |
 | Embedder | Yes | No | Yes | Requires an embedding model |
 | VisionParser | Yes | Requires vision model | Requires vision model | Requires a vision model and image input support |
-| Transcriber, ParallelTranscriber, TextToSpeech | Yes | No | No | Not supported by this provider path |
+| Transcriber, ParallelTranscriber, TextToSpeech | Yes | No | No | Not supported by this provider path; LiteLLM with an audio model (below) |
 
 Every “Yes” also requires a model or Azure deployment that supports the operation. With the optional LiteLLM backend, support follows the model it routes to. For Google embeddings, the default is `gemini-embedding-001`; match your vector store dimensions to the returned vectors. Use the same embedding model for documents and queries.
 
@@ -212,7 +214,7 @@ Report generation accepts runtime configs under `writer_options["api_config"]` a
 
 ### Audio
 
-The audio components use the toolkit's OpenAI/Azure audio clients. Aitta and native Anthropic/Google configurations are rejected. Pointing a chat client at Gemini's OpenAI-compatible endpoint does not enable OpenAI transcription or speech endpoints. A workflow that uses Gemini or Aitta for text and OpenAI/Azure for audio needs separate configs and credentials for those services.
+The audio components use the toolkit's OpenAI/Azure audio clients, or gaik's LiteLLM connector with a LiteLLM config: `get_llm_config("litellm", model="gpt-4o", litellm_provider="azure", transcription_model="whisper", speech_model="gpt-4o-mini-tts", ...)`. `Transcriber` and `ParallelTranscriber` (the Whisper backend, SRT or JSON) then send each request through `transcribe`, and `TextToSpeech` through `speech`; `ParallelTranscriber`'s `GPT4O_DIARIZE` posts to Azure itself and needs an `azure` config. Aitta and native Anthropic/Google configurations are rejected. Pointing a chat client at Gemini's OpenAI-compatible endpoint does not enable OpenAI transcription or speech endpoints. A workflow that uses Gemini or Aitta for text and OpenAI/Azure for audio needs separate configs and credentials for those services.
 
 ## Helpers for component authors
 

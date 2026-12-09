@@ -47,7 +47,7 @@ except InputLimitError as error:
 
 ### Transcriber
 
-The Transcriber converts spoken audio or video recordings into written text. It uses an OpenAI or Azure OpenAI speech-to-text model (`gpt-4o-transcribe` by default, or `whisper-1`) or a local Whisper server (`whisper_local`) and optionally applies a GPT-based post-processing step (the Transcript Enhancer below) to fix transcription errors in the raw output — misspellings, inconsistent terms, and split or merged words — without rewriting it. It handles long recordings automatically through chunked processing, making it suitable for real-world audio captured in noisy or uncontrolled environments.
+The Transcriber converts spoken audio or video recordings into written text. It uses an OpenAI or Azure OpenAI speech-to-text model (`gpt-4o-transcribe` by default, or `whisper-1`), the `transcription_model` of a LiteLLM config, or a local Whisper server (`whisper_local`) and optionally applies a GPT-based post-processing step (the Transcript Enhancer below) to fix transcription errors in the raw output — misspellings, inconsistent terms, and split or merged words — without rewriting it. It handles long recordings automatically through chunked processing, making it suitable for real-world audio captured in noisy or uncontrolled environments.
 
 <Mermaid chart={`
 flowchart LR
@@ -407,7 +407,7 @@ flowchart LR
 
 ### Text-to-Speech
 
-The Text-to-Speech component converts written text into spoken audio using OpenAI or Azure OpenAI TTS models. It accepts plain text and returns an audio file in a configurable format, with control over voice, language, speed, and output format. It is useful anywhere a workflow needs to deliver information aurally — generating audio versions of extracted content, reading back structured report summaries, or producing narration for instructional content.
+The Text-to-Speech component converts written text into spoken audio using OpenAI or Azure OpenAI TTS models, or the `speech_model` of a LiteLLM config. It accepts plain text and returns an audio file in a configurable format, with control over voice, language, speed, and output format. It is useful anywhere a workflow needs to deliver information aurally — generating audio versions of extracted content, reading back structured report summaries, or producing narration for instructional content.
 
 <Mermaid chart={`
 flowchart LR
