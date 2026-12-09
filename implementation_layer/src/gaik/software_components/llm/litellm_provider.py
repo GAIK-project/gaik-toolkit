@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 from collections.abc import Iterator
 from typing import Any
 
@@ -9,7 +10,12 @@ import litellm
 from pydantic import BaseModel
 
 from gaik.observability.tracing import record_request, record_response
-from gaik.software_components.endpoints import check_endpoint, log_endpoint
+from gaik.software_components.endpoints import (
+    EndpointNotAllowedError,
+    check_endpoint,
+    log_endpoint,
+    vertex_host,
+)
 from gaik.software_components.llm.base import (
     DEFAULT_MAX_RETRIES,
     DEFAULT_TIMEOUT_SECONDS,
@@ -18,11 +24,77 @@ from gaik.software_components.llm.base import (
     UsageCounter,
 )
 from gaik.software_components.llm.blocked import blocked_request_error, check_openai_choice
+from gaik.software_components.llm.config import VERTEX_DEFAULT_LOCATION, _env
+from gaik.software_components.llm.content import image_data
+from gaik.software_components.llm.gemini_schema import gemini_schema
 from gaik.software_components.llm.parameters import normalize_chat_kwargs
+from gaik.software_components.llm.retries import with_retries
+
+# LiteLLM's services for Gemini models: Vertex AI and the Gemini API.
+_GEMINI_SERVICES = frozenset({"vertex_ai", "gemini"})
+
+
+def _inline_images(messages: list[ChatMessage]) -> list[ChatMessage]:
+    """Image parts as gaik's own Google connector takes them: a base64 data URL
+    only, so LiteLLM fetches no URL for the caller, without the metadata the file
+    carries besides the pixels (``content.image_data``)."""
+    result = []
+    for message in messages:
+        content = message.get("content")
+        if isinstance(content, list):
+            parts = []
+            for part in content:
+                if isinstance(part, dict) and part.get("type") == "image_url":
+                    mime_type, data = image_data(part)
+                    image = part.get("image_url")
+                    url = f"data:{mime_type};base64,{base64.b64encode(data).decode('ascii')}"
+                    image = {**image, "url": url} if isinstance(image, dict) else {"url": url}
+                    part = {**part, "image_url": image}
+                parts.append(part)
+            message = {**message, "content": parts}
+        result.append(message)
+    return result
+
+
+def _send(call, options: dict[str, Any]):
+    """``call(**options)``, retried by gaik rather than by LiteLLM.
+
+    LiteLLM's ``num_retries`` resends at once and resends refused requests (400,
+    401) too. gaik retries only what may pass (429, 5xx, a timeout, a lost
+    connection) and waits 1, 2, 4 ... seconds between tries, as the providers' own
+    SDKs back off.
+    """
+    retries = options.pop("num_retries", DEFAULT_MAX_RETRIES)
+    return with_retries(lambda: call(**options, num_retries=0), tries=int(retries) + 1)
+
+
+def _check_vertex_location(model: str, location: str) -> None:
+    """Refuse a Vertex AI request LiteLLM would send to another location.
+
+    LiteLLM swaps a named location for the first of a model's ``supported_regions``
+    in its price list when the location is not among them, with only a warning.
+    gaik uses a named location as given, as its Google connector does, so such a
+    request is an error here instead of leaving the region.
+    """
+    try:
+        from litellm.llms.vertex_ai.vertex_llm_base import VertexBase
+    except ImportError:  # A LiteLLM without the lookup does not swap locations.
+        return
+    name = model.split("/", 1)[1] if model.startswith("vertex_ai/") else model
+    used = VertexBase.get_vertex_region(location, name)
+    if used != location:
+        raise EndpointNotAllowedError(
+            f"LiteLLM would send {name} to Vertex AI location '{used}', not the "
+            f"'{location}' named; name a location the model is served in"
+        )
 
 
 class LiteLLMProvider:
     """Use explicit LiteLLM model IDs such as ``azure/gpt-6-luna``.
+
+    A plain model name works too when ``litellm_provider`` names the service, for
+    example ``{"model": "gemini-2.5-flash", "litellm_provider": "vertex_ai"}``, so a
+    caller can keep showing and comparing the name it already uses.
 
     Credentials and options are scoped to each request. This adapter does not
     modify LiteLLM globals, environment variables, callbacks, or logging.
@@ -32,9 +104,23 @@ class LiteLLMProvider:
 
     def __init__(self, config: dict):
         self.model = config.get("model", "")
-        if not self.model or "/" not in self.model:
-            raise ValueError("LiteLLM requires a provider-prefixed model, e.g. azure/gpt-6-luna")
+        self.litellm_provider = config.get("litellm_provider") or None
+        if not self.model or ("/" not in self.model and not self.litellm_provider):
+            raise ValueError(
+                "LiteLLM requires a provider-prefixed model, e.g. azure/gpt-6-luna, "
+                "or a plain model with litellm_provider, e.g. vertex_ai"
+            )
         self.embedding_model = config.get("embedding_model", "")
+        config = dict(config)
+        if (
+            self._is_gemini(self.model)
+            and self.litellm_provider == "vertex_ai"
+            and not config.get("vertex_location")
+            and not config.get("base_url")
+        ):
+            # LiteLLM's own default is us-central1. The Google connector reads
+            # GOOGLE_CLOUD_LOCATION and else stays in the EU, and so does this one.
+            config["vertex_location"] = _env("GOOGLE_CLOUD_LOCATION") or VERTEX_DEFAULT_LOCATION
         if config.get("base_url"):
             host = check_endpoint(
                 config["base_url"],
@@ -42,12 +128,29 @@ class LiteLLMProvider:
                 allowed_hosts=config.get("allowed_endpoint_hosts"),
                 what="base_url",
             )
+        elif self._service(self.model) == "vertex_ai" and config.get("vertex_location"):
+            # The host LiteLLM builds from the location, so the log names the region.
+            host = vertex_host(str(config["vertex_location"]))
+            _check_vertex_location(self.model, str(config["vertex_location"]))
         else:
-            host = f"default for {self.model.split('/', 1)[0]}"
+            host = f"default for {self._service(self.model)}"
         log_endpoint("litellm", host)
         self._config = dict(config)
         self.raw = litellm
         self.usage = UsageCounter()
+
+    def _service(self, model: str) -> str:
+        """The LiteLLM service a model goes to: its prefix, else ``litellm_provider``."""
+        return model.split("/", 1)[0] if "/" in model else str(self.litellm_provider)
+
+    def _is_gemini(self, model: str) -> bool:
+        """A plain Gemini name, which stands in for gaik's Google connector. A
+        prefixed model keeps LiteLLM's own handling."""
+        return (
+            "/" not in model
+            and self.litellm_provider in _GEMINI_SERVICES
+            and model.startswith("gemini")
+        )
 
     def _options(self, kwargs: dict[str, Any], *, chat: bool = True) -> dict[str, Any]:
         options = {}
@@ -79,14 +182,27 @@ class LiteLLMProvider:
         if chat:
             model = options.get("model", self.model)
             options = normalize_chat_kwargs(model, options, config=self._config)
+            if self._is_gemini(str(model)):
+                # The Google connector drops OpenAI's reasoning option. LiteLLM would
+                # make it a thinking budget, and refuses xhigh and max.
+                options.pop("reasoning_effort", None)
         return options
 
     def _completion(self, messages: list[ChatMessage], options: dict[str, Any]) -> tuple[str, Any]:
         """The model and ``litellm.completion``'s response, with a content-filter
         refusal raised as ContentBlockedError."""
         model = options.pop("model", self.model)
+        if self._service(model) == "vertex_ai" and self._config.get("vertex_location"):
+            _check_vertex_location(model, str(self._config["vertex_location"]))
+        if "/" not in model and self.litellm_provider:
+            # A prefixed model names its own service, so only a plain one gets this.
+            options.setdefault("custom_llm_provider", self.litellm_provider)
+        if self._is_gemini(str(model)):
+            messages = _inline_images(messages)
         try:
-            return model, litellm.completion(model=model, messages=messages, **options)
+            return model, _send(
+                litellm.completion, {**options, "model": model, "messages": messages}
+            )
         except Exception as error:
             blocked = blocked_request_error(error, provider=self.provider, model=model)
             if blocked is not None:
@@ -119,7 +235,20 @@ class LiteLLMProvider:
         response_format: type[BaseModel],
         **kwargs: Any,
     ) -> BaseModel:
-        response = self.chat(messages, response_format=response_format, **kwargs)
+        schema: Any = response_format
+        model = str(kwargs.get("model", self.model))
+        if self._is_gemini(model):
+            # A plain Gemini name stands in for gaik's Google connector, so it gets
+            # the schema that connector sends: no $defs, titles or
+            # additionalProperties. A prefixed model keeps LiteLLM's own handling.
+            schema = {
+                "type": "json_schema",
+                "json_schema": {
+                    "name": response_format.__name__,
+                    "schema": gemini_schema(response_format),
+                },
+            }
+        response = self.chat(messages, response_format=schema, **kwargs)
         return response_format.model_validate_json(response.text)
 
     def chat_stream(self, messages: list[ChatMessage], **kwargs: Any) -> Iterator[str]:
@@ -146,6 +275,11 @@ class LiteLLMProvider:
         model = kwargs.pop("model", self.embedding_model)
         if not model:
             raise ValueError("LiteLLM embeddings require an explicit embedding_model")
-        response = litellm.embedding(model=model, input=texts, **self._options(kwargs, chat=False))
+        options = self._options(kwargs, chat=False)
+        if self._service(model) == "vertex_ai" and self._config.get("vertex_location"):
+            _check_vertex_location(model, str(self._config["vertex_location"]))
+        if "/" not in model and self.litellm_provider:
+            options.setdefault("custom_llm_provider", self.litellm_provider)
+        response = _send(litellm.embedding, {**options, "model": model, "input": texts})
         record_response(response)
         return [item["embedding"] for item in sorted(response.data, key=lambda item: item["index"])]

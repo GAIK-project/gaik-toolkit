@@ -95,7 +95,8 @@ def test_client_options_use_litellm_names_for_chat_and_embeddings(monkeypatch):
 
     for call in calls[:2]:
         assert call["timeout"] == 30.0
-        assert call["num_retries"] == 2
+        # gaik retries the call itself (llm.retries), so LiteLLM is told not to.
+        assert call["num_retries"] == 0
         assert "max_retries" not in call
         assert call["vertex_project"] == "project"
         assert call["vertex_location"] == "europe-north1"

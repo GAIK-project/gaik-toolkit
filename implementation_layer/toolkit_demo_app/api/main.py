@@ -25,6 +25,9 @@ logging.getLogger("gaik.software_components.tabular_agent").setLevel(logging.WAR
 # Load .env.local from toolkit_demo_app folder - must be before other imports
 env_path = Path(__file__).parent.parent / ".env.local"
 load_dotenv(env_path, override=True)
+# LiteLLM (the Gemini models' connector) would fetch its price list from GitHub when
+# first imported; its bundled copy is enough, and the pod makes no outbound call.
+os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")
 
 from fastapi import FastAPI, Request  # noqa: E402, I001
 from fastapi.exception_handlers import http_exception_handler  # noqa: E402

@@ -38,23 +38,34 @@ def test_other_providers_get_nothing_added(provider):
     assert region_overrides(provider) == {}
 
 
-def test_the_server_model_path_names_the_vertex_location(monkeypatch):
-    seen = {}
-
-    def fake_get_llm_config(provider, **overrides):
-        seen.update(provider=provider, **overrides)
-        return {"provider": provider, **overrides}
-
-    import gaik.software_components.llm as llm
-
-    monkeypatch.setattr(llm, "get_llm_config", fake_get_llm_config)
-    chosen = type("Chosen", (), {"provider": "vertex", "model": "gemini-x"})()
+def _request_config_for(chosen_provider: str, model: str = "gemini-x") -> dict:
+    chosen = type("Chosen", (), {"provider": chosen_provider, "model": model})()
     settings_token = model_settings._settings.set(None)
     server_token = model_settings._server_model.set(chosen)
     try:
-        model_settings.get_request_api_config()
+        return model_settings.get_request_api_config()
     finally:
         model_settings._server_model.reset(server_token)
         model_settings._settings.reset(settings_token)
 
-    assert seen["location"] == "eu"
+
+def test_the_server_model_path_sends_vertex_through_litellm_in_the_eu(monkeypatch):
+    monkeypatch.setenv("GOOGLE_PROJECT_ID", "p")
+    monkeypatch.setattr(model_settings, "_litellm_takes_plain_models", lambda: True)
+
+    config = _request_config_for("vertex")
+
+    assert config["provider"] == "litellm"
+    assert config["model"] == "gemini-x"
+    assert config["vertex_location"] == "eu"
+
+
+def test_the_server_model_path_keeps_the_google_connector_with_a_fallback(monkeypatch):
+    monkeypatch.setenv("GOOGLE_PROJECT_ID", "p")
+    monkeypatch.setenv("GOOGLE_CLOUD_LOCATION_FALLBACK", "global")
+
+    config = _request_config_for("vertex")
+
+    assert config["provider"] == "vertex"
+    assert config["location"] == "eu"
+    assert config["location_fallback"] == "global"

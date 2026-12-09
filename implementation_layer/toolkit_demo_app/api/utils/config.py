@@ -20,6 +20,7 @@ from .model_settings import (
     request_model_settings,
     request_reasoning_effort,
     request_server_model,
+    with_litellm,
 )
 
 # File size limits. Audio and video uploads get their own, larger budget: a
@@ -203,7 +204,8 @@ def server_api_config(*, team: bool | None = None):
             fallback = open_model_for(provider)
             if fallback:
                 config = get_llm_config(provider, **{**overrides, "model": fallback})
-        return config
+        # A Gemini model runs through LiteLLM, as a menu pick of it does.
+        return with_litellm(config)
     except ValueError:
         raise HTTPException(503, "The server model provider is not configured correctly.") from None
 

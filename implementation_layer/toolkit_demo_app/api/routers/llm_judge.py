@@ -23,12 +23,14 @@ from pydantic import BaseModel
 try:
     from utils.model_settings import (
         get_request_api_config,
+        menu_provider,
         provider_error_detail,
         request_is_staff,
     )
 except ImportError:
     from api.utils.model_settings import (
         get_request_api_config,
+        menu_provider,
         provider_error_detail,
         request_is_staff,
     )
@@ -128,7 +130,8 @@ def _server_default(provider: JudgeProvider) -> dict | None:
     except HTTPException:
         return None
     wanted = _resolve_provider(provider) if provider in ("openai", "azure") else provider
-    return config if config.get("provider") == wanted and config.get("model") else None
+    # menu_provider: a Gemini server model runs through LiteLLM but is still "google".
+    return config if menu_provider(config) == wanted and config.get("model") else None
 
 
 def _make_judge(provider: JudgeProvider, model: str | None):

@@ -17,6 +17,7 @@ from fastapi import HTTPException
 
 from .model_settings import (
     is_open_model,
+    menu_provider,
     request_is_staff,
     request_model_settings,
     server_models,
@@ -58,7 +59,7 @@ def chat_models() -> list[str]:
     catalogue's models on the same provider (these routes run every step on it)
     and ``DEMO_EXTRA_CHAT_MODELS`` (comma-separated)."""
     config = _server_config()
-    provider, default = config.get("provider"), config.get("model")
+    provider, default = menu_provider(config), config.get("model")
     models = [str(default)] if default else []
     models += [m.model for m in server_models() if m.provider == provider]
     models += _env_list("DEMO_EXTRA_CHAT_MODELS", _EXTRA_CHAT_DEFAULT)
