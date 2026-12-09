@@ -364,19 +364,16 @@ async def test_the_model_list_names_what_the_report_fields_accept(
 
 def test_a_claude_judge_runs_through_foundry(server_env, monkeypatch):
     """The panel's Claude judge: Foundry when the deployment has no Anthropic key, and
-    only the open Claude model outside the team. This is the Claude connector's route,
-    for a gaik whose LiteLLM cannot take Claude; test_claude_via_litellm checks the
-    LiteLLM one."""
+    only the open Claude model outside the team. Through LiteLLM too, as in the API
+    image, where the config's menu provider names Foundry."""
     import gaik.software_components.validators as validators
-    from api.utils import model_settings
-
-    monkeypatch.setattr(model_settings, "_litellm_sends_claude", lambda: False)
 
     built = []
 
     class FakeJudge:
         def __init__(self, *args, config=None, model=None, **kwargs):
-            built.append((config["provider"] if config else kwargs.get("model_provider"), model))
+            provider = settings.menu_provider(config) if config else kwargs.get("model_provider")
+            built.append((provider, model))
 
     monkeypatch.setattr(validators, "LLMJudge", FakeJudge)
     llm_judge._make_judge("anthropic", "claude-haiku-5-5")
