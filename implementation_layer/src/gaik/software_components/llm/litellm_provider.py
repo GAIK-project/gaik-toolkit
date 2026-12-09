@@ -461,7 +461,10 @@ class LiteLLMProvider:
         A value passed with the call is the caller's choice and stays.
         """
         options = self._options(kwargs, chat=False)
-        if "/" in model or self.litellm_provider:
+        if kwargs.get("custom_llm_provider"):
+            # LiteLLM routes by a service named with the call, whatever the model.
+            service = str(kwargs["custom_llm_provider"])
+        elif "/" in model or self.litellm_provider:
             service = self._service(model)
         else:
             # A plain embedding model: the service LiteLLM itself picks for it.
