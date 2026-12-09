@@ -30,6 +30,7 @@ from dataclasses import dataclass
 from dataclasses import field as _dc_field
 from datetime import date, datetime
 from decimal import Decimal
+from types import SimpleNamespace
 from typing import Annotated, Literal, Union, get_args, get_origin
 
 from pydantic import (
@@ -55,7 +56,7 @@ from gaik.observability.tracing import llm_span, provider_of, record_request, re
 
 # Import shared configuration
 from gaik.software_components.config import get_openai_config
-from gaik.software_components.llm.base import ProviderClient
+from gaik.software_components.llm.base import ProviderClient, UsageCounter, usage_since
 from gaik.software_components.llm.blocked import checked_openai
 from gaik.software_components.llm.factory import build_compat_client
 from gaik.software_components.llm.parameters import _accepts_effort_none, normalize_chat_kwargs
@@ -121,9 +122,18 @@ class _ParsedShim:
     that does ``resp.choices[0].message.parsed``.
     """
 
-    def __init__(self, parsed: BaseModel):
+    def __init__(self, parsed: BaseModel, usage: dict[str, int] | None = None):
         self.choices = [_ParsedChoice(parsed)]
-        self.usage = None
+        self.usage = _usage_object(usage) if usage else None
+
+
+def _usage_object(usage: dict[str, int]) -> SimpleNamespace:
+    """``usage`` as the SDK's usage object, which ``openai_usage_to_dict`` reads."""
+    total = usage.get("total_tokens") or sum(
+        usage.get(key, 0)
+        for key in ("prompt_tokens", "input_tokens", "completion_tokens", "output_tokens")
+    )
+    return SimpleNamespace(**{**usage, "total_tokens": total})
 
 
 def _sampling_kwargs(
@@ -202,6 +212,13 @@ def _parse_with(
             else None
         )
         sampling = _sampling_kwargs(temperature, provider_effort)
+        # chat_parsed returns only the model; the client's running count gives the
+        # tokens of this call and its retries. Calls on the same client from other
+        # threads at the same moment would be counted here too.
+        counter = getattr(client, "usage", None)
+        if not isinstance(counter, UsageCounter):
+            counter = None
+        before = counter.snapshot() if counter is not None else None
         parsed = _with_retries(
             lambda: client.chat_parsed(
                 messages=messages,
@@ -210,7 +227,8 @@ def _parse_with(
                 **sampling,
             )
         )
-        return _ParsedShim(parsed)
+        usage = usage_since(before, counter.snapshot()) if counter is not None else None
+        return _ParsedShim(parsed, usage)
     sampling = _sampling_kwargs(temperature, reasoning_effort)
     sampling = normalize_chat_kwargs(model, {"top_p": 1.0, **sampling}, config=config)
     record_request(sampling)
