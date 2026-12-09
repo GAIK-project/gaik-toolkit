@@ -168,3 +168,94 @@ def test_a_plain_audio_model_without_litellm_provider_is_refused():
         client.transcribe(_audio(), model="whisper-1")
     with pytest.raises(ValueError, match="provider-prefixed speech_model"):
         client.speech("hei", voice="alloy", model="gpt-4o-mini-tts")
+
+
+VERTEX_CHAT = {
+    "provider": "litellm",
+    "model": "gemini-2.5-flash",
+    "litellm_provider": "vertex_ai",
+    "vertex_project": "proj",
+    "vertex_location": "eu",
+    "vertex_credentials": '{"private_key": "CONFIG-SECRET"}',
+}
+ANTHROPIC_CHAT = {
+    "provider": "litellm",
+    "model": "claude-haiku-5-5",
+    "litellm_provider": "anthropic",
+    "api_key": "CONFIG-SECRET",
+}
+
+
+@pytest.fixture
+def requests_sent(monkeypatch):
+    """Every HTTP request LiteLLM builds, answered without the network."""
+    sent: list[httpx.Request] = []
+
+    def send(self, request, **kwargs):
+        sent.append(request)
+        if request.url.path.endswith("/transcriptions"):
+            return httpx.Response(200, json={"text": "hei"}, request=request)
+        return httpx.Response(200, content=b"MP3", request=request)
+
+    monkeypatch.setenv("LITELLM_LOCAL_MODEL_COST_MAP", "True")
+    monkeypatch.setenv("AZURE_API_KEY", "env-azure")
+    monkeypatch.setenv("AZURE_API_BASE", "https://env.openai.azure.com")
+    monkeypatch.setenv("AZURE_API_VERSION", "2025-03-01-preview")
+    monkeypatch.setenv("OPENAI_API_KEY", "env-openai")
+    monkeypatch.setattr(httpx.Client, "send", send)
+    return sent
+
+
+def _carries(request: httpx.Request, text: str) -> bool:
+    return (
+        text in str(request.url) or text in str(request.headers) or text.encode() in request.read()
+    )
+
+
+@pytest.mark.parametrize(
+    ("config", "audio_service", "host", "key"),
+    [
+        (VERTEX_CHAT, "azure", "env.openai.azure.com", "env-azure"),
+        (ANTHROPIC_CHAT, "openai", "api.openai.com", "Bearer env-openai"),
+        (AZURE, "openai", "api.openai.com", "Bearer env-openai"),
+    ],
+)
+def test_an_audio_model_on_another_service_gets_none_of_the_configs_settings(
+    requests_sent, config, audio_service, host, key
+):
+    """The request body, address and headers carry only the audio service's own."""
+    model = "whisper" if audio_service == "azure" else "whisper-1"
+    voice_model = "tts" if audio_service == "azure" else "tts-1"
+    config = {
+        **config,
+        "transcription_model": f"{audio_service}/{model}",
+        "speech_model": f"{audio_service}/{voice_model}",
+    }
+    client = create_llm_client(config)
+
+    client.transcribe(_audio())
+    client.speech("hei", voice="alloy")
+
+    assert [request.url.host for request in requests_sent] == [host, host]
+    for request in requests_sent:
+        assert (request.headers.get("api-key") or request.headers.get("authorization")) == key
+        for setting in ("CONFIG-SECRET", "proj", "res1"):
+            assert not _carries(request, setting)
+
+
+def test_an_audio_model_on_the_chat_models_service_keeps_its_settings(requests_sent):
+    client = create_llm_client(AZURE)
+
+    client.transcribe(_audio())
+
+    (request,) = requests_sent
+    assert (request.url.host, request.headers["api-key"]) == ("res1.openai.azure.com", "k")
+
+
+def test_a_key_passed_with_the_call_is_sent(requests_sent):
+    client = create_llm_client({**ANTHROPIC_CHAT, "transcription_model": "openai/whisper-1"})
+
+    client.transcribe(_audio(), api_key="call-key")
+
+    (request,) = requests_sent
+    assert request.headers["authorization"] == "Bearer call-key"
