@@ -61,6 +61,27 @@ _NO_SAMPLING_MODELS = (
 )
 _SAMPLING_KEYS = ("temperature", "top_p", "top_k")
 
+# Models that answer 400 to a forced tool_choice (`tool` or `any`).
+_NO_FORCED_TOOL_MODELS = (
+    "claude-opus-5-5",
+    "claude-sonnet-5-5",
+    "claude-fable-5-1",
+    "claude-mythos-5-1",
+)
+
+# Models that take `strict: true` on a tool. Others get the plain forced tool.
+_STRICT_TOOL_MODELS = (
+    "claude-fable",
+    "claude-mythos",
+    "claude-opus-5",
+    "claude-opus-4-8",
+    "claude-opus-4-5",
+    "claude-opus-4-1",
+    "claude-sonnet-5",
+    "claude-haiku-5",
+    "claude-haiku-4-5",
+)
+
 # Large structured outputs (a report section's facts and quotes) do not fit in
 # 4096 tokens; 16000 stays under the SDK's limit for non-streaming requests.
 DEFAULT_MAX_TOKENS = 16000

@@ -36,8 +36,10 @@ from gaik.software_components.llm.blocked import (
     check_anthropic_response,
 )
 from gaik.software_components.llm.claude_options import (
+    _NO_FORCED_TOOL_MODELS,
     _NO_SAMPLING_MODELS,
     _SAMPLING_KEYS,
+    _STRICT_TOOL_MODELS,
     DEFAULT_MAX_TOKENS,
     _accepts_effort,
     _is_family,
@@ -53,28 +55,6 @@ def _record_request(params: dict[str, Any]) -> None:
     """Report the request's settings to an open gaik span; effort is in ``output_config``."""
     effort = (params.get("output_config") or {}).get("effort")
     record_request({**params, "reasoning_effort": effort})
-
-
-# Models that answer 400 to a forced tool_choice (`tool` or `any`).
-_NO_FORCED_TOOL_MODELS = (
-    "claude-opus-5-5",
-    "claude-sonnet-5-5",
-    "claude-fable-5-1",
-    "claude-mythos-5-1",
-)
-
-# Models that take `strict: true` on a tool. Others get the plain forced tool.
-_STRICT_TOOL_MODELS = (
-    "claude-fable",
-    "claude-mythos",
-    "claude-opus-5",
-    "claude-opus-4-8",
-    "claude-opus-4-5",
-    "claude-opus-4-1",
-    "claude-sonnet-5",
-    "claude-haiku-5",
-    "claude-haiku-4-5",
-)
 
 
 def _is_schema_rejection(error: anthropic.BadRequestError) -> bool:
