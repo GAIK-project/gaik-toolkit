@@ -49,6 +49,10 @@ logger = logging.getLogger(__name__)
 
 # LiteLLM's services for Gemini models: Vertex AI and the Gemini API.
 _GEMINI_SERVICES = frozenset({"vertex_ai", "gemini"})
+# Settings that belong to one service: sent with an audio request only to the
+# service they came for.
+_VERTEX_SETTINGS = ("vertex_project", "vertex_location", "vertex_credentials")
+_SERVICE_CREDENTIALS = ("api_key", "api_base", "api_version", *_VERTEX_SETTINGS)
 # LiteLLM's services for Claude: the Anthropic API and Microsoft Foundry.
 _CLAUDE_SERVICES = frozenset({"anthropic", "azure_ai"})
 
@@ -445,6 +449,27 @@ class LiteLLMProvider:
                 "litellm_provider in the config"
             )
 
+    def _audio_options(self, model: str, kwargs: dict[str, Any]) -> dict[str, Any]:
+        """The options for an audio request, with only its own service's credentials.
+
+        The config's key, address and Vertex settings belong to the chat model's
+        service. An audio model on another service gets none of them, and LiteLLM
+        reads that service's own from the environment; Vertex settings go only to
+        Vertex, where LiteLLM would otherwise put them in the request body. A value
+        passed with the call is the caller's choice and stays.
+        """
+        options = self._options({k: v for k, v in kwargs.items() if v is not None}, chat=False)
+        service = self._service(model)
+        same_service = service == self._service(self.model)
+        for key in _SERVICE_CREDENTIALS:
+            if key in kwargs:
+                continue
+            if not same_service or (key in _VERTEX_SETTINGS and service != "vertex_ai"):
+                options.pop(key, None)
+        if "/" not in model and self.litellm_provider:
+            options.setdefault("custom_llm_provider", self.litellm_provider)
+        return options
+
     def transcribe(self, file: Any, **kwargs: Any) -> Transcript:
         """``file`` (an open audio file) transcribed by ``litellm.transcription``.
 
@@ -456,9 +481,7 @@ class LiteLLMProvider:
         if not model:
             raise ValueError("LiteLLM transcription requires a transcription_model")
         self._check_audio_model(str(model), "transcription_model")
-        options = self._options({k: v for k, v in kwargs.items() if v is not None}, chat=False)
-        if "/" not in model and self.litellm_provider:
-            options.setdefault("custom_llm_provider", self.litellm_provider)
+        options = self._audio_options(str(model), kwargs)
         start = file.tell() if hasattr(file, "tell") else None
 
         def call(**request: Any) -> Any:
@@ -489,9 +512,7 @@ class LiteLLMProvider:
         self._check_audio_model(str(model), "speech_model")
         if not kwargs.get("voice"):
             raise ValueError("LiteLLM speech requires a voice")
-        options = self._options({k: v for k, v in kwargs.items() if v is not None}, chat=False)
-        if "/" not in model and self.litellm_provider:
-            options.setdefault("custom_llm_provider", self.litellm_provider)
+        options = self._audio_options(str(model), kwargs)
         options.setdefault("response_format", "mp3")
 
         def call(**request: Any) -> Any:
