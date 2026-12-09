@@ -1,0 +1,158 @@
+"""Speech to text and text to speech through gaik's LiteLLM connector."""
+
+from __future__ import annotations
+
+import io
+from types import SimpleNamespace
+
+import httpx
+import pytest
+
+pytest.importorskip("litellm")
+
+from gaik.software_components.llm import create_llm_client, litellm_provider  # noqa: E402
+
+AZURE = {
+    "provider": "litellm",
+    "model": "gpt-4o",
+    "litellm_provider": "azure",
+    "api_key": "k",
+    "base_url": "https://res1.openai.azure.com",
+    "api_version": "2025-03-01-preview",
+    "transcription_model": "whisper",
+    "speech_model": "tts",
+}
+
+
+def _audio() -> io.BytesIO:
+    file = io.BytesIO(b"RIFF....WAVEfmt ")
+    file.name = "clip.wav"
+    return file
+
+
+@pytest.fixture
+def waits(monkeypatch):
+    from gaik.software_components.llm import retries
+
+    slept: list[float] = []
+    monkeypatch.setattr(retries.time, "sleep", slept.append)
+    return slept
+
+
+def test_the_request_litellm_sends_azure(monkeypatch):
+    """Through LiteLLM's own request building, with the HTTP call stubbed."""
+    sent: list[httpx.Request] = []
+
+    def send(self, request, **kwargs):
+        sent.append(request)
+        if request.url.path.endswith("/transcriptions"):
+            body = {"text": "hei maailma", "usage": {"type": "duration", "seconds": 3.2}}
+            return httpx.Response(200, json=body, request=request)
+        return httpx.Response(200, content=b"MP3", request=request)
+
+    monkeypatch.setenv("LITELLM_LOCAL_MODEL_COST_MAP", "True")
+    monkeypatch.setattr(httpx.Client, "send", send)
+    client = create_llm_client(AZURE)
+
+    transcript = client.transcribe(_audio(), language="fi")
+    audio = client.speech("hei", voice="alloy")
+
+    assert (transcript.text, transcript.usage, transcript.model) == (
+        "hei maailma",
+        {"audio_seconds": 4},
+        "whisper",
+    )
+    assert audio == b"MP3"
+    assert [request.url.path for request in sent] == [
+        "/openai/deployments/whisper/audio/transcriptions",
+        "/openai/deployments/tts/audio/speech",
+    ]
+    assert all(request.headers["api-key"] == "k" for request in sent)
+
+
+def _stub(monkeypatch, name, *replies):
+    seen: list[dict] = []
+    queue = list(replies)
+
+    def call(**kwargs):
+        file = kwargs.get("file")
+        seen.append({**kwargs, "read": file.read() if file is not None else None})
+        reply = queue.pop(0)
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
+
+    monkeypatch.setattr(litellm_provider.litellm, name, call)
+    return seen
+
+
+def _busy():
+    return litellm_provider.litellm.RateLimitError(
+        message="busy", model="whisper", llm_provider="azure"
+    )
+
+
+def test_a_busy_transcription_waits_and_sends_the_whole_file_again(monkeypatch, waits):
+    reply = SimpleNamespace(text="ok", usage=None)
+    seen = _stub(monkeypatch, "transcription", _busy(), reply)
+
+    transcript = create_llm_client(AZURE).transcribe(
+        _audio(), prompt="names", response_format="srt"
+    )
+
+    assert transcript.text == "ok" and transcript.usage == {}
+    assert waits == [1]
+    assert [call["read"] for call in seen] == [b"RIFF....WAVEfmt "] * 2
+    first = seen[0]
+    assert (first["model"], first["custom_llm_provider"]) == ("whisper", "azure")
+    assert (first["prompt"], first["response_format"]) == ("names", "srt")
+    assert first["num_retries"] == 0 and first["max_retries"] == 0
+    assert "language" not in first
+
+
+def test_tokens_are_read_from_a_token_usage(monkeypatch):
+    usage = SimpleNamespace(type="tokens", input_tokens=5, output_tokens=7, total_tokens=12)
+    _stub(monkeypatch, "transcription", SimpleNamespace(text="ok", usage=usage))
+
+    transcript = create_llm_client(AZURE).transcribe(_audio(), model="gpt-4o-transcribe")
+
+    assert transcript.usage == {"prompt_tokens": 5, "completion_tokens": 7, "total_tokens": 12}
+    assert transcript.model == "gpt-4o-transcribe"
+
+
+def test_speech_sends_the_text_and_voice(monkeypatch, waits):
+    seen = _stub(monkeypatch, "speech", _busy(), SimpleNamespace(content=b"MP3"))
+
+    audio = create_llm_client(AZURE).speech("hei", voice="alloy", speed=1.2)
+
+    assert audio == b"MP3" and waits == [1]
+    call = seen[0]
+    assert (call["model"], call["input"], call["voice"]) == ("tts", "hei", "alloy")
+    assert (call["response_format"], call["speed"]) == ("mp3", 1.2)
+
+
+def test_a_missing_model_is_named():
+    config = {**AZURE, "transcription_model": "", "speech_model": ""}
+    client = create_llm_client(config)
+
+    with pytest.raises(ValueError, match="transcription_model"):
+        client.transcribe(_audio())
+    with pytest.raises(ValueError, match="speech_model"):
+        client.speech("hei", voice="alloy")
+
+
+def test_speech_without_a_voice_is_refused():
+    with pytest.raises(ValueError, match="voice"):
+        create_llm_client(AZURE).speech("hei")
+
+
+def test_the_audio_models_come_from_the_environment(monkeypatch):
+    from gaik.software_components.llm import get_llm_config
+
+    monkeypatch.setenv("LITELLM_MODEL", "azure/gpt-4o")
+    monkeypatch.setenv("LITELLM_TRANSCRIPTION_MODEL", "azure/whisper")
+    monkeypatch.setenv("LITELLM_SPEECH_MODEL", "azure/tts")
+
+    config = get_llm_config("litellm")
+
+    assert (config["transcription_model"], config["speech_model"]) == ("azure/whisper", "azure/tts")
