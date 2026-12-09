@@ -12,13 +12,22 @@ import time
 from collections.abc import Callable
 from typing import TypeVar
 
+from gaik.software_components.llm.retries import is_transient_error
+
 logger = logging.getLogger(__name__)
 
 T = TypeVar("T")
 
 
 def _is_transient(exc: Exception) -> bool:
-    """Return True if *exc* is a transient OpenAI error worth retrying."""
+    """Return True if *exc* is a transient error worth retrying.
+
+    gaik's own rule (``llm.retries.is_transient_error``: 429, 5xx, a timeout, a
+    lost connection, read from the OpenAI, LiteLLM and httpx errors) comes first,
+    so a server error from Whisper through the SDK or LiteLLM is retried too.
+    """
+    if is_transient_error(exc):
+        return True
     # openai is a core dependency — import at call time to keep the module
     # importable even when the openai SDK is unavailable (e.g. type-checking).
     try:
