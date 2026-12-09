@@ -354,3 +354,16 @@ def test_a_vertex_embedding_next_to_another_chat_service_keeps_its_region(monkey
         "{}",
     )
     assert "api_key" not in sent
+
+
+@pytest.mark.parametrize("model", ["whisper-1", "anthropic/whisper-1"])
+def test_a_service_named_with_the_call_gets_none_of_the_configs_settings(requests_sent, model):
+    client = create_llm_client(ANTHROPIC_CHAT)
+
+    client.transcribe(_audio(), model=model, custom_llm_provider="openai")
+
+    (request,) = requests_sent
+    assert (request.url.host, request.headers["authorization"]) == (
+        "api.openai.com",
+        "Bearer env-openai",
+    )
