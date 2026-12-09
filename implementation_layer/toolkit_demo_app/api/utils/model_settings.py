@@ -645,7 +645,11 @@ def litellm_config(provider: str, model: str) -> dict | None:
     from gaik.software_components.llm import get_llm_config
 
     if provider in _CLAUDE_PROVIDERS:
-        return _claude_litellm_config(provider, service, model) if _litellm_sends_claude() else None
+        # gaik's LiteLLM connector knows Claude by its name. A Foundry deployment
+        # may have another (sonnet-prod), so that one keeps the Claude connector.
+        if not model.startswith("claude") or not _litellm_sends_claude():
+            return None
+        return _claude_litellm_config(provider, service, model)
     own = get_llm_config(provider, model=model, **region_overrides(provider))
     # EMBEDDING_MODEL may name the deployment's OpenAI model; Gemini needs its own.
     # Any other name (text-embedding-005, text-multilingual-embedding-002) is Google's.
