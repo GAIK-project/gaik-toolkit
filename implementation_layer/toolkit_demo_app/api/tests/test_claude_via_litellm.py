@@ -178,3 +178,8 @@ def test_without_anthropic_base_url_no_other_host_is_allowed(monkeypatch):
     monkeypatch.setenv("ANTHROPIC_API_KEY", "a-key")
 
     assert litellm_config("anthropic", "claude-opus-5-5")["allowed_endpoint_hosts"] is None
+
+
+@pytest.mark.parametrize("model", ["sonnet-prod", "gaik-claude-sonnet"])
+def test_a_foundry_deployment_not_named_claude_keeps_the_claude_connector(model):
+    assert litellm_config("anthropic_foundry", model) is None
