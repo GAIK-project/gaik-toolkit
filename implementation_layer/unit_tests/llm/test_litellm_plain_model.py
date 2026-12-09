@@ -424,3 +424,42 @@ def test_the_gemini_api_gets_no_vertex_location(monkeypatch, calls):
     LiteLLMProvider({"model": "gemini-2.5-flash", "litellm_provider": "gemini"}).chat(USER)
 
     assert "vertex_location" not in calls[0]
+
+
+# --- reasoning_effort ----------------------------------------------------------
+
+
+@pytest.mark.parametrize("effort", ["none", "low", "medium", "high", "xhigh", "max"])
+def test_a_plain_gemini_name_sends_no_thinking_level(monkeypatch, effort):
+    """Through LiteLLM's own request building, with the HTTP call stubbed."""
+    import httpx
+    from litellm.llms.custom_httpx.http_handler import HTTPHandler
+
+    sent: list[dict] = []
+
+    def post(self, url, data=None, json=None, **kwargs):
+        import json as json_module
+
+        sent.append(json_module.loads(data) if isinstance(data, str | bytes) else json)
+        body = {
+            "candidates": [
+                {"content": {"role": "model", "parts": [{"text": "ok"}]}, "finishReason": "STOP"}
+            ],
+            "usageMetadata": {"promptTokenCount": 1, "candidatesTokenCount": 1},
+        }
+        return httpx.Response(200, json=body, request=httpx.Request("POST", url))
+
+    monkeypatch.setenv("LITELLM_LOCAL_MODEL_COST_MAP", "True")
+    monkeypatch.setattr(HTTPHandler, "post", post)
+    provider = LiteLLMProvider(
+        {"model": "gemini-2.5-flash", "litellm_provider": "gemini", "api_key": "k"}
+    )
+
+    assert provider.chat(USER, reasoning_effort=effort).text == "ok"
+    assert "thinkingConfig" not in sent[0].get("generationConfig", {})
+
+
+def test_a_prefixed_gemini_model_keeps_litellms_own_effort_handling(calls):
+    LiteLLMProvider({"model": "gemini/gemini-2.5-flash"}).chat(USER, reasoning_effort="low")
+
+    assert calls[0]["reasoning_effort"] == "low"
