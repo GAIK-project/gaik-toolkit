@@ -75,7 +75,8 @@ def test_a_litellm_request_gets_the_default_time_limit(monkeypatch):
         [{"role": "user", "content": "Hello"}]
     )
     assert calls[0]["timeout"] == DEFAULT_TIMEOUT_SECONDS
-    assert calls[0]["num_retries"] == DEFAULT_MAX_RETRIES
+    # gaik retries the call itself (llm.retries), so LiteLLM is told not to.
+    assert calls[0]["num_retries"] == 0
 
 
 def test_the_judges_gemini_client_gets_the_default_time_limit(monkeypatch):

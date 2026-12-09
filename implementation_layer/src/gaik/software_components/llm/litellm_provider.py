@@ -27,6 +27,7 @@ from gaik.software_components.llm.blocked import blocked_request_error, check_op
 from gaik.software_components.llm.content import image_data
 from gaik.software_components.llm.gemini_schema import gemini_schema
 from gaik.software_components.llm.parameters import normalize_chat_kwargs
+from gaik.software_components.llm.retries import with_retries
 
 # LiteLLM's services for Gemini models: Vertex AI and the Gemini API.
 _GEMINI_SERVICES = frozenset({"vertex_ai", "gemini"})
@@ -52,6 +53,18 @@ def _inline_images(messages: list[ChatMessage]) -> list[ChatMessage]:
             message = {**message, "content": parts}
         result.append(message)
     return result
+
+
+def _send(call, options: dict[str, Any]):
+    """``call(**options)``, retried by gaik rather than by LiteLLM.
+
+    LiteLLM's ``num_retries`` resends at once and resends refused requests (400,
+    401) too. gaik retries only what may pass (429, 5xx, a timeout, a lost
+    connection) and waits 1, 2, 4 ... seconds between tries, as the providers' own
+    SDKs back off.
+    """
+    retries = options.pop("num_retries", DEFAULT_MAX_RETRIES)
+    return with_retries(lambda: call(**options, num_retries=0), tries=int(retries) + 1)
 
 
 def _check_vertex_location(model: str, location: str) -> None:
@@ -172,7 +185,9 @@ class LiteLLMProvider:
         if self._is_gemini(str(model)):
             messages = _inline_images(messages)
         try:
-            return model, litellm.completion(model=model, messages=messages, **options)
+            return model, _send(
+                litellm.completion, {**options, "model": model, "messages": messages}
+            )
         except Exception as error:
             blocked = blocked_request_error(error, provider=self.provider, model=model)
             if blocked is not None:
@@ -250,6 +265,6 @@ class LiteLLMProvider:
             _check_vertex_location(model, str(self._config["vertex_location"]))
         if "/" not in model and self.litellm_provider:
             options.setdefault("custom_llm_provider", self.litellm_provider)
-        response = litellm.embedding(model=model, input=texts, **options)
+        response = _send(litellm.embedding, {**options, "model": model, "input": texts})
         record_response(response)
         return [item["embedding"] for item in sorted(response.data, key=lambda item: item["index"])]
