@@ -182,6 +182,10 @@ class LiteLLMProvider:
         if chat:
             model = options.get("model", self.model)
             options = normalize_chat_kwargs(model, options, config=self._config)
+            if self._is_gemini(str(model)):
+                # The Google connector drops OpenAI's reasoning option. LiteLLM would
+                # make it a thinking budget, and refuses xhigh and max.
+                options.pop("reasoning_effort", None)
         return options
 
     def _completion(self, messages: list[ChatMessage], options: dict[str, Any]) -> tuple[str, Any]:
