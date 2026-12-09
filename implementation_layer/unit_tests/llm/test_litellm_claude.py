@@ -367,3 +367,110 @@ def test_a_prefixed_model_keeps_litellms_own_image_handling(calls):
     )
 
     assert calls[0]["messages"][0]["content"][1]["image_url"]["url"].startswith("https://")
+
+
+# --- Open fields and the plain-tool fallback, through LiteLLM's request building ---
+
+
+class Open(BaseModel):
+    """Labels and a count."""
+
+    extra: dict[str, str]
+    n: int
+
+
+class Tree(BaseModel):
+    name: str
+    children: list[Tree] = Field(default_factory=list)
+
+
+def _claude_http(monkeypatch, *replies):
+    """Stub LiteLLM's HTTP call: each reply is an (status, body) pair, an error
+    status raised as LiteLLM's own HTTP handler raises it."""
+    from litellm.llms.custom_httpx import http_handler
+    from litellm.llms.custom_httpx.http_handler import HTTPHandler
+
+    bodies: list[dict] = []
+    queue = list(replies)
+
+    def post(self, url, data=None, json=None, **kwargs):
+        import json as json_module
+
+        bodies.append(json_module.loads(data) if isinstance(data, str | bytes) else json)
+        status, body = queue.pop(0)
+        request = httpx.Request("POST", url)
+        response = httpx.Response(status, json=body, request=request)
+        try:
+            response.raise_for_status()
+        except httpx.HTTPStatusError as error:
+            http_handler._raise_masked_sync_error(error, False)
+        return response
+
+    for name in ("ANTHROPIC_API_BASE", "ANTHROPIC_BASE_URL"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("LITELLM_LOCAL_MODEL_COST_MAP", "True")
+    monkeypatch.setattr(HTTPHandler, "post", post)
+    return bodies
+
+
+def _tool_use(name, data):
+    return 200, {
+        "id": "m",
+        "type": "message",
+        "role": "assistant",
+        "model": "claude-sonnet-5-5",
+        "content": [{"type": "tool_use", "id": "t1", "name": name, "input": data}],
+        "stop_reason": "tool_use",
+        "usage": {"input_tokens": 3, "output_tokens": 2},
+    }
+
+
+REFUSED = (
+    400,
+    {
+        "type": "error",
+        "error": {
+            "type": "invalid_request_error",
+            "message": "tools.0.custom: Objects with additionalProperties are not supported",
+        },
+    },
+)
+
+
+@pytest.mark.parametrize("service", ["anthropic", "azure_ai"])
+def test_an_open_dict_field_stays_open_and_comes_back_filled(monkeypatch, service):
+    bodies = _claude_http(monkeypatch, REFUSED, _tool_use("Open", {"extra": {"a": "b"}, "n": 1}))
+    base = {"base_url": "https://res1.services.ai.azure.com"} if service == "azure_ai" else {}
+
+    result = claude("claude-sonnet-5-5", service, api_key="k", max_retries=0, **base).chat_parsed(
+        USER, response_format=Open
+    )
+
+    assert result.extra == {"a": "b"}
+    first, retry = (body["tools"][0] for body in bodies)
+    assert first["strict"] is True
+    assert first["input_schema"]["properties"]["extra"]["additionalProperties"] == {
+        "type": "string"
+    }
+    assert "strict" not in retry
+    assert all("output_format" not in body for body in bodies)
+
+
+def test_a_recursive_schema_keeps_its_definitions(monkeypatch):
+    bodies = _claude_http(monkeypatch, _tool_use("Tree", {"name": "root", "children": []}))
+
+    claude("claude-haiku-5-5", api_key="k", max_retries=0).chat_parsed(USER, response_format=Tree)
+
+    schema = bodies[0]["tools"][0]["input_schema"]
+    assert "Tree" in schema["$defs"] or schema["properties"]["children"]["items"] == {"$ref": "#"}
+    assert bodies[0]["tool_choice"] == {"type": "tool", "name": "Tree"}
+
+
+def test_a_model_without_strict_tools_gets_the_plain_tool(monkeypatch):
+    bodies = _claude_http(monkeypatch, _tool_use("Open", {"extra": {}, "n": 1}))
+
+    claude("claude-sonnet-4-6", api_key="k", max_retries=0).chat_parsed(USER, response_format=Open)
+
+    (tool,) = bodies[0]["tools"]
+    assert "strict" not in tool
+    assert bodies[0]["tool_choice"] == {"type": "tool", "name": "Open"}
