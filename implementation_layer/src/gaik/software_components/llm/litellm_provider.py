@@ -52,6 +52,7 @@ _GEMINI_SERVICES = frozenset({"vertex_ai", "gemini"})
 # Settings that belong to one service: sent with an audio or embedding request
 # only to the service they came for.
 _VERTEX_SETTINGS = ("vertex_project", "vertex_location", "vertex_credentials")
+_VERTEX_SERVICES = frozenset({"vertex_ai", "vertex_ai_beta"})
 _SERVICE_CREDENTIALS = ("api_key", "api_base", "api_version", *_VERTEX_SETTINGS)
 # LiteLLM's services for Claude: the Anthropic API and Microsoft Foundry.
 _CLAUDE_SERVICES = frozenset({"anthropic", "azure_ai"})
@@ -453,11 +454,11 @@ class LiteLLMProvider:
         """The options for an audio or embedding request, with only its own
         service's settings.
 
-        The config's key, address and Vertex settings belong to the chat model's
-        service. A model on another service gets none of them, and LiteLLM reads
-        that service's own from the environment; Vertex settings go only to Vertex,
-        where LiteLLM would otherwise put them in the request body. A value passed
-        with the call is the caller's choice and stays.
+        The config's key and address belong to the chat model's service. A model
+        on another service gets neither, and LiteLLM reads that service's own from
+        the environment. Vertex settings go to every Vertex request, so its region
+        holds, and to no other, where LiteLLM would put them in the request body.
+        A value passed with the call is the caller's choice and stays.
         """
         options = self._options(kwargs, chat=False)
         if "/" in model or self.litellm_provider:
@@ -472,7 +473,10 @@ class LiteLLMProvider:
         for key in _SERVICE_CREDENTIALS:
             if key in kwargs:
                 continue
-            if not same_service or (key in _VERTEX_SETTINGS and service != "vertex_ai"):
+            if key in _VERTEX_SETTINGS:
+                if service not in _VERTEX_SERVICES:
+                    options.pop(key, None)
+            elif not same_service:
                 options.pop(key, None)
         if "/" not in model and self.litellm_provider:
             options.setdefault("custom_llm_provider", self.litellm_provider)
