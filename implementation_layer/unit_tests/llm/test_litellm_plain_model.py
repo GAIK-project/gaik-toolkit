@@ -276,3 +276,97 @@ def test_a_prefixed_gemini_model_keeps_litellms_own_image_handling(calls):
     )
 
     assert calls[0]["messages"][0]["content"][1]["image_url"]["url"].startswith("https://")
+
+
+# --- Retries ------------------------------------------------------------------
+
+
+def _litellm_error(cls, status):
+    return cls(message=f"status {status}", model="gemini-test", llm_provider="vertex_ai")
+
+
+@pytest.fixture
+def waits(monkeypatch):
+    from gaik.software_components.llm import retries
+
+    slept: list[float] = []
+    monkeypatch.setattr(retries.time, "sleep", slept.append)
+    return slept
+
+
+def _failing(monkeypatch, *errors):
+    seen: list[dict] = []
+    queue = list(errors)
+
+    def completion(**kwargs):
+        seen.append(kwargs)
+        if queue:
+            raise queue.pop(0)
+        return SimpleNamespace(
+            model=kwargs["model"],
+            usage=None,
+            choices=[SimpleNamespace(message=SimpleNamespace(content="ok"), finish_reason="stop")],
+        )
+
+    monkeypatch.setattr(litellm_provider.litellm, "completion", completion)
+    return seen
+
+
+def test_a_busy_provider_is_asked_again_after_a_wait(monkeypatch, waits):
+    litellm = litellm_provider.litellm
+    seen = _failing(
+        monkeypatch,
+        _litellm_error(litellm.RateLimitError, 429),
+        _litellm_error(litellm.ServiceUnavailableError, 503),
+    )
+
+    reply = LiteLLMProvider({"model": "gemini-test", "litellm_provider": "vertex_ai"}).chat(USER)
+
+    assert reply.text == "ok"
+    assert len(seen) == 3
+    assert waits == [1, 2]
+    assert all(call["num_retries"] == 0 for call in seen)
+
+
+def test_a_refused_request_is_not_sent_again(monkeypatch, waits):
+    litellm = litellm_provider.litellm
+    seen = _failing(monkeypatch, _litellm_error(litellm.BadRequestError, 400))
+
+    with pytest.raises(litellm.BadRequestError):
+        LiteLLMProvider({"model": "gemini-test", "litellm_provider": "vertex_ai"}).chat(USER)
+
+    assert len(seen) == 1 and waits == []
+
+
+def test_max_retries_counts_the_extra_tries(monkeypatch, waits):
+    litellm = litellm_provider.litellm
+    seen = _failing(monkeypatch, *[_litellm_error(litellm.RateLimitError, 429)] * 5)
+    provider = LiteLLMProvider(
+        {"model": "gemini-test", "litellm_provider": "vertex_ai", "max_retries": 1}
+    )
+
+    with pytest.raises(litellm.RateLimitError):
+        provider.chat(USER)
+
+    assert len(seen) == 2 and waits == [1]
+
+
+def test_embeddings_are_retried_the_same_way(monkeypatch, waits):
+    litellm = litellm_provider.litellm
+    seen: list[dict] = []
+    queue = [_litellm_error(litellm.RateLimitError, 429)]
+
+    def embedding(**kwargs):
+        seen.append(kwargs)
+        if queue:
+            raise queue.pop(0)
+        return SimpleNamespace(data=[{"index": 0, "embedding": [0.1]}], usage=None)
+
+    monkeypatch.setattr(litellm, "embedding", embedding)
+    provider = LiteLLMProvider(
+        {"model": "gemini-test", "litellm_provider": "vertex_ai", "embedding_model": "e"}
+    )
+
+    assert provider.embed(["hi"]) == [[0.1]]
+    assert len(seen) == 2 and waits == [1]
+    assert all(call["num_retries"] == 0 for call in seen)
