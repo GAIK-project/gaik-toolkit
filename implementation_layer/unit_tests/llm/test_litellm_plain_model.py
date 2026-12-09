@@ -370,3 +370,57 @@ def test_embeddings_are_retried_the_same_way(monkeypatch, waits):
     assert provider.embed(["hi"]) == [[0.1]]
     assert len(seen) == 2 and waits == [1]
     assert all(call["num_retries"] == 0 for call in seen)
+
+
+# --- The region of a plain Vertex Gemini name ---------------------------------
+
+
+def test_a_plain_vertex_gemini_name_without_a_location_stays_in_the_eu(monkeypatch, calls):
+    monkeypatch.delenv("GOOGLE_CLOUD_LOCATION", raising=False)
+
+    LiteLLMProvider({"model": "gemini-2.5-flash", "litellm_provider": "vertex_ai"}).chat(USER)
+
+    assert calls[0]["vertex_location"] == "eu"
+
+
+def test_the_location_comes_from_google_cloud_location(monkeypatch, calls):
+    monkeypatch.setenv("GOOGLE_CLOUD_LOCATION", "europe-north1")
+
+    LiteLLMProvider({"model": "gemini-2.5-flash", "litellm_provider": "vertex_ai"}).chat(USER)
+
+    assert calls[0]["vertex_location"] == "europe-north1"
+
+
+def test_a_named_location_is_kept(monkeypatch, calls):
+    monkeypatch.setenv("GOOGLE_CLOUD_LOCATION", "europe-north1")
+    config = {
+        "model": "gemini-2.5-flash",
+        "litellm_provider": "vertex_ai",
+        "vertex_location": "europe-west4",
+    }
+
+    LiteLLMProvider(config).chat(USER)
+
+    assert calls[0]["vertex_location"] == "europe-west4"
+
+
+def test_a_default_location_a_model_cannot_serve_is_refused(monkeypatch):
+    from gaik.software_components.endpoints import EndpointNotAllowedError
+
+    monkeypatch.delenv("GOOGLE_CLOUD_LOCATION", raising=False)
+    monkeypatch.setitem(
+        litellm_provider.litellm.model_cost,
+        "vertex_ai/gemini-us-only-test",
+        {"supported_regions": ["us-central1"]},
+    )
+
+    with pytest.raises(EndpointNotAllowedError, match="us-central1"):
+        LiteLLMProvider({"model": "gemini-us-only-test", "litellm_provider": "vertex_ai"})
+
+
+def test_the_gemini_api_gets_no_vertex_location(monkeypatch, calls):
+    monkeypatch.setenv("GOOGLE_CLOUD_LOCATION", "europe-north1")
+
+    LiteLLMProvider({"model": "gemini-2.5-flash", "litellm_provider": "gemini"}).chat(USER)
+
+    assert "vertex_location" not in calls[0]
