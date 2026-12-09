@@ -49,8 +49,8 @@ logger = logging.getLogger(__name__)
 
 # LiteLLM's services for Gemini models: Vertex AI and the Gemini API.
 _GEMINI_SERVICES = frozenset({"vertex_ai", "gemini"})
-# Settings that belong to one service: sent with an audio request only to the
-# service they came for.
+# Settings that belong to one service: sent with an audio or embedding request
+# only to the service they came for.
 _VERTEX_SETTINGS = ("vertex_project", "vertex_location", "vertex_credentials")
 _SERVICE_CREDENTIALS = ("api_key", "api_base", "api_version", *_VERTEX_SETTINGS)
 # LiteLLM's services for Claude: the Anthropic API and Microsoft Foundry.
@@ -449,17 +449,25 @@ class LiteLLMProvider:
                 "litellm_provider in the config"
             )
 
-    def _audio_options(self, model: str, kwargs: dict[str, Any]) -> dict[str, Any]:
-        """The options for an audio request, with only its own service's credentials.
+    def _own_service_options(self, model: str, kwargs: dict[str, Any]) -> dict[str, Any]:
+        """The options for an audio or embedding request, with only its own
+        service's settings.
 
         The config's key, address and Vertex settings belong to the chat model's
-        service. An audio model on another service gets none of them, and LiteLLM
-        reads that service's own from the environment; Vertex settings go only to
-        Vertex, where LiteLLM would otherwise put them in the request body. A value
-        passed with the call is the caller's choice and stays.
+        service. A model on another service gets none of them, and LiteLLM reads
+        that service's own from the environment; Vertex settings go only to Vertex,
+        where LiteLLM would otherwise put them in the request body. A value passed
+        with the call is the caller's choice and stays.
         """
-        options = self._options({k: v for k, v in kwargs.items() if v is not None}, chat=False)
-        service = self._service(model)
+        options = self._options(kwargs, chat=False)
+        if "/" in model or self.litellm_provider:
+            service = self._service(model)
+        else:
+            # A plain embedding model: the service LiteLLM itself picks for it.
+            try:
+                service = litellm.get_llm_provider(model)[1]
+            except Exception:
+                service = ""
         same_service = service == self._service(self.model)
         for key in _SERVICE_CREDENTIALS:
             if key in kwargs:
@@ -481,7 +489,9 @@ class LiteLLMProvider:
         if not model:
             raise ValueError("LiteLLM transcription requires a transcription_model")
         self._check_audio_model(str(model), "transcription_model")
-        options = self._audio_options(str(model), kwargs)
+        options = self._own_service_options(
+            str(model), {k: v for k, v in kwargs.items() if v is not None}
+        )
         start = file.tell() if hasattr(file, "tell") else None
 
         def call(**request: Any) -> Any:
@@ -512,7 +522,9 @@ class LiteLLMProvider:
         self._check_audio_model(str(model), "speech_model")
         if not kwargs.get("voice"):
             raise ValueError("LiteLLM speech requires a voice")
-        options = self._audio_options(str(model), kwargs)
+        options = self._own_service_options(
+            str(model), {k: v for k, v in kwargs.items() if v is not None}
+        )
         options.setdefault("response_format", "mp3")
 
         def call(**request: Any) -> Any:
@@ -525,11 +537,9 @@ class LiteLLMProvider:
         model = kwargs.pop("model", self.embedding_model)
         if not model:
             raise ValueError("LiteLLM embeddings require an explicit embedding_model")
-        options = self._options(kwargs, chat=False)
+        options = self._own_service_options(str(model), kwargs)
         if self._service(model) == "vertex_ai" and self._config.get("vertex_location"):
             _check_vertex_location(model, str(self._config["vertex_location"]))
-        if "/" not in model and self.litellm_provider:
-            options.setdefault("custom_llm_provider", self.litellm_provider)
         response = _send(litellm.embedding, {**options, "model": model, "input": texts})
         record_response(response)
         return [item["embedding"] for item in sorted(response.data, key=lambda item: item["index"])]
