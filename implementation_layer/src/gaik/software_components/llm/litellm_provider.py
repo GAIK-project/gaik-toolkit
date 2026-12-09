@@ -39,6 +39,7 @@ from gaik.software_components.llm.claude_options import (
     _strict_schema,
     _within_dropped_bounds,
 )
+from gaik.software_components.llm.config import VERTEX_DEFAULT_LOCATION, _env
 from gaik.software_components.llm.content import image_data
 from gaik.software_components.llm.gemini_schema import gemini_schema
 from gaik.software_components.llm.parameters import normalize_chat_kwargs
@@ -178,6 +179,16 @@ class LiteLLMProvider:
                 "or a plain model with litellm_provider, e.g. vertex_ai"
             )
         self.embedding_model = config.get("embedding_model", "")
+        config = dict(config)
+        if (
+            self._is_gemini(self.model)
+            and self.litellm_provider == "vertex_ai"
+            and not config.get("vertex_location")
+            and not config.get("base_url")
+        ):
+            # LiteLLM's own default is us-central1. The Google connector reads
+            # GOOGLE_CLOUD_LOCATION and else stays in the EU, and so does this one.
+            config["vertex_location"] = _env("GOOGLE_CLOUD_LOCATION") or VERTEX_DEFAULT_LOCATION
         if config.get("base_url"):
             host = check_endpoint(
                 config["base_url"],
@@ -248,7 +259,11 @@ class LiteLLMProvider:
         if chat:
             model = options.get("model", self.model)
             options = normalize_chat_kwargs(model, options, config=self._config)
-            if self._is_claude(str(model)):
+            if self._is_gemini(str(model)):
+                # The Google connector drops OpenAI's reasoning option. LiteLLM would
+                # make it a thinking budget, and refuses xhigh and max.
+                options.pop("reasoning_effort", None)
+            elif self._is_claude(str(model)):
                 options = _claude_options(str(model), options, self._config)
         return options
 

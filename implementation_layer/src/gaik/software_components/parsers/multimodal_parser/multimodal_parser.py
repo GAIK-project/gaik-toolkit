@@ -167,6 +167,18 @@ _ANTHROPIC_PROVIDERS = ("anthropic", "anthropic_foundry")
 _ANTHROPIC_TIMEOUT_S = 900.0
 
 
+def _claude_timeout(provider: str, config: dict) -> float | None:
+    """The long timeout a Claude call needs, or None for other models.
+
+    A Claude model behind a LiteLLM config needs it too: the config's provider is
+    then ``litellm``, and the model name says it is Claude.
+    """
+    model = str(config.get("model") or "").rsplit("/", 1)[-1]
+    if provider in _ANTHROPIC_PROVIDERS or (provider == "litellm" and model.startswith("claude")):
+        return config.get("timeout") or _ANTHROPIC_TIMEOUT_S
+    return None
+
+
 class MultimodalParser:
     """Multi-provider PDF-to-markdown parser with layout-aware extraction."""
 
@@ -342,8 +354,8 @@ class MultimodalParser:
         options = {"max_tokens": 32768}
         if self.config.get("reasoning_effort") is not None:
             options["reasoning_effort"] = self.config["reasoning_effort"]
-        if self.model_provider in _ANTHROPIC_PROVIDERS:
-            options["timeout"] = self.config.get("timeout") or _ANTHROPIC_TIMEOUT_S
+        if (timeout := _claude_timeout(self.model_provider, self.config)) is not None:
+            options["timeout"] = timeout
         try:
             # The document is read and encoded before the span: the span times the call only.
             content = build_chat_document_content([pdf_path], user_prompt, limits=self.limits)
