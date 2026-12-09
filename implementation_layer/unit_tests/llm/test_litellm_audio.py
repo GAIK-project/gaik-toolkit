@@ -325,3 +325,32 @@ def test_a_plain_embedding_model_on_the_chat_models_service_keeps_its_key(
 
     (request,) = sent
     assert request.headers["authorization"] == "Bearer config-openai"
+
+
+@pytest.mark.parametrize("chat_model", ["azure/gpt-4o", "vertex_ai_beta/gemini-2.5-flash"])
+def test_a_vertex_embedding_next_to_another_chat_service_keeps_its_region(monkeypatch, chat_model):
+    sent: dict = {}
+
+    def embedding(**kwargs):
+        sent.update(kwargs)
+        return SimpleNamespace(data=[{"index": 0, "embedding": [0.1]}], usage=None)
+
+    monkeypatch.setattr(litellm_provider.litellm, "embedding", embedding)
+    config = {
+        "provider": "litellm",
+        "model": chat_model,
+        "api_key": "CONFIG-SECRET",
+        "vertex_project": "proj",
+        "vertex_location": "europe-north1",
+        "vertex_credentials": "{}",
+        "embedding_model": "vertex_ai/text-multilingual-embedding-002",
+    }
+
+    create_llm_client(config).embed(["hei"])
+
+    assert (sent["vertex_project"], sent["vertex_location"], sent["vertex_credentials"]) == (
+        "proj",
+        "europe-north1",
+        "{}",
+    )
+    assert "api_key" not in sent
