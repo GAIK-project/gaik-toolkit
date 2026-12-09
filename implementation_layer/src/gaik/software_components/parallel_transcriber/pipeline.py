@@ -321,7 +321,13 @@ class ParallelTranscriber:
             # Resolve like create_openai_client: a bare legacy config (neither
             # ``provider`` nor ``use_azure``) means standard OpenAI, whatever LLM_PROVIDER says.
             provider = resolve_provider(config={"use_azure": False, **api_config})
-            assert_openai_or_azure({"provider": provider}, component="ParallelTranscriber")
+            if provider != "litellm":
+                assert_openai_or_azure({"provider": provider}, component="ParallelTranscriber")
+            elif cfg.model == TranscriptionModel.GPT4O_DIARIZE:
+                raise ValueError(
+                    "GPT4O_DIARIZE posts to an Azure deployment itself; use an azure config, "
+                    "or WHISPER with a LiteLLM config."
+                )
             # The GPT-4o diarize path posts the audio and key to this endpoint directly.
             # Whisper goes through create_openai_client, which checks its own address.
             endpoint = api_config.get("azure_audio_endpoint") or api_config.get("azure_endpoint")
@@ -680,9 +686,27 @@ class ParallelTranscriber:
 
     def _make_whisper_client(self):
         """Create a new OpenAI client for Whisper (thread-safe: one per thread)."""
+        config = self._whisper_client_config()
+        if config["provider"] == "litellm":
+            from gaik.software_components.llm import create_llm_client
+
+            # with_retry retries each request; the connector sends it once.
+            return create_llm_client({**config, "max_retries": 0})
         from gaik.software_components.config import create_openai_client
 
-        return create_openai_client(self._whisper_client_config())
+        return create_openai_client(config)
+
+    def _whisper_call(self, client, deployment: str, file) -> str:
+        """One Whisper-backend request: SRT, or the text of a model asked for ``json``.
+
+        A LiteLLM config's client is gaik's own (``transcribe``), which returns
+        either answer as the transcript's text; OpenAI and Azure keep the SDK.
+        """
+        request = self._whisper_request(deployment, file)
+        if getattr(client, "provider", None) == "litellm":
+            request.pop("file")
+            return client.transcribe(file, **request).text
+        return self._whisper_answer(client.audio.transcriptions.create(**request), deployment)
 
     def _get_whisper_deployment(self) -> str:
         # As Transcriber: a key left out, None or "" (a config built from an unset
@@ -737,10 +761,7 @@ class ParallelTranscriber:
 
         def _do():
             with open(audio_path, "rb") as f:
-                response = client.audio.transcriptions.create(
-                    **self._whisper_request(deployment, f)
-                )
-            return self._whisper_answer(response, deployment)
+                return self._whisper_call(client, deployment, f)
 
         with llm_span(
             "ParallelTranscriber",
@@ -795,10 +816,7 @@ class ParallelTranscriber:
 
             def _do():
                 with open(path, "rb") as f:
-                    response = client.audio.transcriptions.create(
-                        **self._whisper_request(deployment, f)
-                    )
-                return self._whisper_answer(response, deployment)
+                    return self._whisper_call(client, deployment, f)
 
             # Each worker thread opens its own span: threads do not inherit context.
             with llm_span(
