@@ -1,0 +1,105 @@
+"""Whisper with a LiteLLM config goes through gaik's LiteLLM connector."""
+
+from __future__ import annotations
+
+from types import SimpleNamespace
+
+import pytest
+
+pytest.importorskip("litellm")
+
+from gaik.software_components.llm import litellm_provider  # noqa: E402
+from gaik.software_components.parallel_transcriber import (  # noqa: E402
+    ParallelTranscriber,
+    TranscriptionConfig,
+    TranscriptionModel,
+)
+
+CONFIG = {
+    "provider": "litellm",
+    "model": "gpt-4o",
+    "litellm_provider": "azure",
+    "api_key": "k",
+    "base_url": "https://res1.openai.azure.com",
+    "api_version": "2025-03-01-preview",
+}
+
+SRT = "1\n00:00:00,000 --> 00:00:01,000\nhei\n"
+
+
+@pytest.fixture
+def requests(monkeypatch):
+    seen: list[dict] = []
+    replies: list = []
+
+    def transcription(**kwargs):
+        seen.append({**kwargs, "file": kwargs["file"].read()})
+        reply = replies.pop(0)
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
+
+    monkeypatch.setattr(litellm_provider.litellm, "transcription", transcription)
+    return seen, replies
+
+
+def _audio(tmp_path):
+    path = tmp_path / "clip.mp3"
+    path.write_bytes(b"synthetic audio")
+    return path
+
+
+def test_whisper_asks_litellm_for_srt_and_keeps_it(tmp_path, requests):
+    seen, replies = requests
+    replies.append(SimpleNamespace(text=SRT, usage=None))
+    transcriber = ParallelTranscriber(
+        {**CONFIG, "transcription_model": "whisper-eu"},
+        TranscriptionConfig(max_retries=0, language="fi", prompt="names"),
+    )
+
+    assert transcriber._call_whisper_single(_audio(tmp_path)) == SRT
+    (request,) = seen
+    assert (request["model"], request["custom_llm_provider"]) == ("whisper-eu", "azure")
+    assert (request["response_format"], request["language"], request["prompt"]) == (
+        "srt",
+        "fi",
+        "names",
+    )
+    assert request["file"] == b"synthetic audio"
+    # with_retry retries; the connector sends each request once.
+    assert request["num_retries"] == 0
+
+
+def test_a_gpt4o_model_is_asked_for_json(tmp_path, requests):
+    seen, replies = requests
+    replies.append(SimpleNamespace(text="hei maailma", usage=None))
+    transcriber = ParallelTranscriber(
+        {**CONFIG, "transcription_model": "gpt-4o-transcribe"},
+        TranscriptionConfig(max_retries=0),
+    )
+
+    srt = transcriber._call_whisper_single(_audio(tmp_path))
+
+    assert seen[0]["response_format"] == "json"
+    assert "hei maailma" in srt
+
+
+def test_a_busy_litellm_answer_is_retried(tmp_path, requests, monkeypatch):
+    seen, replies = requests
+    busy = litellm_provider.litellm.ServiceUnavailableError(
+        message="busy", model="whisper-eu", llm_provider="azure"
+    )
+    replies.extend([busy, SimpleNamespace(text=SRT, usage=None)])
+    monkeypatch.setattr("time.sleep", lambda _: None)
+    transcriber = ParallelTranscriber(
+        {**CONFIG, "transcription_model": "whisper-eu"},
+        TranscriptionConfig(max_retries=2, retry_base_delay_seconds=0),
+    )
+
+    assert transcriber._call_whisper_single(_audio(tmp_path)) == SRT
+    assert [request["file"] for request in seen] == [b"synthetic audio"] * 2
+
+
+def test_diarize_refuses_a_litellm_config():
+    with pytest.raises(ValueError, match="azure config"):
+        ParallelTranscriber(CONFIG, TranscriptionConfig(model=TranscriptionModel.GPT4O_DIARIZE))
