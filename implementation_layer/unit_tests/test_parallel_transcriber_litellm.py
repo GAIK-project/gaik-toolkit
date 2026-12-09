@@ -132,3 +132,8 @@ def test_with_retry_retries_what_may_pass(monkeypatch, error, tries):
     else:
         assert with_retry(call, max_retries=2, base_delay=0, max_429_retries=2) == "ok"
     assert len(calls) == tries
+
+
+def test_a_litellm_config_without_a_transcription_model_is_refused():
+    with pytest.raises(ValueError, match="LITELLM_TRANSCRIPTION_MODEL"):
+        ParallelTranscriber(CONFIG, TranscriptionConfig())

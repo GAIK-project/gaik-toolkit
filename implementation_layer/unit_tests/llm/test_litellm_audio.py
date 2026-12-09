@@ -156,3 +156,15 @@ def test_the_audio_models_come_from_the_environment(monkeypatch):
     config = get_llm_config("litellm")
 
     assert (config["transcription_model"], config["speech_model"]) == ("azure/whisper", "azure/tts")
+
+
+def test_a_plain_audio_model_without_litellm_provider_is_refused():
+    """LiteLLM would send whisper-1 to OpenAI with the config's key."""
+    client = create_llm_client(
+        {"provider": "litellm", "model": "anthropic/claude-sonnet-5", "api_key": "k"}
+    )
+
+    with pytest.raises(ValueError, match="provider-prefixed transcription_model"):
+        client.transcribe(_audio(), model="whisper-1")
+    with pytest.raises(ValueError, match="provider-prefixed speech_model"):
+        client.speech("hei", voice="alloy", model="gpt-4o-mini-tts")

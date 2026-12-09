@@ -60,3 +60,10 @@ def test_an_explicit_model_wins_over_the_config(requests):
     (request,) = requests
     assert request["model"] == "tts-1-eu"
     assert request["speed"] == 1.2 and "instructions" not in request
+
+
+def test_a_litellm_config_without_a_speech_model_is_refused():
+    config = {key: value for key, value in CONFIG.items() if key != "speech_model"}
+
+    with pytest.raises(ValueError, match="LITELLM_SPEECH_MODEL"):
+        TextToSpeech(config)
