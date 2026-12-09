@@ -19,6 +19,7 @@ from gaik.software_components.endpoints import (
     log_endpoint,
     vertex_host,
 )
+from gaik.software_components.llm.audio import Transcript, transcription_usage
 from gaik.software_components.llm.base import (
     DEFAULT_MAX_RETRIES,
     DEFAULT_TIMEOUT_SECONDS,
@@ -416,6 +417,59 @@ class LiteLLMProvider:
             close = getattr(stream, "close", None)
             if callable(close):
                 close()
+
+    def transcribe(self, file: Any, **kwargs: Any) -> Transcript:
+        """``file`` (an open audio file) transcribed by ``litellm.transcription``.
+
+        The model is ``model`` or the config's ``transcription_model``; ``language``,
+        ``prompt`` and ``response_format`` (``json``, ``srt``, ...) pass on when set.
+        gaik retries as for chat, rewinding the file before each try.
+        """
+        model = kwargs.pop("model", None) or self._config.get("transcription_model")
+        if not model:
+            raise ValueError("LiteLLM transcription requires a transcription_model")
+        options = self._options({k: v for k, v in kwargs.items() if v is not None}, chat=False)
+        if "/" not in model and self.litellm_provider:
+            options.setdefault("custom_llm_provider", self.litellm_provider)
+        start = file.tell() if hasattr(file, "tell") else None
+
+        def call(**request: Any) -> Any:
+            if start is not None:
+                file.seek(start)
+            # The SDK underneath retries on its own unless told not to.
+            return litellm.transcription(**request, max_retries=0)
+
+        response = _send(call, {**options, "model": model, "file": file})
+        return Transcript(
+            text=response.text or "",
+            model=str(model),
+            provider=self.provider,
+            raw=response,
+            usage=transcription_usage(response),
+        )
+
+    def speech(self, text: str, **kwargs: Any) -> bytes:
+        """The audio ``litellm.speech`` makes of ``text``.
+
+        The model is ``model`` or the config's ``speech_model``; ``voice`` is
+        required, and ``response_format`` (``mp3`` by default), ``speed`` and
+        ``instructions`` pass on when set.
+        """
+        model = kwargs.pop("model", None) or self._config.get("speech_model")
+        if not model:
+            raise ValueError("LiteLLM speech requires a speech_model")
+        if not kwargs.get("voice"):
+            raise ValueError("LiteLLM speech requires a voice")
+        options = self._options({k: v for k, v in kwargs.items() if v is not None}, chat=False)
+        if "/" not in model and self.litellm_provider:
+            options.setdefault("custom_llm_provider", self.litellm_provider)
+        options.setdefault("response_format", "mp3")
+
+        def call(**request: Any) -> Any:
+            return litellm.speech(**request, max_retries=0)
+
+        response = _send(call, {**options, "model": model, "input": text})
+        return response.content
 
     def embed(self, texts: list[str], **kwargs: Any) -> list[list[float]]:
         model = kwargs.pop("model", self.embedding_model)
