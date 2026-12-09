@@ -328,6 +328,11 @@ class ParallelTranscriber:
                     "GPT4O_DIARIZE posts to an Azure deployment itself; use an azure config, "
                     "or WHISPER with a LiteLLM config."
                 )
+            elif not api_config.get("transcription_model"):
+                # The OpenAI fallback name would send the config's key to OpenAI.
+                raise ValueError(
+                    "A LiteLLM config needs a transcription_model (LITELLM_TRANSCRIPTION_MODEL)."
+                )
             # The GPT-4o diarize path posts the audio and key to this endpoint directly.
             # Whisper goes through create_openai_client, which checks its own address.
             endpoint = api_config.get("azure_audio_endpoint") or api_config.get("azure_endpoint")

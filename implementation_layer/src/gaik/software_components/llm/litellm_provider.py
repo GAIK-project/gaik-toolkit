@@ -418,6 +418,18 @@ class LiteLLMProvider:
             if callable(close):
                 close()
 
+    def _check_audio_model(self, model: str, name: str) -> None:
+        """Refuse a plain audio model without ``litellm_provider``, as for chat.
+
+        LiteLLM would guess its service from the name and send the config's key
+        there: ``whisper-1`` goes to OpenAI with, say, an Anthropic key.
+        """
+        if "/" not in model and not self.litellm_provider:
+            raise ValueError(
+                f"LiteLLM needs a provider-prefixed {name}, e.g. azure/whisper, or "
+                "litellm_provider in the config"
+            )
+
     def transcribe(self, file: Any, **kwargs: Any) -> Transcript:
         """``file`` (an open audio file) transcribed by ``litellm.transcription``.
 
@@ -428,6 +440,7 @@ class LiteLLMProvider:
         model = kwargs.pop("model", None) or self._config.get("transcription_model")
         if not model:
             raise ValueError("LiteLLM transcription requires a transcription_model")
+        self._check_audio_model(str(model), "transcription_model")
         options = self._options({k: v for k, v in kwargs.items() if v is not None}, chat=False)
         if "/" not in model and self.litellm_provider:
             options.setdefault("custom_llm_provider", self.litellm_provider)
@@ -458,6 +471,7 @@ class LiteLLMProvider:
         model = kwargs.pop("model", None) or self._config.get("speech_model")
         if not model:
             raise ValueError("LiteLLM speech requires a speech_model")
+        self._check_audio_model(str(model), "speech_model")
         if not kwargs.get("voice"):
             raise ValueError("LiteLLM speech requires a voice")
         options = self._options({k: v for k, v in kwargs.items() if v is not None}, chat=False)

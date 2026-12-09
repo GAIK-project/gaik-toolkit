@@ -258,7 +258,12 @@ class TextToSpeech:
 
     def _resolve_default_model(self) -> str:
         load_env_file()
-        if self._litellm and self.api_config.get("speech_model"):
+        if self._litellm:
+            # The OpenAI defaults would send the config's key to OpenAI.
+            if not self.api_config.get("speech_model"):
+                raise ValueError(
+                    "A LiteLLM config needs a speech_model (LITELLM_SPEECH_MODEL) or model=."
+                )
             return self.api_config["speech_model"]
         if self.api_config.get("use_azure", False):
             return os.getenv("AZURE_TTS_MODEL", DEFAULT_MODEL)
