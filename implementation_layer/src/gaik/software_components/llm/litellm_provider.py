@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import json
 import logging
+import re
 from collections.abc import Iterator
 from typing import Any
 
@@ -27,8 +28,10 @@ from gaik.software_components.llm.base import (
 )
 from gaik.software_components.llm.blocked import blocked_request_error, check_openai_choice
 from gaik.software_components.llm.claude_options import (
+    _NO_FORCED_TOOL_MODELS,
     _NO_SAMPLING_MODELS,
     _SAMPLING_KEYS,
+    _STRICT_TOOL_MODELS,
     DEFAULT_MAX_TOKENS,
     _accepts_effort,
     _is_family,
@@ -111,6 +114,24 @@ def _send(call, options: dict[str, Any]):
     """
     retries = options.pop("num_retries", DEFAULT_MAX_RETRIES)
     return with_retries(lambda: call(**options, num_retries=0), tries=int(retries) + 1)
+
+
+def _is_strict_rejection(error: BaseException) -> bool:
+    """Whether Claude refused a strict tool's schema: a word for it in the message,
+    or an error about the tool itself (``tools.0.custom: For 'number' type, ...``)."""
+    message = str(getattr(error, "message", error)).lower()
+    return any(word in message for word in ("strict", "schema", "grammar")) or bool(
+        re.search(r"tools\.\d+\.custom", message)
+    )
+
+
+def _with_system(messages: list[ChatMessage], text: str) -> list[ChatMessage]:
+    """``messages`` with ``text`` as a system message after the leading ones, so it
+    joins Claude's system prompt as the Claude connector's addition does."""
+    lead = 0
+    while lead < len(messages) and messages[lead].get("role") == "system":
+        lead += 1
+    return [*messages[:lead], {"role": "system", "content": text}, *messages[lead:]]
 
 
 def _check_vertex_location(model: str, location: str) -> None:
@@ -304,49 +325,66 @@ class LiteLLMProvider:
         response_format: type[BaseModel],
         **kwargs: Any,
     ) -> BaseModel:
-        """A plain Claude name's structured answer, as gaik's Claude connector gets it.
+        """A plain Claude name's structured answer, asked as gaik's Claude connector asks.
 
-        Claude gets the strict schema: every object closed, the bounds it cannot
-        carry stated in the descriptions. An answer that breaks only such a bound
+        The schema goes as one Claude tool, in Claude's own format so LiteLLM passes
+        it as it is: strict, with every object closed and the bounds it cannot carry
+        stated in the descriptions, for the models that take strict tools; forced,
+        or offered and asked for in the system prompt on the models that refuse a
+        forced tool. A schema refused in strict form (an open dict field, say) is
+        sent once more as a plain tool. An answer that breaks only a dropped bound
         on a field marked ``FIT_TO_BOUNDS`` is fitted to it; one cut off at the
-        output limit is an error. A schema Claude refuses in strict form is sent
-        once more as it is.
+        output limit is an error.
         """
         name = response_format.__name__
+        model = str(kwargs.get("model", self.model))
         schema = response_format.model_json_schema()
+        tool: dict[str, Any] = {
+            "name": name,
+            "description": (response_format.__doc__ or f"Return data matching {name}.").strip(),
+            "input_schema": schema,
+        }
+        if _is_family(model, _STRICT_TOOL_MODELS):
+            # Without strict, Claude Sonnet 5 sometimes wraps the arguments in an
+            # extra key, and Pydantic rejects the whole response.
+            tool["input_schema"] = _strict_schema(schema)
+            tool["strict"] = True
+        tool_choice: Any = {"type": "function", "function": {"name": name}}
+        if _is_family(model, _NO_FORCED_TOOL_MODELS):
+            # These models refuse a forced tool, so it is offered and asked for; a
+            # reply without the call still raises below.
+            tool_choice = "auto"
+            messages = _with_system(messages, f"Answer only by calling the {name} tool.")
 
-        def ask(sent: dict, strict: bool) -> ChatResponse:
-            json_schema = {"name": name, "schema": sent, "strict": strict}
-            return self.chat(
-                messages,
-                response_format={"type": "json_schema", "json_schema": json_schema},
-                **kwargs,
-            )
+        def ask() -> ChatResponse:
+            return self.chat(messages, tools=[tool], tool_choice=tool_choice, **kwargs)
 
-        strict = True
         try:
-            response = ask(_strict_schema(schema), True)
+            response = ask()
         except litellm.BadRequestError as error:
-            message = str(getattr(error, "message", error)).lower()
-            if "strict" not in message and "schema" not in message:
+            if "strict" not in tool or not _is_strict_rejection(error):
                 raise
-            strict = False
-            response = ask(schema, False)
+            tool.pop("strict")
+            tool["input_schema"] = schema
+            response = ask()
         choice = response.raw.choices[0]
         if getattr(choice, "finish_reason", None) == "length":
             raise ValueError(
                 f"Claude's answer for '{name}' was cut off at the output limit; "
                 "raise max_tokens or ANTHROPIC_MAX_TOKENS."
             )
-        try:
-            data = json.loads(response.text)
-        except ValueError as error:
-            raise ValueError(f"Claude did not answer with '{name}'.") from error
+        calls = getattr(choice.message, "tool_calls", None) or []
+        call = next((c for c in calls if c.function.name == name), None)
+        if call is None:
+            raise ValueError(f"Claude did not answer with '{name}'.")
+        data = json.loads(call.function.arguments or "{}")
         try:
             return response_format.model_validate(data)
         except ValidationError as error:
             # The model saw the dropped bounds only as words in the descriptions.
-            fitted = _within_dropped_bounds(response_format, error, data) if strict else None
+            fitted = (
+                _within_dropped_bounds(response_format, error, data) if "strict" in tool else None
+            )
             if fitted is None:
                 raise
             data, changed = fitted

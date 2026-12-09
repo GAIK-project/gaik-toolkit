@@ -121,8 +121,9 @@ class Verdict(BaseModel):
     label: str = Field(max_length=4)
 
 
-def answering(monkeypatch, *replies, finish="stop"):
-    """litellm.completion answers each call with the next reply's JSON text."""
+def answering(monkeypatch, *replies, finish="tool_calls", tool=None):
+    """litellm.completion answers each call with the next reply as a call of the
+    tool it was offered (or of ``tool``); a string reply is plain text."""
     seen: list[dict] = []
     queue = list(replies)
 
@@ -131,29 +132,40 @@ def answering(monkeypatch, *replies, finish="stop"):
         reply = queue.pop(0)
         if isinstance(reply, Exception):
             raise reply
-        text = reply if isinstance(reply, str) else json.dumps(reply)
+        if isinstance(reply, str):
+            message = SimpleNamespace(content=reply, tool_calls=None)
+        else:
+            name = tool or kwargs["tools"][0]["name"]
+            call = SimpleNamespace(function=SimpleNamespace(name=name, arguments=json.dumps(reply)))
+            message = SimpleNamespace(content=None, tool_calls=[call])
         return SimpleNamespace(
             model=kwargs["model"],
             usage=None,
-            choices=[SimpleNamespace(message=SimpleNamespace(content=text), finish_reason=finish)],
+            choices=[SimpleNamespace(message=message, finish_reason=finish)],
         )
 
     monkeypatch.setattr(litellm_provider.litellm, "completion", completion)
     return seen
 
 
-def test_claude_gets_the_strict_schema_with_its_bounds_in_words(monkeypatch):
-    seen = answering(monkeypatch, {"reasoning": "ok", "score": 0.5, "label": "yes"})
+GOOD = {"reasoning": "ok", "score": 0.5, "label": "yes"}
 
-    result = claude().chat_parsed(USER, response_format=Verdict)
 
-    assert result == Verdict(reasoning="ok", score=0.5, label="yes")
-    sent = seen[0]["response_format"]["json_schema"]
-    assert sent["strict"] is True and sent["name"] == "Verdict"
-    reasoning = sent["schema"]["properties"]["reasoning"]
+def test_claude_gets_the_strict_tool_with_its_bounds_in_words(monkeypatch):
+    seen = answering(monkeypatch, GOOD)
+
+    result = claude("claude-haiku-5-5").chat_parsed(USER, response_format=Verdict)
+
+    assert result == Verdict(**GOOD)
+    tool = seen[0]["tools"][0]
+    assert tool["name"] == "Verdict" and tool["strict"] is True
+    assert tool["description"] == "A verdict and why."
+    reasoning = tool["input_schema"]["properties"]["reasoning"]
     assert "maxLength" not in reasoning
     assert "At most 10 characters." in reasoning["description"]
-    assert sent["schema"]["additionalProperties"] is False
+    assert tool["input_schema"]["additionalProperties"] is False
+    assert seen[0]["tool_choice"] == {"type": "function", "function": {"name": "Verdict"}}
+    assert "response_format" not in seen[0]
     assert seen[0]["max_tokens"] == 16000
 
 
@@ -175,14 +187,21 @@ def test_a_callers_field_is_never_fitted(monkeypatch):
 
 
 def test_a_cut_off_answer_is_an_error(monkeypatch):
-    answering(monkeypatch, '{"reasoning": "o', finish="length")
+    answering(monkeypatch, GOOD, finish="length")
 
     with pytest.raises(ValueError, match="cut off at the output limit"):
         claude().chat_parsed(USER, response_format=Verdict)
 
 
-def test_an_answer_that_is_not_json_names_the_schema(monkeypatch):
-    answering(monkeypatch, "")
+def test_a_reply_without_the_tool_call_names_the_schema(monkeypatch):
+    answering(monkeypatch, "Here is my verdict: yes", finish="stop")
+
+    with pytest.raises(ValueError, match="did not answer with 'Verdict'"):
+        claude().chat_parsed(USER, response_format=Verdict)
+
+
+def test_a_call_of_another_tool_is_not_taken(monkeypatch):
+    answering(monkeypatch, GOOD, tool="Other")
 
     with pytest.raises(ValueError, match="did not answer with 'Verdict'"):
         claude().chat_parsed(USER, response_format=Verdict)
@@ -194,18 +213,18 @@ def _bad_request(message):
     )
 
 
-def test_a_schema_refused_in_strict_form_is_sent_as_it_is_once(monkeypatch):
+def test_a_schema_refused_in_strict_form_is_sent_once_more_as_a_plain_tool(monkeypatch):
     seen = answering(
         monkeypatch,
-        _bad_request("output_format.schema: For 'number' type, minimum is not supported"),
-        {"reasoning": "ok", "score": 0.5, "label": "yes"},
+        _bad_request("tools.0.custom: For 'number' type, minimum is not supported"),
+        GOOD,
     )
 
     claude().chat_parsed(USER, response_format=Verdict)
 
-    retry = seen[1]["response_format"]["json_schema"]
-    assert retry["strict"] is False
-    assert retry["schema"]["properties"]["reasoning"]["maxLength"] == 10
+    retry = seen[1]["tools"][0]
+    assert "strict" not in retry
+    assert retry["input_schema"]["properties"]["reasoning"]["maxLength"] == 10
 
 
 def test_a_plain_answer_to_the_retry_is_not_fitted(monkeypatch):
@@ -250,18 +269,28 @@ def test_the_request_litellm_sends_claude(monkeypatch, service, url):
             "type": "message",
             "role": "assistant",
             "model": "claude-opus-5-5",
-            "content": [{"type": "text", "text": '{"reasoning": "ok", "score": 1, "label": "y"}'}],
-            "stop_reason": "end_turn",
+            "content": [
+                {
+                    "type": "tool_use",
+                    "id": "t1",
+                    "name": "Verdict",
+                    "input": {"reasoning": "ok", "score": 1, "label": "y"},
+                }
+            ],
+            "stop_reason": "tool_use",
             "usage": {"input_tokens": 3, "output_tokens": 2},
         }
         return httpx.Response(200, json=body, request=httpx.Request("POST", url))
 
+    for name in ("ANTHROPIC_API_BASE", "ANTHROPIC_BASE_URL"):
+        monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("LITELLM_LOCAL_MODEL_COST_MAP", "True")
     monkeypatch.setattr(HTTPHandler, "post", post)
     base = {"base_url": "https://res1.services.ai.azure.com"} if service == "azure_ai" else {}
+    system = [{"role": "system", "content": "Be brief."}, *USER]
 
     result = claude(service=service, api_key="k", max_retries=0, **base).chat_parsed(
-        USER, response_format=Verdict, reasoning_effort="low", temperature=0
+        system, response_format=Verdict, reasoning_effort="low", temperature=0
     )
 
     assert result.label == "y"
@@ -269,10 +298,18 @@ def test_the_request_litellm_sends_claude(monkeypatch, service, url):
     body = sent["body"]
     assert body["model"] == "claude-opus-5-5"
     assert body["max_tokens"] == 16000
-    assert body["output_config"]["effort"] == "low"
+    assert body["output_config"] == {"effort": "low"}
     assert "thinking" not in body and "temperature" not in body
-    schema = body.get("output_format", {}).get("schema") or body["tools"][0]["input_schema"]
-    assert "maxLength" not in schema["properties"]["reasoning"]
+    assert "output_format" not in body
+    # Opus 5.5 refuses a forced tool: it is offered and asked for in the system prompt.
+    assert body["tool_choice"] == {"type": "auto"}
+    assert [part["text"] for part in body["system"]] == [
+        "Be brief.",
+        "Answer only by calling the Verdict tool.",
+    ]
+    (tool,) = body["tools"]
+    assert tool["name"] == "Verdict" and tool["strict"] is True
+    assert "maxLength" not in tool["input_schema"]["properties"]["reasoning"]
 
 
 # --- Images -------------------------------------------------------------------
