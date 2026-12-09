@@ -127,6 +127,12 @@ class _ParsedShim:
         self.usage = _usage_object(usage) if usage else None
 
 
+def _pricing_provider(client) -> str:
+    """The provider a usage record is priced under: the client's own through gaik's
+    LLM layer (litellm, anthropic, google, ...), "openai" for the raw OpenAI/Azure SDK."""
+    return client.provider if isinstance(client, ProviderClient) else "openai"
+
+
 def _usage_object(usage: dict[str, int]) -> SimpleNamespace:
     """``usage`` as the SDK's usage object, which ``openai_usage_to_dict`` reads."""
     total = usage.get("total_tokens") or sum(
@@ -4351,7 +4357,7 @@ class SchemaGenerator:
                 "total_tokens": sum(u.get("total_tokens", 0) for u in usage_sink),
             }
             usage = (
-                build_usage_record("openai", self.model, totals, duration_s)
+                build_usage_record(_pricing_provider(self.client), self.model, totals, duration_s)
                 if totals["total_tokens"] > 0
                 else None
             )
