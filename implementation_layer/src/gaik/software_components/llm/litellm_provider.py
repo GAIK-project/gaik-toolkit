@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import base64
+import json
+import logging
+import re
 from collections.abc import Iterator
 from typing import Any
 
 import litellm
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from gaik.observability.tracing import record_request, record_response
 from gaik.software_components.endpoints import (
@@ -24,20 +27,66 @@ from gaik.software_components.llm.base import (
     UsageCounter,
 )
 from gaik.software_components.llm.blocked import blocked_request_error, check_openai_choice
+from gaik.software_components.llm.claude_options import (
+    _NO_FORCED_TOOL_MODELS,
+    _NO_SAMPLING_MODELS,
+    _SAMPLING_KEYS,
+    _STRICT_TOOL_MODELS,
+    DEFAULT_MAX_TOKENS,
+    _accepts_effort,
+    _is_family,
+    _strict_schema,
+    _within_dropped_bounds,
+)
 from gaik.software_components.llm.config import VERTEX_DEFAULT_LOCATION, _env
 from gaik.software_components.llm.content import image_data
 from gaik.software_components.llm.gemini_schema import gemini_schema
 from gaik.software_components.llm.parameters import normalize_chat_kwargs
 from gaik.software_components.llm.retries import with_retries
 
+logger = logging.getLogger(__name__)
+
 # LiteLLM's services for Gemini models: Vertex AI and the Gemini API.
 _GEMINI_SERVICES = frozenset({"vertex_ai", "gemini"})
+# LiteLLM's services for Claude: the Anthropic API and Microsoft Foundry.
+_CLAUDE_SERVICES = frozenset({"anthropic", "azure_ai"})
+
+
+def _claude_options(model: str, options: dict[str, Any], config: dict) -> dict[str, Any]:
+    """The options gaik's Claude connector sends, for a plain Claude name.
+
+    The effort goes as ``output_config.effort`` to a model that takes that level
+    and is dropped for any other: LiteLLM's ``reasoning_effort`` would also turn
+    on thinking, which the Claude connector never does. Sampling options are
+    dropped for the models that refuse them, one token limit becomes
+    ``max_tokens``, and without one the config's ``max_tokens`` or 16000 applies,
+    not LiteLLM's default of the model's whole output limit.
+    """
+    options = dict(options)
+    effort = options.pop("reasoning_effort", None)
+    if _accepts_effort(model, effort):
+        options["output_config"] = {**(options.get("output_config") or {}), "effort": effort}
+    if _is_family(model, _NO_SAMPLING_MODELS):
+        for key in _SAMPLING_KEYS:
+            options.pop(key, None)
+    token_keys = [
+        key
+        for key in ("max_tokens", "max_completion_tokens", "max_output_tokens")
+        if key in options
+    ]
+    if len(token_keys) > 1:
+        raise ValueError("Use only one token limit: " + ", ".join(token_keys))
+    if token_keys:
+        options["max_tokens"] = options.pop(token_keys[0])
+    else:
+        options["max_tokens"] = config.get("max_tokens") or DEFAULT_MAX_TOKENS
+    return options
 
 
 def _inline_images(messages: list[ChatMessage]) -> list[ChatMessage]:
-    """Image parts as gaik's own Google connector takes them: a base64 data URL
-    only, so LiteLLM fetches no URL for the caller, without the metadata the file
-    carries besides the pixels (``content.image_data``)."""
+    """Image parts as gaik's own Google and Claude connectors take them: a base64
+    data URL only, so LiteLLM fetches no URL for the caller, without the metadata
+    the file carries besides the pixels (``content.image_data``)."""
     result = []
     for message in messages:
         content = message.get("content")
@@ -66,6 +115,24 @@ def _send(call, options: dict[str, Any]):
     """
     retries = options.pop("num_retries", DEFAULT_MAX_RETRIES)
     return with_retries(lambda: call(**options, num_retries=0), tries=int(retries) + 1)
+
+
+def _is_strict_rejection(error: BaseException) -> bool:
+    """Whether Claude refused a strict tool's schema: a word for it in the message,
+    or an error about the tool itself (``tools.0.custom: For 'number' type, ...``)."""
+    message = str(getattr(error, "message", error)).lower()
+    return any(word in message for word in ("strict", "schema", "grammar")) or bool(
+        re.search(r"tools\.\d+\.custom", message)
+    )
+
+
+def _with_system(messages: list[ChatMessage], text: str) -> list[ChatMessage]:
+    """``messages`` with ``text`` as a system message after the leading ones, so it
+    joins Claude's system prompt as the Claude connector's addition does."""
+    lead = 0
+    while lead < len(messages) and messages[lead].get("role") == "system":
+        lead += 1
+    return [*messages[:lead], {"role": "system", "content": text}, *messages[lead:]]
 
 
 def _check_vertex_location(model: str, location: str) -> None:
@@ -152,6 +219,15 @@ class LiteLLMProvider:
             and model.startswith("gemini")
         )
 
+    def _is_claude(self, model: str) -> bool:
+        """A plain Claude name, which stands in for gaik's Claude connector. A
+        prefixed model keeps LiteLLM's own handling."""
+        return (
+            "/" not in model
+            and self.litellm_provider in _CLAUDE_SERVICES
+            and model.startswith("claude")
+        )
+
     def _options(self, kwargs: dict[str, Any], *, chat: bool = True) -> dict[str, Any]:
         options = {}
         for source, target in (
@@ -186,6 +262,8 @@ class LiteLLMProvider:
                 # The Google connector drops OpenAI's reasoning option. LiteLLM would
                 # make it a thinking budget, and refuses xhigh and max.
                 options.pop("reasoning_effort", None)
+            elif self._is_claude(str(model)):
+                options = _claude_options(str(model), options, self._config)
         return options
 
     def _completion(self, messages: list[ChatMessage], options: dict[str, Any]) -> tuple[str, Any]:
@@ -197,7 +275,7 @@ class LiteLLMProvider:
         if "/" not in model and self.litellm_provider:
             # A prefixed model names its own service, so only a plain one gets this.
             options.setdefault("custom_llm_provider", self.litellm_provider)
-        if self._is_gemini(str(model)):
+        if self._is_gemini(str(model)) or self._is_claude(str(model)):
             messages = _inline_images(messages)
         try:
             return model, _send(
@@ -211,7 +289,10 @@ class LiteLLMProvider:
 
     def chat(self, messages: list[ChatMessage], **kwargs: Any) -> ChatResponse:
         options = self._options(kwargs)
-        record_request(options)
+        effort = options.get("reasoning_effort") or (options.get("output_config") or {}).get(
+            "effort"
+        )
+        record_request({**options, "reasoning_effort": effort})
         model, response = self._completion(messages, options)
         usage = (
             {k: v for k, v in response.usage.model_dump().items() if isinstance(v, int)}
@@ -237,6 +318,8 @@ class LiteLLMProvider:
     ) -> BaseModel:
         schema: Any = response_format
         model = str(kwargs.get("model", self.model))
+        if self._is_claude(model):
+            return self._claude_parsed(messages, response_format, **kwargs)
         if self._is_gemini(model):
             # A plain Gemini name stands in for gaik's Google connector, so it gets
             # the schema that connector sends: no $defs, titles or
@@ -250,6 +333,84 @@ class LiteLLMProvider:
             }
         response = self.chat(messages, response_format=schema, **kwargs)
         return response_format.model_validate_json(response.text)
+
+    def _claude_parsed(
+        self,
+        messages: list[ChatMessage],
+        response_format: type[BaseModel],
+        **kwargs: Any,
+    ) -> BaseModel:
+        """A plain Claude name's structured answer, asked as gaik's Claude connector asks.
+
+        The schema goes as one Claude tool, in Claude's own format so LiteLLM passes
+        it as it is: strict, with every object closed and the bounds it cannot carry
+        stated in the descriptions, for the models that take strict tools; forced,
+        or offered and asked for in the system prompt on the models that refuse a
+        forced tool. A schema refused in strict form (an open dict field, say) is
+        sent once more as a plain tool. An answer that breaks only a dropped bound
+        on a field marked ``FIT_TO_BOUNDS`` is fitted to it; one cut off at the
+        output limit is an error.
+        """
+        name = response_format.__name__
+        model = str(kwargs.get("model", self.model))
+        schema = response_format.model_json_schema()
+        tool: dict[str, Any] = {
+            "name": name,
+            "description": (response_format.__doc__ or f"Return data matching {name}.").strip(),
+            "input_schema": schema,
+        }
+        if _is_family(model, _STRICT_TOOL_MODELS):
+            # Without strict, Claude Sonnet 5 sometimes wraps the arguments in an
+            # extra key, and Pydantic rejects the whole response.
+            tool["input_schema"] = _strict_schema(schema)
+            tool["strict"] = True
+        tool_choice: Any = {"type": "function", "function": {"name": name}}
+        if _is_family(model, _NO_FORCED_TOOL_MODELS):
+            # These models refuse a forced tool, so it is offered and asked for; a
+            # reply without the call still raises below.
+            tool_choice = "auto"
+            messages = _with_system(messages, f"Answer only by calling the {name} tool.")
+
+        def ask() -> ChatResponse:
+            return self.chat(messages, tools=[tool], tool_choice=tool_choice, **kwargs)
+
+        try:
+            response = ask()
+        except litellm.BadRequestError as error:
+            if "strict" not in tool or not _is_strict_rejection(error):
+                raise
+            tool.pop("strict")
+            tool["input_schema"] = schema
+            response = ask()
+        choice = response.raw.choices[0]
+        if getattr(choice, "finish_reason", None) == "length":
+            raise ValueError(
+                f"Claude's answer for '{name}' was cut off at the output limit; "
+                "raise max_tokens or ANTHROPIC_MAX_TOKENS."
+            )
+        calls = getattr(choice.message, "tool_calls", None) or []
+        call = next((c for c in calls if c.function.name == name), None)
+        if call is None:
+            raise ValueError(f"Claude did not answer with '{name}'.")
+        data = json.loads(call.function.arguments or "{}")
+        try:
+            return response_format.model_validate(data)
+        except ValidationError as error:
+            # The model saw the dropped bounds only as words in the descriptions.
+            fitted = (
+                _within_dropped_bounds(response_format, error, data) if "strict" in tool else None
+            )
+            if fitted is None:
+                raise
+            data, changed = fitted
+            result = response_format.model_validate(data)
+            logger.warning(
+                "Claude's answer for '%s' broke bounds its strict schema could not hold; "
+                "fitted to them: %s",
+                name,
+                ", ".join(changed),
+            )
+            return result
 
     def chat_stream(self, messages: list[ChatMessage], **kwargs: Any) -> Iterator[str]:
         options = self._options(kwargs)

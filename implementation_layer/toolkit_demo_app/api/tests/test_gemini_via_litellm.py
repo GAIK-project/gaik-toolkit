@@ -78,7 +78,7 @@ def test_embeddings_stay_on_the_same_service():
     )
 
 
-@pytest.mark.parametrize("provider", ["azure", "openai", "aitta", "anthropic_foundry"])
+@pytest.mark.parametrize("provider", ["azure", "openai", "aitta"])
 def test_other_providers_keep_their_own_connector(provider):
     assert litellm_config(provider, "some-model") is None
 

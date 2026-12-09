@@ -372,3 +372,32 @@ def test_parser_then_extractor_can_reuse_caller_http_client(tmp_path):
         assert not http_client.is_closed
     assert http_client.is_closed
     assert len(requests) == 2
+
+
+@pytest.mark.parametrize(
+    ("config", "expected"),
+    [
+        ({"model": "claude-sonnet-5", "litellm_provider": "anthropic"}, 900.0),
+        ({"model": "anthropic/claude-sonnet-5"}, 900.0),
+        ({"model": "claude-sonnet-5", "litellm_provider": "anthropic", "timeout": 1200.0}, 1200.0),
+        ({"model": "gemini-2.5-flash", "litellm_provider": "vertex_ai"}, None),
+    ],
+)
+@pytest.mark.parametrize("component", ["parser", "vision"])
+def test_a_claude_model_through_litellm_keeps_the_long_timeout(
+    monkeypatch, tmp_path, component, config, expected
+):
+    from gaik.software_components import llm
+
+    path = tmp_path / "input.pdf"
+    _pdf(path)
+    client = _SharedClient()
+    monkeypatch.setattr(llm, "create_llm_client", lambda config: client)
+    api_config = {"provider": "litellm", "api_key": "test-key", **config}
+
+    if component == "parser":
+        MultimodalParser(api_config=api_config).parse(path)
+    else:
+        VisionExtractor(api_config=api_config)._call_shared([path], "system", "user", Name)
+
+    assert client.calls[0][1].get("timeout") == expected

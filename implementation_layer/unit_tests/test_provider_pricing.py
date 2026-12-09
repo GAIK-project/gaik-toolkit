@@ -131,3 +131,26 @@ def test_litellm_leaves_an_unknown_service_or_plain_name_unpriced():
     assert lookup_price("litellm", "bedrock/gemini-2.5-flash") == (0.0, 0.0)
     assert lookup_price("litellm", "gpt-6-sol") == (0.0, 0.0)
     assert lookup_price("litellm", "azure/gpt-6-sol") == (0.0, 0.0)
+
+
+@pytest.mark.parametrize(
+    "model", ["claude-sonnet-5-5", "anthropic/claude-sonnet-5-5", "azure_ai/claude-sonnet-5-5"]
+)
+def test_litellm_prices_claude_like_the_claude_connector(model):
+    assert lookup_price("litellm", model) == lookup_price("anthropic", "claude-sonnet-5-5")
+
+
+def test_litellm_leaves_a_foundry_name_that_is_not_claude_unpriced():
+    assert lookup_price("litellm", "azure_ai/my-deployment") == (0.0, 0.0)
+
+
+@pytest.mark.parametrize("model", ["claude-opus-5-5", "azure_ai/claude-opus-5-5"])
+def test_litellm_prices_claudes_cache_like_the_claude_connector(model):
+    expected = cached_input_correction_usd("anthropic", "claude-opus-5-5", 1000, 200, 50)
+
+    assert expected != 0.0
+    assert cached_input_correction_usd("litellm", model, 1000, 200, 50) == expected
+
+
+def test_litellm_leaves_other_cached_input_at_the_input_rate():
+    assert cached_input_correction_usd("litellm", "gemini-2.5-flash", 1000, 200) == 0.0
