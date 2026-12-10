@@ -10,7 +10,8 @@ whether it exists.
 
 A run that reached the API without the header (a call from inside the pod, such as
 ``api/smoke.py``) records no user; such a result is served only to a caller without
-one either. Through the proxy every run is signed in, so this never opens a user's
+one either. From outside the pod a state-changing request without the header is
+refused (``utils/caller.py``). Through the proxy every run is signed in, so this never opens a user's
 result to a visitor.
 
 The API trusts the header on the premise that only the proxy reaches it. That rule is
