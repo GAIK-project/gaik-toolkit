@@ -118,7 +118,9 @@ class RAGWorkflow:
             owner: A user or session id. Documents this workflow indexes are recorded
                 for it, and its questions retrieve only its own documents, also from a
                 collection that other owners share. Without it, every workflow on the
-                same collection and folder reads every document in it.
+                same collection and folder reads every document in it; while the
+                environment variable ``GAIK_RAG_REQUIRE_OWNER`` is ``1``, a workflow
+                without an owner raises ``ValueError``.
             embedding_model: Optional embedding model override.
             retriever_top_k: Number of chunks to retrieve.
             retriever_threshold: Optional score threshold.

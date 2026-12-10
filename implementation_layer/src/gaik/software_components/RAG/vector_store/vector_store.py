@@ -33,9 +33,28 @@ OWNER_KEY = "gaik_owner"
 """Metadata key under which a store with an ``owner`` records it on every chunk."""
 
 
+REQUIRE_OWNER_ENV = "GAIK_RAG_REQUIRE_OWNER"
+"""Environment variable that makes ``owner`` required: set to ``1``, ``true`` or ``yes``."""
+
+
+def owner_required() -> bool:
+    """Whether the deployment asks every RAG store to name its owner."""
+    return os.getenv(REQUIRE_OWNER_ENV, "").strip().lower() in {"1", "true", "yes"}
+
+
 def check_owner(owner: str | None) -> str | None:
-    """``owner`` as given, or raise ``ValueError`` for a blank or non-string one."""
+    """``owner`` as given, or raise ``ValueError`` for a blank or non-string one.
+
+    Without an owner a store reads and writes every chunk in its collection. A
+    deployment that serves several users sets :data:`REQUIRE_OWNER_ENV`, and a store
+    created without an owner is then refused instead of being shared by default.
+    """
     if owner is None:
+        if owner_required():
+            raise ValueError(
+                f"owner is required while {REQUIRE_OWNER_ENV} is set: "
+                "pass owner=..., a user or session id"
+            )
         return None
     if not isinstance(owner, str) or not owner.strip():
         raise ValueError("owner must be a non-blank string, such as a user or session id")
@@ -124,6 +143,11 @@ class VectorStore:
     older gaik, chromadb itself) still reads and writes every chunk, so it is trusted
     the same. Separate users who must not reach each other's data with separate
     collections or folders.
+
+    Without ``owner`` the store shares its collection with every other store on it.
+    A deployment that serves several users can refuse that default: while the
+    environment variable ``GAIK_RAG_REQUIRE_OWNER`` is ``1``, a store created without
+    an owner raises ``ValueError``.
 
     Threads can share a store. Writes of one document and owner (``add`` and
     :meth:`delete_document`) run one at a time: in memory every call does, and in
