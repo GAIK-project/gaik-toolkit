@@ -47,7 +47,7 @@ ModelProvider = Literal["openai", "azure", "anthropic", "google"]
 DEFAULT_MODELS: dict[str, str] = {
     "openai": "gpt-6-luna",
     "azure": "gpt-6-luna",
-    "anthropic": "claude-haiku-4-5-20251001",
+    "anthropic": "claude-haiku-5-5",
     "google": "gemini-3-flash-preview",
 }
 

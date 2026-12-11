@@ -139,7 +139,7 @@ would.
 ### Providers
 
 `model_provider` accepts `"google"` (default, `gemini-3-flash-preview`),
-`"anthropic"` (`claude-haiku-4-5-20251001`), `"openai"` and `"azure"`
+`"anthropic"` (`claude-haiku-5-5`), `"openai"` and `"azure"`
 (`gpt-6-luna`). Since gaik 0.8.0 the judge also accepts a shared provider
 configuration, so CSC Aitta, Vertex AI or another OpenAI-compatible server
 can act as the judge:
@@ -268,7 +268,7 @@ from gaik.software_components.validators import LLMJudge, LLMJudgePanel, Validat
 
 panel = LLMJudgePanel(judges=[
     LLMJudge(model_provider="google", model="gemini-3-flash-preview"),
-    LLMJudge(model_provider="anthropic", model="claude-haiku-4-5-20251001"),
+    LLMJudge(model_provider="anthropic", model="claude-haiku-5-5"),
     LLMJudge(model_provider="azure", model="gpt-5.4-mini"),
 ])
 
