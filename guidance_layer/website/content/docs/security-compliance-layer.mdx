@@ -17,6 +17,20 @@ This layer contains security policies and compliance frameworks for GenAI soluti
 
 ---
 
+## Monitoring
+
+gaik can record each model call and software module run and send the records to the GAIK monitoring
+stack, where they show in MLflow and Grafana. It is off until you switch it on.
+
+- **Recorded:** the module and component, the provider and model, the request's settings, tokens,
+  an estimated cost, the duration and an error's type.
+- **Never recorded:** the text sent to or returned by a model, the files you process, or an error's
+  message. Only the lengths of the input and output are kept.
+
+How to switch it on and where to see the runs: [Monitoring](/toolkit/monitoring).
+
+---
+
 <Callout type="warn">
 **Status:** This layer is currently under development. Content will be added as the GAIK project evolves.
 </Callout>
