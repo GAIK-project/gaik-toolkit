@@ -201,6 +201,7 @@ _PRICING_PER_M: dict[str, tuple[float, float]] = {
     "gpt-5.4-mini": (0.40, 1.60),
     "gpt-5.4": (1.25, 10.00),
     "gpt-5.5": (1.25, 10.00),
+    "claude-haiku-5-5": (0.10, 0.50),
     "claude-haiku-4-5-20251001": (1.00, 5.00),
 }
 
@@ -226,7 +227,7 @@ class JudgeBenchmarkHarness:
     DEFAULT_MODELS: dict[str, str] = {
         "openai": "gpt-6-luna",
         "azure": "gpt-6-luna",
-        "anthropic": "claude-haiku-4-5-20251001",
+        "anthropic": "claude-haiku-5-5",
         "google": "gemini-3-flash-preview",
     }
 
