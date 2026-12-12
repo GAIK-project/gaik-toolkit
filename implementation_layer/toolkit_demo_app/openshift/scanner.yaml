@@ -72,8 +72,7 @@ spec:
       automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
-        seccompProfile:
-          type: RuntimeDefault
+        # Rahti assigns its required seccomp profile at admission.
       containers:
         - name: clamd
           image: image-registry.apps.2.rahti.csc.fi/gaik/gaik-demo-scanner:latest
