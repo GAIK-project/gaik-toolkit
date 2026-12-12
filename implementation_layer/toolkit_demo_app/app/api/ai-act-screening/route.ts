@@ -110,6 +110,7 @@ export async function POST(request: NextRequest) {
         request.cookies.get(ADMIN_COOKIE_NAME)?.value,
         state.approved,
       ),
+      state.userId,
     ),
     uiMessages: messages,
     abortSignal: request.signal,

@@ -737,3 +737,14 @@ def test_a_bad_start_up_selection_is_reported_to_ops(monkeypatch, leave_out, pro
     assert smoke.main(["--on-start"]) == 2
     assert posted[0]["kind"] == "error"
     assert problem in posted[0]["message"]
+
+
+@pytest.mark.parametrize(
+    "url", ["http://127.0.0.1:8000", "http://localhost:8000", "http://[::1]:8000"]
+)
+def test_a_run_against_the_api_in_its_own_pod_names_no_user(url):
+    assert smoke.user_headers(url) == {}
+
+
+def test_a_run_against_an_api_in_another_pod_names_its_user():
+    assert smoke.user_headers("http://gaik-demo-api:8000") == {"x-gaik-user": smoke.SMOKE_USER}
