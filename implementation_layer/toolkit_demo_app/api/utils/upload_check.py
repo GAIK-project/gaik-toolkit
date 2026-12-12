@@ -25,9 +25,13 @@ from __future__ import annotations
 import asyncio
 import functools
 import io
+import tempfile
 import zipfile
+from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from dataclasses import dataclass
+from pathlib import Path
 
 from fastapi import HTTPException
 
@@ -147,3 +151,15 @@ async def without_image_metadata(suffix: str, data: bytes) -> bytes:
         # Not passed on with text no one can see: the user gets the file back.
         raise HTTPException(status_code=422, detail=UNREADABLE_IMAGE_MESSAGE) from exc
     return cleaned
+
+
+@contextmanager
+def temporary_upload(suffix: str, content: bytes) -> Iterator[str]:
+    """Give a parser or transcriber a closed, reopenable file for one call."""
+    tmp = tempfile.NamedTemporaryFile(delete=False, suffix=suffix)
+    try:
+        with tmp:
+            tmp.write(content)
+        yield tmp.name
+    finally:
+        Path(tmp.name).unlink(missing_ok=True)

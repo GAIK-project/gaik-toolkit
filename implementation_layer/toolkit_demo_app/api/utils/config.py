@@ -56,25 +56,25 @@ MODEL_OPTIONS = {
 }
 
 
-async def validate_file_size(file: UploadFile) -> bytes:
-    """Validate file size and return content if valid."""
-    content = await file.read()
-    if len(content) > MAX_FILE_SIZE_BYTES:
-        raise HTTPException(
-            status_code=413,
-            detail=f"File too large. Maximum size is {MAX_FILE_SIZE_MB}MB",
-        )
+async def _read_with_limit(file: UploadFile, limit: int, detail: str) -> bytes:
+    # Multi-file requests can be much larger than the individual file limit.
+    content = await file.read(limit + 1)
+    if len(content) > limit:
+        raise HTTPException(status_code=413, detail=detail)
     await file.seek(0)
     return content
+
+
+async def validate_file_size(file: UploadFile) -> bytes:
+    """Validate file size and return content if valid."""
+    return await _read_with_limit(
+        file, MAX_FILE_SIZE_BYTES, f"File too large. Maximum size is {MAX_FILE_SIZE_MB}MB"
+    )
 
 
 async def validate_audio_file_size(file: UploadFile) -> bytes:
     """Validate an audio/video upload against the audio limit and return content."""
-    content = await file.read()
-    if len(content) > MAX_AUDIO_FILE_SIZE_BYTES:
-        raise HTTPException(status_code=413, detail=AUDIO_TOO_LARGE_DETAIL)
-    await file.seek(0)
-    return content
+    return await _read_with_limit(file, MAX_AUDIO_FILE_SIZE_BYTES, AUDIO_TOO_LARGE_DETAIL)
 
 
 def get_api_config():

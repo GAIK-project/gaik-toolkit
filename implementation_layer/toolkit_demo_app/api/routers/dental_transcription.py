@@ -2,7 +2,6 @@
 
 import asyncio
 import os
-import tempfile
 import time
 import uuid
 from collections.abc import AsyncGenerator
@@ -11,19 +10,17 @@ from pathlib import Path
 
 try:
     from utils import (
-        AUDIO_TOO_LARGE_DETAIL,
-        MAX_AUDIO_FILE_SIZE_BYTES,
         create_s3_client,
         sse_error_response,
         sse_event,
+        validate_audio_file_size,
     )
 except ImportError:
     from api.utils import (
-        AUDIO_TOO_LARGE_DETAIL,
-        MAX_AUDIO_FILE_SIZE_BYTES,
         create_s3_client,
         sse_error_response,
         sse_event,
+        validate_audio_file_size,
     )
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 
@@ -34,9 +31,9 @@ except ImportError:
 from fastapi.responses import Response, StreamingResponse
 
 try:
-    from utils.upload_check import upload_problem, without_image_metadata
+    from utils.upload_check import temporary_upload, upload_problem, without_image_metadata
 except ImportError:
-    from api.utils.upload_check import upload_problem, without_image_metadata
+    from api.utils.upload_check import temporary_upload, upload_problem, without_image_metadata
 
 try:
     from utils.errors import error_detail
@@ -118,20 +115,15 @@ async def dental_transcription_stream(
             "Set LOCAL_TRANSCRIBER_API_BASE and LOCAL_TRANSCRIBER_API_KEY environment variables."
         )
 
-    # Validate file size
-    content = await file.read()
-    if len(content) > MAX_AUDIO_FILE_SIZE_BYTES:
-        return sse_error_response(AUDIO_TOO_LARGE_DETAIL)
+    try:
+        content = await validate_audio_file_size(file)
+    except HTTPException as exc:
+        return sse_error_response(exc.detail)
     if (problem := await upload_problem(suffix, content)) is not None:
         return sse_error_response(problem.message)
     content = await without_image_metadata(suffix, content)
 
-    # Save uploaded file
-    with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
-        tmp.write(content)
-        tmp_path = tmp.name
-
-    async def event_generator() -> AsyncGenerator[str, None]:
+    async def event_generator(content: bytes) -> AsyncGenerator[str, None]:
         steps = [
             {"step": 1, "name": "Transcription", "status": "pending"},
             {"step": 2, "name": "Subtitle Generation", "status": "pending"},
@@ -149,18 +141,22 @@ async def dental_transcription_stream(
                 transcribe as whisper_local_transcribe,
             )
 
+            def transcribe(content: bytes):
+                with temporary_upload(suffix, content) as tmp_path:
+                    return whisper_local_transcribe(
+                        audio_path=tmp_path,
+                        api_base=local_api_base,
+                        key=local_api_key,
+                        language=language,
+                        diarization=diarization,
+                        speaker_count=speaker_count if diarization else None,
+                        min_speakers=min_speakers if diarization else None,
+                        max_speakers=max_speakers if diarization else None,
+                    )
+
             started = time.monotonic()
-            result = await asyncio.to_thread(
-                whisper_local_transcribe,
-                audio_path=tmp_path,
-                api_base=local_api_base,
-                key=local_api_key,
-                language=language,
-                diarization=diarization,
-                speaker_count=speaker_count if diarization else None,
-                min_speakers=min_speakers if diarization else None,
-                max_speakers=max_speakers if diarization else None,
-            )
+            result = await asyncio.to_thread(transcribe, content)
+            del content
             elapsed_s = time.monotonic() - started
 
             segments = result.get("segments", [])
@@ -222,10 +218,8 @@ async def dental_transcription_stream(
                     yield sse_event("step_update", step)
                     break
             yield sse_event("error", {"message": message})
-        finally:
-            Path(tmp_path).unlink(missing_ok=True)
 
-    return StreamingResponse(event_generator(), media_type="text/event-stream")
+    return StreamingResponse(event_generator(content), media_type="text/event-stream")
 
 
 @router.get("/example")
