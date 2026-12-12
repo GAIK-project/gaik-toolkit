@@ -246,7 +246,9 @@ class PgVectorStore:
             (metadata ``gaik_owner``), and every search, ``count()`` and ``delete()``
             sees only its rows. ``health()`` and ``relemmatize()`` are table-wide
             maintenance and read every owner's rows. Without an owner, ``add()``
-            refuses metadata that names one.
+            refuses metadata that names one, and the store reads every row in the
+            table; while the environment variable ``GAIK_RAG_REQUIRE_OWNER`` is
+            ``1``, a store without an owner raises ``ValueError``.
 
     Threads can share a store. They also share its one connection, so their calls
     take turns, each until its transaction ends; give each worker its own store to
