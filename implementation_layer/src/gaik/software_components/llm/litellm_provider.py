@@ -19,6 +19,7 @@ from gaik.software_components.endpoints import (
     log_endpoint,
     vertex_host,
 )
+from gaik.software_components.llm.audio import Transcript, transcription_usage
 from gaik.software_components.llm.base import (
     DEFAULT_MAX_RETRIES,
     DEFAULT_TIMEOUT_SECONDS,
@@ -48,6 +49,11 @@ logger = logging.getLogger(__name__)
 
 # LiteLLM's services for Gemini models: Vertex AI and the Gemini API.
 _GEMINI_SERVICES = frozenset({"vertex_ai", "gemini"})
+# Settings that belong to one service: sent with an audio or embedding request
+# only to the service they came for.
+_VERTEX_SETTINGS = ("vertex_project", "vertex_location", "vertex_credentials")
+_VERTEX_SERVICES = frozenset({"vertex_ai", "vertex_ai_beta"})
+_SERVICE_CREDENTIALS = ("api_key", "api_base", "api_version", *_VERTEX_SETTINGS)
 # LiteLLM's services for Claude: the Anthropic API and Microsoft Foundry.
 _CLAUDE_SERVICES = frozenset({"anthropic", "azure_ai"})
 
@@ -432,15 +438,115 @@ class LiteLLMProvider:
             if callable(close):
                 close()
 
+    def _check_audio_model(self, model: str, name: str) -> None:
+        """Refuse a plain audio model without ``litellm_provider``, as for chat.
+
+        LiteLLM would guess its service from the name and send the config's key
+        there: ``whisper-1`` goes to OpenAI with, say, an Anthropic key.
+        """
+        if "/" not in model and not self.litellm_provider:
+            raise ValueError(
+                f"LiteLLM needs a provider-prefixed {name}, e.g. azure/whisper, or "
+                "litellm_provider in the config"
+            )
+
+    def _own_service_options(self, model: str, kwargs: dict[str, Any]) -> dict[str, Any]:
+        """The options for an audio or embedding request, with only its own
+        service's settings.
+
+        The config's key and address belong to the chat model's service. A model
+        on another service gets neither, and LiteLLM reads that service's own from
+        the environment. Vertex settings go to every Vertex request, so its region
+        holds, and to no other, where LiteLLM would put them in the request body.
+        A value passed with the call is the caller's choice and stays.
+        """
+        options = self._options(kwargs, chat=False)
+        if kwargs.get("custom_llm_provider"):
+            # LiteLLM routes by a service named with the call, whatever the model.
+            service = str(kwargs["custom_llm_provider"])
+        elif "/" in model or self.litellm_provider:
+            service = self._service(model)
+        else:
+            # A plain embedding model: the service LiteLLM itself picks for it.
+            try:
+                service = litellm.get_llm_provider(model)[1]
+            except Exception:
+                service = ""
+        same_service = service == self._service(self.model)
+        for key in _SERVICE_CREDENTIALS:
+            if key in kwargs:
+                continue
+            if key in _VERTEX_SETTINGS:
+                if service not in _VERTEX_SERVICES:
+                    options.pop(key, None)
+            elif not same_service:
+                options.pop(key, None)
+        if "/" not in model and self.litellm_provider:
+            options.setdefault("custom_llm_provider", self.litellm_provider)
+        return options
+
+    def transcribe(self, file: Any, **kwargs: Any) -> Transcript:
+        """``file`` (an open audio file) transcribed by ``litellm.transcription``.
+
+        The model is ``model`` or the config's ``transcription_model``; ``language``,
+        ``prompt`` and ``response_format`` (``json``, ``srt``, ...) pass on when set.
+        gaik retries as for chat, rewinding the file before each try.
+        """
+        model = kwargs.pop("model", None) or self._config.get("transcription_model")
+        if not model:
+            raise ValueError("LiteLLM transcription requires a transcription_model")
+        self._check_audio_model(str(model), "transcription_model")
+        options = self._own_service_options(
+            str(model), {k: v for k, v in kwargs.items() if v is not None}
+        )
+        start = file.tell() if hasattr(file, "tell") else None
+
+        def call(**request: Any) -> Any:
+            if start is not None:
+                file.seek(start)
+            # The SDK underneath retries on its own unless told not to.
+            return litellm.transcription(**request, max_retries=0)
+
+        response = _send(call, {**options, "model": model, "file": file})
+        return Transcript(
+            text=response.text or "",
+            model=str(model),
+            provider=self.provider,
+            raw=response,
+            usage=transcription_usage(response),
+        )
+
+    def speech(self, text: str, **kwargs: Any) -> bytes:
+        """The audio ``litellm.speech`` makes of ``text``.
+
+        The model is ``model`` or the config's ``speech_model``; ``voice`` is
+        required, and ``response_format`` (``mp3`` by default), ``speed`` and
+        ``instructions`` pass on when set.
+        """
+        model = kwargs.pop("model", None) or self._config.get("speech_model")
+        if not model:
+            raise ValueError("LiteLLM speech requires a speech_model")
+        self._check_audio_model(str(model), "speech_model")
+        if not kwargs.get("voice"):
+            raise ValueError("LiteLLM speech requires a voice")
+        options = self._own_service_options(
+            str(model), {k: v for k, v in kwargs.items() if v is not None}
+        )
+        options.setdefault("response_format", "mp3")
+
+        def call(**request: Any) -> Any:
+            return litellm.speech(**request, max_retries=0)
+
+        response = _send(call, {**options, "model": model, "input": text})
+        return response.content
+
     def embed(self, texts: list[str], **kwargs: Any) -> list[list[float]]:
         model = kwargs.pop("model", self.embedding_model)
         if not model:
             raise ValueError("LiteLLM embeddings require an explicit embedding_model")
-        options = self._options(kwargs, chat=False)
+        options = self._own_service_options(str(model), kwargs)
         if self._service(model) == "vertex_ai" and self._config.get("vertex_location"):
             _check_vertex_location(model, str(self._config["vertex_location"]))
-        if "/" not in model and self.litellm_provider:
-            options.setdefault("custom_llm_provider", self.litellm_provider)
         response = _send(litellm.embedding, {**options, "model": model, "input": texts})
         record_response(response)
         return [item["embedding"] for item in sorted(response.data, key=lambda item: item["index"])]

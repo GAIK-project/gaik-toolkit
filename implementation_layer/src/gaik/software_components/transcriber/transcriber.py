@@ -35,8 +35,9 @@ from gaik.software_components.input_limits import (
     check_not_media_list,
     media_input_args,
 )
+from gaik.software_components.llm.audio import transcription_usage
 from gaik.software_components.llm.base import UsageCounter
-from gaik.software_components.llm.factory import assert_openai_or_azure
+from gaik.software_components.llm.factory import assert_openai_or_azure, create_llm_client
 from gaik.software_components.llm.providers import resolve_provider
 
 from .srt_utils import format_timestamp
@@ -134,24 +135,13 @@ def _audio_provider(api_config: dict) -> str:
     standard OpenAI, whatever ``LLM_PROVIDER`` says.
     """
     provider = resolve_provider(config={"use_azure": False, **api_config})
+    if provider == "litellm":
+        return provider
     assert_openai_or_azure({"provider": provider}, component="Transcriber")
     return provider
 
 
-def _transcription_usage(response) -> dict[str, int]:
-    """The usage of one transcription response, in chat-style token keys."""
-    usage = response.usage
-    if usage is None:
-        return {}
-    if usage.type == "tokens":
-        return {
-            "prompt_tokens": usage.input_tokens,
-            "completion_tokens": usage.output_tokens,
-            "total_tokens": usage.total_tokens,
-        }
-    if usage.type == "duration":
-        return {"audio_seconds": math.ceil(usage.seconds)}
-    raise ValueError(f"Unknown transcription usage type {usage.type!r}")
+_transcription_usage = transcription_usage
 
 
 # The path the SDK adds itself, at the end of an Azure endpoint's path.
@@ -194,6 +184,8 @@ def _create_audio_client(api_config: dict):
     not serve).
     """
     provider = _audio_provider(api_config)
+    if provider == "litellm":
+        return create_llm_client(api_config)
     audio_config = {**api_config, "provider": provider, "use_azure": provider == "azure"}
     if provider == "azure":
         endpoint = (
@@ -212,8 +204,25 @@ def _create_audio_client(api_config: dict):
 def _close_owned_audio_client(client, api_config: dict) -> None:
     # SDK close() also closes an injected transport. Its caller may reuse that
     # transport for enhancement or another attachment in the same request.
-    if client is not None and api_config.get("http_client") is None:
+    if client is not None and api_config.get("http_client") is None and hasattr(client, "close"):
         client.close()
+
+
+def _transcribe(client, model: str, file, prompt: str | None, language: str | None):
+    """One transcription request: the response and its text.
+
+    A LiteLLM config's client is gaik's own (``transcribe``); OpenAI and Azure keep
+    the SDK's ``audio.transcriptions.create``.
+    """
+    if getattr(client, "provider", None) == "litellm":
+        request = _transcription_request(model, file, prompt, language)
+        request.pop("file")
+        transcript = client.transcribe(file, **request)
+        return transcript.raw, transcript.text
+    response = client.audio.transcriptions.create(
+        **_transcription_request(model, file, prompt, language)
+    )
+    return response, response.text
 
 
 @dataclass
@@ -470,7 +479,12 @@ class Transcriber:
     def _resolve_transcription_model(self) -> str:
         # Follow the same provider as the audio client, so {"provider": "azure"}
         # without the legacy use_azure flag still gets an Azure deployment name.
-        is_azure = _audio_provider(self.api_config) == "azure"
+        provider = _audio_provider(self.api_config)
+        is_azure = provider == "azure"
+        if provider == "litellm":
+            # LiteLLM routes the name it gets (a deployment, a prefixed id), which only
+            # the config can give; the explicit OpenAI names are the fallback.
+            return self._litellm_transcription_model()
         if self.transcription_model is not None:
             if self.transcription_model not in ALLOWED_TRANSCRIPTION_MODELS:
                 allowed = ", ".join(sorted(ALLOWED_TRANSCRIPTION_MODELS))
@@ -499,6 +513,20 @@ class Transcriber:
             return configured or "whisper"
 
         return "whisper-1" if configured in (None, "", "whisper") else configured
+
+    def _litellm_transcription_model(self) -> str:
+        explicit = self.transcription_model
+        if explicit is not None and explicit not in ALLOWED_TRANSCRIPTION_MODELS:
+            allowed = ", ".join(sorted(ALLOWED_TRANSCRIPTION_MODELS))
+            raise ValueError(f"Invalid transcription_model '{explicit}'. Allowed values: {allowed}")
+        if explicit == "whisper_local":
+            return explicit
+        model = self.api_config.get("transcription_model") or explicit
+        if not model:
+            raise ValueError(
+                "A LiteLLM config needs a transcription_model (LITELLM_TRANSCRIPTION_MODEL)."
+            )
+        return model
 
     def _warn_ignored_local_options(self, effective_model: str) -> None:
         if effective_model == "whisper_local":
@@ -626,14 +654,14 @@ class Transcriber:
                     operation="transcription",
                 ) as call,
             ):
-                response = audio_client.audio.transcriptions.create(
-                    **_transcription_request(transcription_model, f, prompt, self.language)
+                response, text = _transcribe(
+                    audio_client, transcription_model, f, prompt, self.language
                 )
                 record_response(response)
-                call.record_text(prompt, getattr(response, "text", None))
+                call.record_text(prompt, text)
             if usage is not None:
                 usage.add(_transcription_usage(response))
-            return response.text
+            return text
         finally:
             _close_owned_audio_client(audio_client, self.api_config)
 
@@ -771,15 +799,12 @@ def split_and_transcribe_with_context(
                         model=transcription_model,
                         operation="transcription",
                     ) as call:
-                        transcript_response = audio_client.audio.transcriptions.create(
-                            **_transcription_request(
-                                transcription_model, chunk_file, prompt, language
-                            )
+                        transcript_response, chunk_transcript = _transcribe(
+                            audio_client, transcription_model, chunk_file, prompt, language
                         )
                         record_response(transcript_response)
-                        call.record_text(prompt, getattr(transcript_response, "text", None))
+                        call.record_text(prompt, chunk_transcript)
 
-                    chunk_transcript = transcript_response.text
                     transcripts.append(chunk_header + chunk_transcript)
                     context_text = chunk_transcript
                     time.sleep(1)

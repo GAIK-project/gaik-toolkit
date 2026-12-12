@@ -42,6 +42,7 @@ from gaik.software_components.extractor.schema import (
 )
 from gaik.software_components.image_metadata import strip_image_metadata
 from gaik.software_components.input_limits import InputLimits
+from gaik.software_components.llm.base import UsageCounter, usage_since
 from gaik.software_components.llm.parameters import accepts_reasoning
 from gaik.software_components.parsers.multimodal_parser.config import (
     create_claude_client,
@@ -1196,6 +1197,13 @@ class VisionExtractor:
                     ),
                 },
             ]
+            # chat_parsed returns only the validated model; the client's running count
+            # (this client is used for this one call) gives its tokens.
+            counter = getattr(client, "usage", None)
+            if not isinstance(counter, UsageCounter):
+                counter = None
+            before = counter.snapshot() if counter is not None else {}
+            t0 = time.perf_counter()
             with llm_span(
                 "VisionExtractor", provider=provider_of(client), model=self.model
             ) as call:
@@ -1205,9 +1213,18 @@ class VisionExtractor:
                     **options,
                 )
                 call.record_text(messages, result)
-            # ProviderClient's parsed-output contract returns only the validated
-            # model; don't fabricate usage counts when the adapter doesn't expose them.
-            return result.model_dump(), None
+            elapsed = time.perf_counter() - t0
+            usage = usage_since(before, counter.snapshot()) if counter is not None else {}
+            if not usage:
+                return result.model_dump(), None
+            tokens = {
+                "input_tokens": usage.get("input_tokens") or usage.get("prompt_tokens", 0),
+                "output_tokens": usage.get("output_tokens") or usage.get("completion_tokens", 0),
+                "total_tokens": usage.get("total_tokens", 0),
+            }
+            return result.model_dump(), build_usage_record(
+                client.provider, self.model, tokens, elapsed
+            )
         finally:
             # A provider's own close() closes every client it built: Vertex AI has two
             # after a fallback, and ``raw`` is only the last one used.

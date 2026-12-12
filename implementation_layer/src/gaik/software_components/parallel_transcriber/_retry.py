@@ -12,13 +12,23 @@ import time
 from collections.abc import Callable
 from typing import TypeVar
 
+from gaik.software_components.llm.retries import is_transient_error
+
 logger = logging.getLogger(__name__)
 
 T = TypeVar("T")
 
 
 def _is_transient(exc: Exception) -> bool:
-    """Return True if *exc* is a transient OpenAI error worth retrying."""
+    """Return True if *exc* is a transient error worth retrying.
+
+    A LiteLLM error is judged by gaik's own rule (``llm.retries.is_transient_error``:
+    429, 5xx, a timeout, a lost connection): its client sends each request once.
+    The OpenAI SDK client already retries a 5xx itself, so its errors keep the
+    checks below.
+    """
+    if type(exc).__module__.startswith("litellm") and is_transient_error(exc):
+        return True
     # openai is a core dependency — import at call time to keep the module
     # importable even when the openai SDK is unavailable (e.g. type-checking).
     try:

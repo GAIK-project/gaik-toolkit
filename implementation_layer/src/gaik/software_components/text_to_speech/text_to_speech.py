@@ -14,7 +14,7 @@ from gaik.observability.tracing import llm_span
 from gaik.software_components.config import create_openai_client, get_openai_config
 from gaik.software_components.endpoints import check_endpoint, log_endpoint
 from gaik.software_components.env_file import load_env_file
-from gaik.software_components.llm.factory import assert_openai_or_azure
+from gaik.software_components.llm.factory import assert_openai_or_azure, create_llm_client
 from gaik.software_components.llm.providers import resolve_provider
 
 logger = logging.getLogger(__name__)
@@ -142,14 +142,20 @@ class TextToSpeech:
         # Resolve like create_openai_client: a bare legacy config (neither
         # ``provider`` nor ``use_azure``) means standard OpenAI, whatever LLM_PROVIDER says.
         provider = resolve_provider(config={"use_azure": False, **self.api_config})
-        assert_openai_or_azure({"provider": provider}, component="TextToSpeech")
-        # Azure speech goes through _synthesize_with_azure_endpoint's raw HTTP call, which
-        # never touches this client; building it there would demand an unused AZURE_ENDPOINT.
-        self.client = (
-            None
-            if self.api_config.get("use_azure", False)
-            else create_openai_client(self.api_config)
-        )
+        self._litellm = provider == "litellm"
+        if self._litellm:
+            # gaik's LiteLLM connector makes the speech (its ``speech`` method).
+            self.client = create_llm_client(self.api_config)
+        else:
+            assert_openai_or_azure({"provider": provider}, component="TextToSpeech")
+            # Azure speech goes through _synthesize_with_azure_endpoint's raw HTTP call,
+            # which never touches this client; building it there would demand an unused
+            # AZURE_ENDPOINT.
+            self.client = (
+                None
+                if self.api_config.get("use_azure", False)
+                else create_openai_client(self.api_config)
+            )
         if self.api_config.get("use_azure", False) and self._azure_tts_endpoint():
             # Refuse a wrong address when the speaker is built, not at the first request.
             self._check_azure_tts_endpoint(self._azure_tts_endpoint())
@@ -225,11 +231,14 @@ class TextToSpeech:
         use_azure = self.api_config.get("use_azure", False)
         with llm_span(
             "TextToSpeech",
-            provider="azure" if use_azure else "openai",
+            provider="litellm" if self._litellm else "azure" if use_azure else "openai",
             model=self.model,
             operation="text_to_speech",
         ) as call:
-            if use_azure:
+            if self._litellm:
+                speech = {key: value for key, value in request.items() if key != "input"}
+                audio_bytes = self.client.speech(text, **speech)
+            elif use_azure:
                 audio_bytes = self._synthesize_with_azure_endpoint(request)
             else:
                 with self.client.audio.speech.with_streaming_response.create(**request) as response:
@@ -249,6 +258,13 @@ class TextToSpeech:
 
     def _resolve_default_model(self) -> str:
         load_env_file()
+        if self._litellm:
+            # The OpenAI defaults would send the config's key to OpenAI.
+            if not self.api_config.get("speech_model"):
+                raise ValueError(
+                    "A LiteLLM config needs a speech_model (LITELLM_SPEECH_MODEL) or model=."
+                )
+            return self.api_config["speech_model"]
         if self.api_config.get("use_azure", False):
             return os.getenv("AZURE_TTS_MODEL", DEFAULT_MODEL)
         return os.getenv("OPENAI_TTS_MODEL", DEFAULT_MODEL)

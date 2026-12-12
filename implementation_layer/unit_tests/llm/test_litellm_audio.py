@@ -1,0 +1,369 @@
+"""Speech to text and text to speech through gaik's LiteLLM connector."""
+
+from __future__ import annotations
+
+import io
+from types import SimpleNamespace
+
+import httpx
+import pytest
+
+pytest.importorskip("litellm")
+
+from gaik.software_components.llm import create_llm_client, litellm_provider  # noqa: E402
+
+AZURE = {
+    "provider": "litellm",
+    "model": "gpt-4o",
+    "litellm_provider": "azure",
+    "api_key": "k",
+    "base_url": "https://res1.openai.azure.com",
+    "api_version": "2025-03-01-preview",
+    "transcription_model": "whisper",
+    "speech_model": "tts",
+}
+
+
+def _audio() -> io.BytesIO:
+    file = io.BytesIO(b"RIFF....WAVEfmt ")
+    file.name = "clip.wav"
+    return file
+
+
+@pytest.fixture
+def waits(monkeypatch):
+    from gaik.software_components.llm import retries
+
+    slept: list[float] = []
+    monkeypatch.setattr(retries.time, "sleep", slept.append)
+    return slept
+
+
+def test_the_request_litellm_sends_azure(monkeypatch):
+    """Through LiteLLM's own request building, with the HTTP call stubbed."""
+    sent: list[httpx.Request] = []
+
+    def send(self, request, **kwargs):
+        sent.append(request)
+        if request.url.path.endswith("/transcriptions"):
+            body = {"text": "hei maailma", "usage": {"type": "duration", "seconds": 3.2}}
+            return httpx.Response(200, json=body, request=request)
+        return httpx.Response(200, content=b"MP3", request=request)
+
+    monkeypatch.setenv("LITELLM_LOCAL_MODEL_COST_MAP", "True")
+    monkeypatch.setattr(httpx.Client, "send", send)
+    client = create_llm_client(AZURE)
+
+    transcript = client.transcribe(_audio(), language="fi")
+    audio = client.speech("hei", voice="alloy")
+
+    assert (transcript.text, transcript.usage, transcript.model) == (
+        "hei maailma",
+        {"audio_seconds": 4},
+        "whisper",
+    )
+    assert audio == b"MP3"
+    assert [request.url.path for request in sent] == [
+        "/openai/deployments/whisper/audio/transcriptions",
+        "/openai/deployments/tts/audio/speech",
+    ]
+    assert all(request.headers["api-key"] == "k" for request in sent)
+
+
+def _stub(monkeypatch, name, *replies):
+    seen: list[dict] = []
+    queue = list(replies)
+
+    def call(**kwargs):
+        file = kwargs.get("file")
+        seen.append({**kwargs, "read": file.read() if file is not None else None})
+        reply = queue.pop(0)
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
+
+    monkeypatch.setattr(litellm_provider.litellm, name, call)
+    return seen
+
+
+def _busy():
+    return litellm_provider.litellm.RateLimitError(
+        message="busy", model="whisper", llm_provider="azure"
+    )
+
+
+def test_a_busy_transcription_waits_and_sends_the_whole_file_again(monkeypatch, waits):
+    reply = SimpleNamespace(text="ok", usage=None)
+    seen = _stub(monkeypatch, "transcription", _busy(), reply)
+
+    transcript = create_llm_client(AZURE).transcribe(
+        _audio(), prompt="names", response_format="srt"
+    )
+
+    assert transcript.text == "ok" and transcript.usage == {}
+    assert waits == [1]
+    assert [call["read"] for call in seen] == [b"RIFF....WAVEfmt "] * 2
+    first = seen[0]
+    assert (first["model"], first["custom_llm_provider"]) == ("whisper", "azure")
+    assert (first["prompt"], first["response_format"]) == ("names", "srt")
+    assert first["num_retries"] == 0 and first["max_retries"] == 0
+    assert "language" not in first
+
+
+def test_tokens_are_read_from_a_token_usage(monkeypatch):
+    usage = SimpleNamespace(type="tokens", input_tokens=5, output_tokens=7, total_tokens=12)
+    _stub(monkeypatch, "transcription", SimpleNamespace(text="ok", usage=usage))
+
+    transcript = create_llm_client(AZURE).transcribe(_audio(), model="gpt-4o-transcribe")
+
+    assert transcript.usage == {"prompt_tokens": 5, "completion_tokens": 7, "total_tokens": 12}
+    assert transcript.model == "gpt-4o-transcribe"
+
+
+def test_speech_sends_the_text_and_voice(monkeypatch, waits):
+    seen = _stub(monkeypatch, "speech", _busy(), SimpleNamespace(content=b"MP3"))
+
+    audio = create_llm_client(AZURE).speech("hei", voice="alloy", speed=1.2)
+
+    assert audio == b"MP3" and waits == [1]
+    call = seen[0]
+    assert (call["model"], call["input"], call["voice"]) == ("tts", "hei", "alloy")
+    assert (call["response_format"], call["speed"]) == ("mp3", 1.2)
+
+
+def test_a_missing_model_is_named():
+    config = {**AZURE, "transcription_model": "", "speech_model": ""}
+    client = create_llm_client(config)
+
+    with pytest.raises(ValueError, match="transcription_model"):
+        client.transcribe(_audio())
+    with pytest.raises(ValueError, match="speech_model"):
+        client.speech("hei", voice="alloy")
+
+
+def test_speech_without_a_voice_is_refused():
+    with pytest.raises(ValueError, match="voice"):
+        create_llm_client(AZURE).speech("hei")
+
+
+def test_the_audio_models_come_from_the_environment(monkeypatch):
+    from gaik.software_components.llm import get_llm_config
+
+    monkeypatch.setenv("LITELLM_MODEL", "azure/gpt-4o")
+    monkeypatch.setenv("LITELLM_TRANSCRIPTION_MODEL", "azure/whisper")
+    monkeypatch.setenv("LITELLM_SPEECH_MODEL", "azure/tts")
+
+    config = get_llm_config("litellm")
+
+    assert (config["transcription_model"], config["speech_model"]) == ("azure/whisper", "azure/tts")
+
+
+def test_a_plain_audio_model_without_litellm_provider_is_refused():
+    """LiteLLM would send whisper-1 to OpenAI with the config's key."""
+    client = create_llm_client(
+        {"provider": "litellm", "model": "anthropic/claude-sonnet-5", "api_key": "k"}
+    )
+
+    with pytest.raises(ValueError, match="provider-prefixed transcription_model"):
+        client.transcribe(_audio(), model="whisper-1")
+    with pytest.raises(ValueError, match="provider-prefixed speech_model"):
+        client.speech("hei", voice="alloy", model="gpt-4o-mini-tts")
+
+
+VERTEX_CHAT = {
+    "provider": "litellm",
+    "model": "gemini-2.5-flash",
+    "litellm_provider": "vertex_ai",
+    "vertex_project": "proj",
+    "vertex_location": "eu",
+    "vertex_credentials": '{"private_key": "CONFIG-SECRET"}',
+}
+ANTHROPIC_CHAT = {
+    "provider": "litellm",
+    "model": "claude-haiku-5-5",
+    "litellm_provider": "anthropic",
+    "api_key": "CONFIG-SECRET",
+}
+
+
+@pytest.fixture
+def requests_sent(monkeypatch):
+    """Every HTTP request LiteLLM builds, answered without the network."""
+    sent: list[httpx.Request] = []
+
+    def send(self, request, **kwargs):
+        sent.append(request)
+        if request.url.path.endswith("/transcriptions"):
+            return httpx.Response(200, json={"text": "hei"}, request=request)
+        return httpx.Response(200, content=b"MP3", request=request)
+
+    monkeypatch.setenv("LITELLM_LOCAL_MODEL_COST_MAP", "True")
+    monkeypatch.setenv("AZURE_API_KEY", "env-azure")
+    monkeypatch.setenv("AZURE_API_BASE", "https://env.openai.azure.com")
+    monkeypatch.setenv("AZURE_API_VERSION", "2025-03-01-preview")
+    monkeypatch.setenv("OPENAI_API_KEY", "env-openai")
+    monkeypatch.setattr(httpx.Client, "send", send)
+    return sent
+
+
+def _carries(request: httpx.Request, text: str) -> bool:
+    return (
+        text in str(request.url) or text in str(request.headers) or text.encode() in request.read()
+    )
+
+
+@pytest.mark.parametrize(
+    ("config", "audio_service", "host", "key"),
+    [
+        (VERTEX_CHAT, "azure", "env.openai.azure.com", "env-azure"),
+        (ANTHROPIC_CHAT, "openai", "api.openai.com", "Bearer env-openai"),
+        (AZURE, "openai", "api.openai.com", "Bearer env-openai"),
+    ],
+)
+def test_an_audio_model_on_another_service_gets_none_of_the_configs_settings(
+    requests_sent, config, audio_service, host, key
+):
+    """The request body, address and headers carry only the audio service's own."""
+    model = "whisper" if audio_service == "azure" else "whisper-1"
+    voice_model = "tts" if audio_service == "azure" else "tts-1"
+    config = {
+        **config,
+        "transcription_model": f"{audio_service}/{model}",
+        "speech_model": f"{audio_service}/{voice_model}",
+    }
+    client = create_llm_client(config)
+
+    client.transcribe(_audio())
+    client.speech("hei", voice="alloy")
+
+    assert [request.url.host for request in requests_sent] == [host, host]
+    for request in requests_sent:
+        assert (request.headers.get("api-key") or request.headers.get("authorization")) == key
+        for setting in ("CONFIG-SECRET", "proj", "res1"):
+            assert not _carries(request, setting)
+
+
+def test_an_audio_model_on_the_chat_models_service_keeps_its_settings(requests_sent):
+    client = create_llm_client(AZURE)
+
+    client.transcribe(_audio())
+
+    (request,) = requests_sent
+    assert (request.url.host, request.headers["api-key"]) == ("res1.openai.azure.com", "k")
+
+
+def test_a_key_passed_with_the_call_is_sent(requests_sent):
+    client = create_llm_client({**ANTHROPIC_CHAT, "transcription_model": "openai/whisper-1"})
+
+    client.transcribe(_audio(), api_key="call-key")
+
+    (request,) = requests_sent
+    assert request.headers["authorization"] == "Bearer call-key"
+
+
+def _embedding_reply(self, request, **kwargs):
+    body = {
+        "object": "list",
+        "data": [{"object": "embedding", "index": 0, "embedding": [0.1]}],
+        "model": "m",
+        "usage": {"prompt_tokens": 1, "total_tokens": 1},
+    }
+    return httpx.Response(200, json=body, request=request)
+
+
+AZURE_PREFIXED_CHAT = {
+    "provider": "litellm",
+    "model": "azure/gpt-4o",
+    "api_key": "CONFIG-SECRET",
+    "base_url": "https://res1.openai.azure.com",
+    "api_version": "2025-03-01-preview",
+}
+
+
+@pytest.mark.parametrize(
+    ("config", "embedding_model"),
+    [
+        (ANTHROPIC_CHAT, "openai/text-embedding-3-small"),
+        # A plain name without litellm_provider: the service LiteLLM picks, OpenAI.
+        (AZURE_PREFIXED_CHAT, "text-embedding-3-small"),
+    ],
+)
+def test_an_embedding_model_on_another_service_gets_none_of_the_configs_settings(
+    monkeypatch, requests_sent, config, embedding_model
+):
+    sent: list[httpx.Request] = []
+    monkeypatch.setattr(
+        httpx.Client, "send", lambda self, r, **kw: sent.append(r) or _embedding_reply(self, r)
+    )
+    client = create_llm_client({**config, "embedding_model": embedding_model})
+
+    client.embed(["hei"])
+
+    (request,) = sent
+    assert (request.url.host, request.headers["authorization"]) == (
+        "api.openai.com",
+        "Bearer env-openai",
+    )
+    assert not _carries(request, "CONFIG-SECRET")
+
+
+def test_a_plain_embedding_model_on_the_chat_models_service_keeps_its_key(
+    monkeypatch, requests_sent
+):
+    sent: list[httpx.Request] = []
+    monkeypatch.setattr(
+        httpx.Client, "send", lambda self, r, **kw: sent.append(r) or _embedding_reply(self, r)
+    )
+    config = {
+        "provider": "litellm",
+        "model": "openai/gpt-4o",
+        "api_key": "config-openai",
+        "embedding_model": "text-embedding-3-small",
+    }
+
+    create_llm_client(config).embed(["hei"])
+
+    (request,) = sent
+    assert request.headers["authorization"] == "Bearer config-openai"
+
+
+@pytest.mark.parametrize("chat_model", ["azure/gpt-4o", "vertex_ai_beta/gemini-2.5-flash"])
+def test_a_vertex_embedding_next_to_another_chat_service_keeps_its_region(monkeypatch, chat_model):
+    sent: dict = {}
+
+    def embedding(**kwargs):
+        sent.update(kwargs)
+        return SimpleNamespace(data=[{"index": 0, "embedding": [0.1]}], usage=None)
+
+    monkeypatch.setattr(litellm_provider.litellm, "embedding", embedding)
+    config = {
+        "provider": "litellm",
+        "model": chat_model,
+        "api_key": "CONFIG-SECRET",
+        "vertex_project": "proj",
+        "vertex_location": "europe-north1",
+        "vertex_credentials": "{}",
+        "embedding_model": "vertex_ai/text-multilingual-embedding-002",
+    }
+
+    create_llm_client(config).embed(["hei"])
+
+    assert (sent["vertex_project"], sent["vertex_location"], sent["vertex_credentials"]) == (
+        "proj",
+        "europe-north1",
+        "{}",
+    )
+    assert "api_key" not in sent
+
+
+@pytest.mark.parametrize("model", ["whisper-1", "anthropic/whisper-1"])
+def test_a_service_named_with_the_call_gets_none_of_the_configs_settings(requests_sent, model):
+    client = create_llm_client(ANTHROPIC_CHAT)
+
+    client.transcribe(_audio(), model=model, custom_llm_provider="openai")
+
+    (request,) = requests_sent
+    assert (request.url.host, request.headers["authorization"]) == (
+        "api.openai.com",
+        "Bearer env-openai",
+    )
