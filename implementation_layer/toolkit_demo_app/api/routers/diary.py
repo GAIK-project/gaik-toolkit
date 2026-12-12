@@ -2,7 +2,6 @@
 
 import asyncio
 import logging
-import tempfile
 import uuid
 from collections.abc import AsyncGenerator
 from datetime import datetime
@@ -10,23 +9,21 @@ from pathlib import Path
 
 try:
     from utils import (
-        AUDIO_TOO_LARGE_DETAIL,
-        MAX_AUDIO_FILE_SIZE_BYTES,
         get_api_config,
         get_model_options,
         load_schema,
         save_schema,
         sse_event,
+        validate_audio_file_size,
     )
 except ImportError:
     from api.utils import (
-        AUDIO_TOO_LARGE_DETAIL,
-        MAX_AUDIO_FILE_SIZE_BYTES,
         get_api_config,
         get_model_options,
         load_schema,
         save_schema,
         sse_event,
+        validate_audio_file_size,
     )
 try:
     from routers.pipeline import _pdf_path
@@ -51,9 +48,9 @@ try:
 except ImportError:
     from api.utils.captured_stdout import captured_stdout
 try:
-    from utils.upload_check import upload_problem, without_image_metadata
+    from utils.upload_check import temporary_upload, upload_problem, without_image_metadata
 except ImportError:
-    from api.utils.upload_check import upload_problem, without_image_metadata
+    from api.utils.upload_check import temporary_upload, upload_problem, without_image_metadata
 
 router = APIRouter()
 
@@ -141,19 +138,12 @@ async def diary_audio_pipeline_stream(
             detail=f"Unsupported file type: {suffix}. Supported: {', '.join(supported)}",
         )
 
-    # Save uploaded file temporarily and validate size
-    content = await file.read()
-    if len(content) > MAX_AUDIO_FILE_SIZE_BYTES:
-        raise HTTPException(status_code=413, detail=AUDIO_TOO_LARGE_DETAIL)
+    content = await validate_audio_file_size(file)
     if (problem := await upload_problem(suffix, content)) is not None:
         raise HTTPException(status_code=problem.status, detail=problem.message)
     content = await without_image_metadata(suffix, content)
 
-    with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
-        tmp.write(content)
-        tmp_path = tmp.name
-
-    async def event_generator() -> AsyncGenerator[str, None]:
+    async def event_generator(content: bytes) -> AsyncGenerator[str, None]:
         steps = [
             {"step": 1, "name": "Transcription", "status": "pending"},
             {"step": 2, "name": "Schema Generation", "status": "pending"},
@@ -182,9 +172,15 @@ async def diary_audio_pipeline_stream(
                 enhanced_transcript=enhanced,
                 compress_audio=compress_audio,
             )
+
             # Every model call below is blocking, so each runs in a worker thread:
             # the event loop stays free for the other requests of this one-pod API.
-            transcription = await asyncio.to_thread(transcriber.transcribe, file_path=tmp_path)
+            def transcribe(content: bytes):
+                with temporary_upload(suffix, content) as tmp_path:
+                    return transcriber.transcribe(file_path=tmp_path)
+
+            transcription = await asyncio.to_thread(transcribe, content)
+            del content
 
             steps[0]["status"] = "completed"
             steps[0]["message"] = "Transcription complete"
@@ -304,11 +300,9 @@ async def diary_audio_pipeline_stream(
                     yield sse_event("step_update", step)
                     break
             yield sse_event("error", {"message": message})
-        finally:
-            Path(tmp_path).unlink(missing_ok=True)
 
     return StreamingResponse(
-        event_generator(),
+        event_generator(content),
         media_type="text/event-stream",
         headers={
             "Cache-Control": "no-cache",

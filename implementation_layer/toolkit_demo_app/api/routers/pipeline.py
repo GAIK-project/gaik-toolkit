@@ -13,18 +13,15 @@ from typing import Literal
 
 try:
     from utils import (
-        AUDIO_TOO_LARGE_DETAIL,
-        MAX_AUDIO_FILE_SIZE_BYTES,
-        MAX_FILE_SIZE_BYTES,
-        MAX_FILE_SIZE_MB,
         get_api_config,
         get_model_options,
         get_transcription_api_config,
+        load_schema,
         on_aitta,
         require_vision,
-        load_schema,
         safe_schema_key,
         save_schema,
+        sse_error_response,
         sse_event,
         validate_audio_file_size,
         validate_file_size,
@@ -45,18 +42,15 @@ try:
     )
 except ImportError:
     from api.utils import (
-        AUDIO_TOO_LARGE_DETAIL,
-        MAX_AUDIO_FILE_SIZE_BYTES,
-        MAX_FILE_SIZE_BYTES,
-        MAX_FILE_SIZE_MB,
         get_api_config,
         get_model_options,
         get_transcription_api_config,
+        load_schema,
         on_aitta,
         require_vision,
-        load_schema,
         safe_schema_key,
         save_schema,
+        sse_error_response,
         sse_event,
         validate_audio_file_size,
         validate_file_size,
@@ -109,9 +103,9 @@ except ImportError:
 
 logger = logging.getLogger(__name__)
 try:
-    from utils.upload_check import upload_problem, without_image_metadata
+    from utils.upload_check import temporary_upload, upload_problem, without_image_metadata
 except ImportError:
-    from api.utils.upload_check import upload_problem, without_image_metadata
+    from api.utils.upload_check import temporary_upload, upload_problem, without_image_metadata
 
 router = APIRouter()
 
@@ -315,6 +309,40 @@ class TextPipelineResponse(BaseModel):
     error: str | None = None
 
 
+_AUDIO_TYPES = (".mp3", ".wav", ".m4a", ".mp4", ".webm", ".ogg", ".flac")
+_IMAGE_TYPES = (".jpg", ".jpeg", ".png", ".gif", ".bmp", ".tiff", ".tif", ".webp")
+_DOCUMENT_TYPES = (".pdf", ".docx", *_IMAGE_TYPES)
+
+
+async def _checked_upload(file: UploadFile, *, audio: bool) -> tuple[str, bytes]:
+    """Use the same checks for the streamed and ordinary pipeline routes."""
+    if not file.filename:
+        raise HTTPException(status_code=400, detail="No filename provided")
+
+    suffix = Path(file.filename).suffix.lower()
+    supported = _AUDIO_TYPES if audio else _DOCUMENT_TYPES
+    if suffix not in supported:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unsupported file type: {suffix}. Supported: {', '.join(supported)}",
+        )
+
+    validate_size = validate_audio_file_size if audio else validate_file_size
+    content = await validate_size(file)
+    if (problem := await upload_problem(suffix, content)) is not None:
+        raise HTTPException(status_code=problem.status, detail=problem.message)
+    content = await without_image_metadata(suffix, content)
+    return suffix, content
+
+
+def _document_parser(suffix: str, parser_type: str) -> str:
+    if parser_type != "auto":
+        return parser_type
+    if suffix == ".docx":
+        return "docx"
+    return "vision" if suffix in _IMAGE_TYPES else "pymupdf"
+
+
 @router.post("/audio", response_model=AudioPipelineResponse)
 async def audio_pipeline(
     file: UploadFile = File(...),
@@ -349,31 +377,14 @@ async def audio_pipeline(
     if generate_pdf:
         steps.append(PipelineStep(step=4, name="Generate PDF", status="pending"))
 
-    if not file.filename:
-        raise HTTPException(status_code=400, detail="No filename provided")
-
-    suffix = Path(file.filename).suffix.lower()
-    supported = [".mp3", ".wav", ".m4a", ".mp4", ".webm", ".ogg", ".flac"]
-    if suffix not in supported:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Unsupported file type: {suffix}. Supported: {', '.join(supported)}",
-        )
-
-    # Validate file size and save temporarily
-    content = await validate_audio_file_size(file)
-    if (problem := await upload_problem(suffix, content)) is not None:
-        raise HTTPException(status_code=problem.status, detail=problem.message)
-    content = await without_image_metadata(suffix, content)
-    with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
-        tmp.write(content)
-        tmp_path = tmp.name
+    suffix, content = await _checked_upload(file, audio=True)
 
     return await asyncio.to_thread(
         _run_audio_pipeline,
         job_id,
         steps,
-        tmp_path,
+        content,
+        suffix,
         user_requirements,
         generate_pdf,
         pdf_title,
@@ -387,7 +398,8 @@ async def audio_pipeline(
 def _run_audio_pipeline(
     job_id: str,
     steps: list[PipelineStep],
-    tmp_path: str,
+    content: bytes,
+    suffix: str,
     user_requirements: str,
     generate_pdf: bool,
     pdf_title: str,
@@ -396,7 +408,7 @@ def _run_audio_pipeline(
     schema_key: str | None,
     regenerate_schema: bool,
 ) -> AudioPipelineResponse:
-    """Transcribe, extract and write the PDF, then remove the upload.
+    """Transcribe, extract and write the PDF.
 
     Blocking: the handler runs it in a worker thread.
     """
@@ -419,16 +431,17 @@ def _run_audio_pipeline(
                 regenerate_schema=regenerate_schema,
             )
 
-        result = pipeline.run(
-            file_path=tmp_path,
-            user_requirements=user_requirements,
-            transcriber_ctor={
-                "enhanced_transcript": enhanced,
-                "compress_audio": compress_audio,
-            },
-            schema=schema,
-            requirements=requirements,
-        )
+        with temporary_upload(suffix, content) as tmp_path:
+            result = pipeline.run(
+                file_path=tmp_path,
+                user_requirements=user_requirements,
+                transcriber_ctor={
+                    "enhanced_transcript": enhanced,
+                    "compress_audio": compress_audio,
+                },
+                schema=schema,
+                requirements=requirements,
+            )
 
         steps[1].status = "completed"
         steps[1].message = "Transcription complete"
@@ -496,8 +509,6 @@ def _run_audio_pipeline(
             steps=steps,
             error=message,
         )
-    finally:
-        Path(tmp_path).unlink(missing_ok=True)
 
 
 @router.post("/document", response_model=DocumentPipelineResponse)
@@ -534,45 +545,14 @@ async def document_pipeline(
     if generate_pdf:
         steps.append(PipelineStep(step=4, name="Generate PDF", status="pending"))
 
-    if not file.filename:
-        raise HTTPException(status_code=400, detail="No filename provided")
-
-    suffix = Path(file.filename).suffix.lower()
-    supported_docs = [".pdf", ".docx"]
-    supported_images = [".jpg", ".jpeg", ".png", ".gif", ".bmp", ".tiff", ".tif", ".webp"]
-
-    if suffix not in supported_docs + supported_images:
-        raise HTTPException(
-            status_code=400,
-            detail=(
-                f"Unsupported file type: {suffix}. "
-                f"Supported: {', '.join(supported_docs + supported_images)}"
-            ),
-        )
-
-    # Auto-detect parser type
-    if parser_type == "auto":
-        if suffix == ".docx":
-            parser_type = "docx"
-        elif suffix in supported_images:
-            parser_type = "vision"
-        else:
-            parser_type = "pymupdf"
-
-    # Validate file size and save temporarily
-    content = await validate_file_size(file)
-    if (problem := await upload_problem(suffix, content)) is not None:
-        raise HTTPException(status_code=problem.status, detail=problem.message)
-    content = await without_image_metadata(suffix, content)
-    with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
-        tmp.write(content)
-        tmp_path = tmp.name
+    suffix, content = await _checked_upload(file, audio=False)
+    parser_type = _document_parser(suffix, parser_type)
 
     return await asyncio.to_thread(
         _run_document_pipeline,
         job_id,
         steps,
-        tmp_path,
+        content,
         suffix,
         parser_type,
         user_requirements,
@@ -586,7 +566,7 @@ async def document_pipeline(
 def _run_document_pipeline(
     job_id: str,
     steps: list[PipelineStep],
-    tmp_path: str,
+    content: bytes,
     suffix: str,
     parser_type: str,
     user_requirements: str,
@@ -595,7 +575,7 @@ def _run_document_pipeline(
     schema_key: str | None,
     regenerate_schema: bool,
 ) -> DocumentPipelineResponse:
-    """Parse, extract and write the PDF, then remove the upload.
+    """Parse, extract and write the PDF.
 
     Blocking: the handler runs it in a worker thread.
     """
@@ -614,7 +594,8 @@ def _run_document_pipeline(
             regenerate_schema=regenerate_schema,
         )
 
-        parsed_content = _parse_document_content(tmp_path, suffix, parser_type, config)
+        with temporary_upload(suffix, content) as tmp_path:
+            parsed_content = _parse_document_content(tmp_path, suffix, parser_type, config)
 
         steps[1].status = "completed"
         steps[1].message = "Document parsed"
@@ -689,8 +670,6 @@ def _run_document_pipeline(
             steps=steps,
             error=message,
         )
-    finally:
-        Path(tmp_path).unlink(missing_ok=True)
 
 
 @router.post("/text", response_model=TextPipelineResponse)
@@ -870,46 +849,12 @@ async def audio_pipeline_stream(
     job_id = str(uuid.uuid4())
     remember_owner(job_id, user)
 
-    # Validate file first
-    if not file.filename:
+    try:
+        suffix, content = await _checked_upload(file, audio=True)
+    except HTTPException as exc:
+        return sse_error_response(exc.detail)
 
-        async def error_gen() -> AsyncGenerator[str, None]:
-            yield sse_event("error", {"message": "No filename provided"})
-
-        return StreamingResponse(error_gen(), media_type="text/event-stream")
-
-    suffix = Path(file.filename).suffix.lower()
-    supported = [".mp3", ".wav", ".m4a", ".mp4", ".webm", ".ogg", ".flac"]
-    if suffix not in supported:
-
-        async def error_gen() -> AsyncGenerator[str, None]:
-            yield sse_event("error", {"message": f"Unsupported file type: {suffix}"})
-
-        return StreamingResponse(error_gen(), media_type="text/event-stream")
-
-    # Validate file size
-    content = await file.read()
-    if len(content) > MAX_AUDIO_FILE_SIZE_BYTES:
-
-        async def error_gen() -> AsyncGenerator[str, None]:
-            yield sse_event("error", {"message": AUDIO_TOO_LARGE_DETAIL})
-
-        return StreamingResponse(error_gen(), media_type="text/event-stream")
-
-    if (problem := await upload_problem(suffix, content)) is not None:
-
-        async def error_gen() -> AsyncGenerator[str, None]:
-            yield sse_event("error", {"message": problem.message})
-
-        return StreamingResponse(error_gen(), media_type="text/event-stream")
-    content = await without_image_metadata(suffix, content)
-
-    # Save uploaded file
-    with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
-        tmp.write(content)
-        tmp_path = tmp.name
-
-    async def event_generator() -> AsyncGenerator[str, None]:
+    async def event_generator(content: bytes) -> AsyncGenerator[str, None]:
         steps = [
             {"step": 1, "name": "Transcription", "status": "pending"},
             {"step": 2, "name": "Schema Generation", "status": "pending"},
@@ -954,30 +899,36 @@ async def audio_pipeline_stream(
 
             # The provider calls run in a worker thread: a long recording must not stall
             # the event loop, and with it every other request.
-            def transcribe_with(**extra):
-                return Transcriber(**transcriber_kwargs, **extra).transcribe(
-                    file_path=tmp_path, custom_context=custom_context
-                )
+            def transcribe(content: bytes, *, local: bool):
+                extra = {"transcription_model": "whisper_local"} if local else {}
+                with temporary_upload(suffix, content) as tmp_path:
+                    # File creation and cleanup failures must never trigger a cloud call.
+                    try:
+                        result = Transcriber(**transcriber_kwargs, **extra).transcribe(
+                            file_path=tmp_path, custom_context=custom_context
+                        )
+                    except Exception as exc:
+                        if not local:
+                            raise
+                        return None, _categorize_fallback_reason(exc)
+                    return result, None
 
-            used_fallback = False
-            fallback_reason = None
-            cloud_model = transcription_config.get("transcription_model", "whisper")
-            model_used = cloud_model
-            transcribe_started = time.monotonic()
             # An Aitta run stays on Aitta: its Whisper, not the local server first.
-            if prefer_local_first and local_api_base and local_api_key and not on_aitta(config):
-                try:
-                    transcription = await asyncio.to_thread(
-                        transcribe_with, transcription_model="whisper_local"
-                    )
-                    model_used = "whisper_local"
-                except Exception as exc:
-                    logger.warning("Local transcription failed: %s — falling back", exc)
-                    used_fallback = True
-                    fallback_reason = _categorize_fallback_reason(exc)
-                    transcription = await asyncio.to_thread(transcribe_with)
-            else:
-                transcription = await asyncio.to_thread(transcribe_with)
+            local = bool(
+                prefer_local_first and local_api_base and local_api_key and not on_aitta(config)
+            )
+            transcribe_started = time.monotonic()
+            transcription, fallback_reason = await asyncio.to_thread(
+                transcribe, content, local=local
+            )
+            used_fallback = fallback_reason is not None
+            if used_fallback:
+                # A separate await keeps a cancelled request from starting another call.
+                logger.warning("%s — falling back", fallback_reason)
+                transcription, _ = await asyncio.to_thread(transcribe, content, local=False)
+            cloud_model = transcription_config.get("transcription_model", "whisper")
+            model_used = "whisper_local" if local and not used_fallback else cloud_model
+            del content
             transcribe_seconds = time.monotonic() - transcribe_started
 
             corrected_transcript = None
@@ -1159,11 +1110,9 @@ async def audio_pipeline_stream(
                     yield sse_event("step_update", step)
                     break
             yield sse_event("error", {"message": message})
-        finally:
-            Path(tmp_path).unlink(missing_ok=True)
 
     return StreamingResponse(
-        event_generator(),
+        event_generator(content),
         media_type="text/event-stream",
         headers={
             "Cache-Control": "no-cache",
@@ -1349,62 +1298,14 @@ async def document_pipeline_stream(
     job_id = str(uuid.uuid4())
     remember_owner(job_id, user)
 
-    # Validate file first
-    if not file.filename:
-
-        async def error_gen() -> AsyncGenerator[str, None]:
-            yield sse_event("error", {"message": "No filename provided"})
-
-        return StreamingResponse(error_gen(), media_type="text/event-stream")
-
-    suffix = Path(file.filename).suffix.lower()
-    supported_docs = [".pdf", ".docx"]
-    supported_images = [".jpg", ".jpeg", ".png", ".gif", ".bmp", ".tiff", ".tif", ".webp"]
-
-    if suffix not in supported_docs + supported_images:
-
-        async def error_gen() -> AsyncGenerator[str, None]:
-            yield sse_event("error", {"message": f"Unsupported file type: {suffix}"})
-
-        return StreamingResponse(error_gen(), media_type="text/event-stream")
-
-    # Auto-detect parser type
-    actual_parser_type = parser_type
-    if parser_type == "auto":
-        if suffix == ".docx":
-            actual_parser_type = "docx"
-        elif suffix in supported_images:
-            actual_parser_type = "vision"
-        else:
-            actual_parser_type = "pymupdf"
-
-    # Validate file size
-    content = await file.read()
-    if len(content) > MAX_FILE_SIZE_BYTES:
-
-        async def error_gen() -> AsyncGenerator[str, None]:
-            yield sse_event(
-                "error", {"message": f"File too large. Maximum size is {MAX_FILE_SIZE_MB}MB"}
-            )
-
-        return StreamingResponse(error_gen(), media_type="text/event-stream")
-
-    if (problem := await upload_problem(suffix, content)) is not None:
-
-        async def error_gen() -> AsyncGenerator[str, None]:
-            yield sse_event("error", {"message": problem.message})
-
-        return StreamingResponse(error_gen(), media_type="text/event-stream")
-    content = await without_image_metadata(suffix, content)
-
+    try:
+        suffix, content = await _checked_upload(file, audio=False)
+    except HTTPException as exc:
+        return sse_error_response(exc.detail)
+    actual_parser_type = _document_parser(suffix, parser_type)
     file_name = file.filename
 
-    # Save uploaded file
-    with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
-        tmp.write(content)
-        tmp_path = tmp.name
-
-    async def event_generator() -> AsyncGenerator[str, None]:
+    async def event_generator(content: bytes) -> AsyncGenerator[str, None]:
         steps = [
             {"step": 1, "name": "Parsing Document", "status": "pending"},
             {"step": 2, "name": "Schema Generation", "status": "pending"},
@@ -1427,7 +1328,9 @@ async def document_pipeline_stream(
             # The same parsers, run the same way, as in the Parser demo. Every parser, local or
             # remote, reads the file in a worker thread, so that it cannot stall the event loop.
             parse_started = time.monotonic()
-            parsed = await run_parser(tmp_path, suffix, actual_parser_type)
+            with temporary_upload(suffix, content) as tmp_path:
+                parsed = await run_parser(tmp_path, suffix, actual_parser_type)
+            del content
             parse_seconds = time.monotonic() - parse_started
             temp_name = Path(tmp_path).name
             parsed_content = (parsed.get("text_content") or "").replace(temp_name, file_name)
@@ -1586,11 +1489,9 @@ async def document_pipeline_stream(
                     yield sse_event("step_update", step)
                     break
             yield sse_event("error", {"message": message})
-        finally:
-            Path(tmp_path).unlink(missing_ok=True)
 
     return StreamingResponse(
-        event_generator(),
+        event_generator(content),
         media_type="text/event-stream",
         headers={
             "Cache-Control": "no-cache",
