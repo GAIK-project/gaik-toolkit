@@ -4,6 +4,7 @@ import asyncio
 import io
 import tempfile
 import threading
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
@@ -136,3 +137,52 @@ async def test_cancel_during_transcription_keeps_file_until_worker_finishes(tmp_
             break
         await asyncio.sleep(0.01)
     assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize("failure", ["cleanup", "provider"])
+async def test_only_local_transcription_failure_retries_in_cloud(failure, monkeypatch):
+    calls = []
+
+    class Transcriber:
+        def __init__(self, transcription_model="cloud", **kwargs):
+            self.model = transcription_model
+
+        def transcribe(self, file_path, **kwargs):
+            calls.append(self.model)
+            if failure == "provider" and self.model == "whisper_local":
+                raise TimeoutError
+            return object()
+
+    if failure == "cleanup":
+        temporary_upload = pipeline.temporary_upload
+
+        @contextmanager
+        def fail_after_cleanup(suffix, content):
+            with temporary_upload(suffix, content) as path:
+                yield path
+            raise PermissionError
+
+        monkeypatch.setattr(pipeline, "temporary_upload", fail_after_cleanup)
+
+    monkeypatch.setattr(pipeline, "get_api_config", lambda: {})
+    monkeypatch.setattr(pipeline, "get_transcription_api_config", lambda: {})
+    monkeypatch.setattr("gaik.software_components.transcriber.Transcriber", Transcriber)
+    response = await pipeline.audio_pipeline_stream(
+        file=UploadFile(io.BytesIO(AUDIO), filename="test.mp3"),
+        custom_context="",
+        prefer_local_first=True,
+        fix_transcription_errors=False,
+    )
+    stream = response.body_iterator
+    try:
+        assert (await anext(stream)).startswith("event: steps")
+        assert "in_progress" in await anext(stream)
+        update = await anext(stream)
+        if failure == "cleanup":
+            assert calls == ["whisper_local"]
+            assert "error" in update
+        else:
+            assert calls == ["whisper_local", "cloud"]
+            assert "completed" in update
+    finally:
+        await stream.aclose()

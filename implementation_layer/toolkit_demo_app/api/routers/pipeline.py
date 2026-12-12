@@ -899,31 +899,35 @@ async def audio_pipeline_stream(
 
             # The provider calls run in a worker thread: a long recording must not stall
             # the event loop, and with it every other request.
-            def transcribe_with(content: bytes, **extra):
+            def transcribe(content: bytes, *, local: bool):
+                extra = {"transcription_model": "whisper_local"} if local else {}
                 with temporary_upload(suffix, content) as tmp_path:
-                    return Transcriber(**transcriber_kwargs, **extra).transcribe(
-                        file_path=tmp_path, custom_context=custom_context
-                    )
+                    # File creation and cleanup failures must never trigger a cloud call.
+                    try:
+                        result = Transcriber(**transcriber_kwargs, **extra).transcribe(
+                            file_path=tmp_path, custom_context=custom_context
+                        )
+                    except Exception as exc:
+                        if not local:
+                            raise
+                        return None, _categorize_fallback_reason(exc)
+                    return result, None
 
-            used_fallback = False
-            fallback_reason = None
-            cloud_model = transcription_config.get("transcription_model", "whisper")
-            model_used = cloud_model
-            transcribe_started = time.monotonic()
             # An Aitta run stays on Aitta: its Whisper, not the local server first.
-            if prefer_local_first and local_api_base and local_api_key and not on_aitta(config):
-                try:
-                    transcription = await asyncio.to_thread(
-                        transcribe_with, content, transcription_model="whisper_local"
-                    )
-                    model_used = "whisper_local"
-                except Exception as exc:
-                    logger.warning("Local transcription failed: %s — falling back", exc)
-                    used_fallback = True
-                    fallback_reason = _categorize_fallback_reason(exc)
-                    transcription = await asyncio.to_thread(transcribe_with, content)
-            else:
-                transcription = await asyncio.to_thread(transcribe_with, content)
+            local = bool(
+                prefer_local_first and local_api_base and local_api_key and not on_aitta(config)
+            )
+            transcribe_started = time.monotonic()
+            transcription, fallback_reason = await asyncio.to_thread(
+                transcribe, content, local=local
+            )
+            used_fallback = fallback_reason is not None
+            if used_fallback:
+                # A separate await keeps a cancelled request from starting another call.
+                logger.warning("%s — falling back", fallback_reason)
+                transcription, _ = await asyncio.to_thread(transcribe, content, local=False)
+            cloud_model = transcription_config.get("transcription_model", "whisper")
+            model_used = "whisper_local" if local and not used_fallback else cloud_model
             del content
             transcribe_seconds = time.monotonic() - transcribe_started
 
