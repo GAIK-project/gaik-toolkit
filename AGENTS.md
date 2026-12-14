@@ -225,8 +225,10 @@ expected.
 - Every version tag/release requires real authenticated component tests, not only
   imports, mocked calls, or the presence of API keys. Before tagging, set
   `implementation_layer/solution_wizard/gaik_validated_version.txt` to the planned
-  version and commit it with the intended release, then run
-  `uv run python scripts/release_check.py --live --version X.Y.Z`. The command runs
+  version and commit it with the intended release. The tag's publish workflow runs
+  `uv run python scripts/release_check.py --live --version X.Y.Z` with Azure and publishes
+  only when it passes, so a second full run on your machine is needed only when CI is not
+  green for that commit (`docs/releasing.md`). The command runs
   all-extras sync, offline tests, wizard tests/audit, package validation, and bounded
   live component checks. A passing sanitized `results/release-check.json` must name
   the exact commit and planned version. Rerun after any tracked release change.

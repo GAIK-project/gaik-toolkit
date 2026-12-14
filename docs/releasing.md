@@ -6,6 +6,11 @@ Every tag and PyPI release is gated by the same local/CI command:
 uv run python scripts/release_check.py --live --version X.Y.Z
 ```
 
+The publish workflow runs this command on the tag, with Azure, and uploads nothing unless it
+passes. Locally, run it when CI is red or not yet green for the release commit. When CI is green,
+what is left to check before the tag is the live part CI does not cover: run
+`scripts/release_smoke.py` for every other provider or model family the release changes.
+
 Commit the intended release first, including `gaik_validated_version.txt` set to
 the planned version. The report is bound to that commit. Development install
 versions may differ before tagging; the wizard pin and built wheel must match
