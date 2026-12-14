@@ -124,6 +124,7 @@ def test_transcribe(monkeypatch, threads) -> None:
             prefer_local_first=False,
             fix_transcription_errors=False,
             enhanced_transcript_instructions=None,
+            transcription_model=None,
         )
     )
 

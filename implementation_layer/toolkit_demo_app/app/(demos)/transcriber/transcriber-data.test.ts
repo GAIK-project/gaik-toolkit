@@ -4,11 +4,13 @@ import {
   EXAMPLES,
   activeSegment,
   applyChanges,
+  availableEngines,
   changedParts,
   differingWords,
   engineById,
   engineRequest,
   languageMatters,
+  pickedEngines,
   formatTime,
   hasSpeakers,
   segmentsToText,
@@ -127,6 +129,38 @@ describe("models", () => {
       language: "fi",
       preferLocalFirst: false,
     });
+  });
+  test("Gemini is named in the request and takes the language as set", () => {
+    expect(engineRequest("gemini", "fi")).toEqual({
+      language: "fi",
+      preferLocalFirst: false,
+      transcriptionModel: "gemini-4-hydrogen",
+    });
+    expect(engineRequest("openai", "fi").transcriptionModel).toBeUndefined();
+  });
+  test("Gemini is shown only to a user the server lists it for", () => {
+    const ids = (offered: string[]) =>
+      availableEngines(offered).map((engine) => engine.id);
+    expect(ids([])).toEqual(["hh-fi", "hh-large", "openai"]);
+    expect(ids(["gemini-4-hydrogen"])).toEqual([
+      "hh-fi",
+      "hh-large",
+      "openai",
+      "gemini",
+    ]);
+  });
+  test("a picked model that is no longer on offer is not run", () => {
+    const without = availableEngines([]);
+    expect(pickedEngines(["openai", "gemini"], without)).toEqual(["openai"]);
+    expect(pickedEngines(["gemini"], without)).toEqual(["hh-fi"]);
+    expect(
+      pickedEngines(["gemini"], availableEngines(["gemini-4-hydrogen"])),
+    ).toEqual(["gemini"]);
+  });
+  test("no example picks a model some users cannot run", () => {
+    for (const example of EXAMPLES)
+      for (const id of example.options.engines ?? [])
+        expect(engineById(id).model).toBeUndefined();
   });
   test("the language matters unless Finnish Whisper runs alone", () => {
     expect(languageMatters(["hh-fi"])).toBe(false);

@@ -14,7 +14,7 @@ The `gaik.software_components.llm` package lets text components use OpenAI, Azur
 </Callout>
 
 <Callout type="info">
-This interface covers text and image chat, structured output, streaming, and embeddings. Vision components also accept shared configs in gaik 0.8.0. Audio support remains limited to the toolkit's OpenAI/Azure audio paths.
+This interface covers text and image chat, structured output, streaming, and embeddings. Vision components also accept shared configs in gaik 0.8.0. Audio support remains limited to the toolkit's OpenAI/Azure audio paths, and to Gemini 4 Hydrogen in the Transcriber.
 </Callout>
 
 ## Installation
@@ -182,7 +182,8 @@ Anything else raises `EndpointNotAllowedError` (a `ValueError`), whose message n
 | PostgresAgent, TabularAgent | Yes | Yes | Yes | Requires structured output |
 | Embedder | Yes | No | Yes | Requires an embedding model |
 | VisionParser | Yes | Requires vision model | Requires vision model | Requires a vision model and image input support |
-| Transcriber, ParallelTranscriber, TextToSpeech | Yes | No | No | Not supported by this provider path |
+| Transcriber | Yes | No | `gemini-4-hydrogen` | Not supported by this provider path |
+| ParallelTranscriber, TextToSpeech | Yes | No | No | Not supported by this provider path |
 
 Every “Yes” also requires a model or Azure deployment that supports the operation. With the optional LiteLLM backend, support follows the model it routes to. For Google embeddings, the default is `gemini-embedding-001`; match your vector store dimensions to the returned vectors. Use the same embedding model for documents and queries.
 
@@ -212,7 +213,7 @@ Report generation accepts runtime configs under `writer_options["api_config"]` a
 
 ### Audio
 
-The audio components use the toolkit's OpenAI/Azure audio clients. Aitta and native Anthropic/Google configurations are rejected. Pointing a chat client at Gemini's OpenAI-compatible endpoint does not enable OpenAI transcription or speech endpoints. A workflow that uses Gemini or Aitta for text and OpenAI/Azure for audio needs separate configs and credentials for those services.
+The audio components use the toolkit's OpenAI/Azure audio clients. Aitta and native Anthropic/Google configurations are rejected, with one exception: the Transcriber runs `transcription_model="gemini-4-hydrogen"` on a `google` or `vertex` config. Pointing a chat client at Gemini's OpenAI-compatible endpoint does not enable OpenAI transcription or speech endpoints. A workflow that uses Gemini or Aitta for text and OpenAI/Azure for audio needs separate configs and credentials for those services.
 
 ## Helpers for component authors
 

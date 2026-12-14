@@ -8,6 +8,7 @@ import { SectionGuide, type GuideStep } from "@/components/demo/section-guide";
 import { FeedbackButton } from "@/components/feedback";
 import { Badge } from "@/components/ui/badge";
 import { RunButton } from "@/components/demo/run-button";
+import { useRunAccess } from "@/components/run-access";
 import {
   Card,
   CardContent,
@@ -20,6 +21,7 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { apiFetch, RateLimitError } from "@/lib/api-client";
+import { useServerModels } from "@/lib/server-model-store";
 import { useAittaSpeech } from "@/components/model-settings";
 import { cn } from "@/lib/utils";
 import {
@@ -45,9 +47,11 @@ import {
   ENGINES,
   EXAMPLES,
   LANGUAGES,
+  availableEngines,
   engineById,
   engineRequest,
   languageMatters,
+  pickedEngines,
   type EngineId,
   type TranscriberExample,
   type TranscriberOptions,
@@ -76,7 +80,7 @@ const GUIDE_STEPS: GuideStep[] = [
   },
 ];
 const GUIDE_NOTES = [
-  "Only the HH server times the text and detects speakers. OpenAI returns the text alone.",
+  "Only the HH server times the text and detects speakers. The cloud models return the text alone.",
   "On the HH server, Finnish Whisper is used only when the recording is read as Finnish; Whisper large is its general model.",
   "Recordings can be up to 30 minutes; the GAIK team has no time limit.",
   "Nothing is saved: the recording and its transcript stay in this session.",
@@ -135,24 +139,31 @@ export default function TranscriberPage() {
   // With an Aitta model picked, Aitta's Whisper transcribes: the HH server and
   // what only it does (a set language, timed text, speakers) are out.
   const aittaSpeech = useAittaSpeech();
+  const { loggedIn } = useRunAccess();
+  const engines = availableEngines(
+    useServerModels(loggedIn)?.transcriber_models ?? [],
+  );
+  // A model the server no longer lists for this user is not run either.
+  const picked = pickedEngines(options.engines, engines);
   const usesServer =
-    !aittaSpeech && options.engines.some((id) => engineById(id).server);
+    !aittaSpeech && picked.some((id) => engineById(id).server);
   const speakersNeedServer = options.diarization && !usesServer && !aittaSpeech;
-  const languageUsed = !!aittaSpeech || languageMatters(options.engines);
+  const languageUsed = !!aittaSpeech || languageMatters(picked);
   const openRun =
     runs.find((run) => run.key === openKey && run.status === "done") ??
     runs.find((run) => run.status === "done");
 
   function toggleEngine(id: EngineId): void {
     setOptions((previous) => {
-      const on = previous.engines.includes(id);
-      if (on && previous.engines.length === 1) return previous;
-      const engines = on
-        ? previous.engines.filter((entry) => entry !== id)
+      const current = pickedEngines(previous.engines, engines);
+      const on = current.includes(id);
+      if (on && current.length === 1) return previous;
+      const next = on
+        ? current.filter((entry) => entry !== id)
         : ENGINES.map((engine) => engine.id).filter(
-            (entry) => entry === id || previous.engines.includes(entry),
+            (entry) => entry === id || current.includes(entry),
           );
-      return { ...previous, engines };
+      return { ...previous, engines: next };
     });
   }
 
@@ -215,7 +226,7 @@ export default function TranscriberPage() {
     engine: EngineId | null,
     signal: AbortSignal,
   ): Promise<TranscribeResult> {
-    const request =
+    const request: ReturnType<typeof engineRequest> =
       engine === null
         ? { language: options.language, preferLocalFirst: false }
         : engineRequest(engine, options.language);
@@ -232,6 +243,8 @@ export default function TranscriberPage() {
     formData.append("language", request.language);
     formData.append("diarization", String(options.diarization));
     formData.append("prefer_local_first", String(request.preferLocalFirst));
+    if (request.transcriptionModel)
+      formData.append("transcription_model", request.transcriptionModel);
     if (options.diarization) {
       if (options.speakerCount.trim() !== "")
         formData.append("speaker_count", options.speakerCount.trim());
@@ -271,7 +284,7 @@ export default function TranscriberPage() {
       diarization: options.diarization,
       prefer_local_first: request.preferLocalFirst,
       engine: engine ?? "aitta",
-      engines: options.engines.length,
+      engines: picked.length,
       used_fallback: data.used_fallback,
       fallback_reason: data.fallback_reason,
       transcription_model: data.transcription_model,
@@ -305,7 +318,7 @@ export default function TranscriberPage() {
             startedAt,
           },
         ]
-      : options.engines.map((id) => {
+      : picked.map((id) => {
           const engine = engineById(id);
           return {
             key: id,
@@ -506,6 +519,9 @@ export default function TranscriberPage() {
                   <p className="text-muted-foreground text-xs">
                     Sent to the model with the recording, so that it spells
                     names and terms the way you wrote them.
+                    {!aittaSpeech &&
+                      picked.includes("gemini") &&
+                      " Gemini also follows instructions here, such as “write the words exactly as spoken”."}
                   </p>
                 </div>
 
@@ -569,10 +585,10 @@ export default function TranscriberPage() {
                   aria-labelledby="engine-label"
                   className="grid gap-2"
                 >
-                  {ENGINES.map((engine) => {
+                  {engines.map((engine) => {
                     const checked =
-                      !aittaSpeech && options.engines.includes(engine.id);
-                    const last = checked && options.engines.length === 1;
+                      !aittaSpeech && picked.includes(engine.id);
+                    const last = checked && picked.length === 1;
                     return (
                       <button
                         key={engine.id}
@@ -639,7 +655,7 @@ export default function TranscriberPage() {
                 <p className="text-muted-foreground text-xs">
                   {aittaSpeech
                     ? `Not used while a CSC Aitta model is picked: ${aittaSpeech} transcribes, and it returns the text without timestamps or speakers.`
-                    : options.engines.length > 1
+                    : picked.length > 1
                       ? "The models run at the same time and their texts come side by side. Each model counts as one run."
                       : usesServer
                         ? "If the HH server cannot be reached, OpenAI is used instead."
@@ -724,7 +740,7 @@ export default function TranscriberPage() {
                 {speakersNeedServer && (
                   <p className="text-xs text-amber-700">
                     Speaker detection needs the HH server. Pick one of its
-                    models above, or OpenAI returns the text without speakers.
+                    models above, or the text comes without speakers.
                   </p>
                 )}
                 {options.diarization && !aittaSpeech && (

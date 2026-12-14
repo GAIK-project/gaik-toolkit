@@ -9,11 +9,13 @@ from pathlib import Path
 
 try:
     from utils import get_transcription_api_config, validate_audio_file_size
-    from utils.config import server_api_config
+    from utils.config import gemini_speech_config, server_api_config
+    from utils.model_allow_list import check_model, transcriber_page_models
     from utils.model_settings import request_server_model
 except ImportError:
     from api.utils import get_transcription_api_config, validate_audio_file_size
-    from api.utils.config import server_api_config
+    from api.utils.config import gemini_speech_config, server_api_config
+    from api.utils.model_allow_list import check_model, transcriber_page_models
     from api.utils.model_settings import request_server_model
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel
@@ -132,9 +134,12 @@ async def transcribe_audio(
     prefer_local_first: bool = Form(True),
     fix_transcription_errors: bool = Form(False),
     enhanced_transcript_instructions: str | None = Form(None),
+    # A Gemini model instead of the HH server and the server's own cloud model.
+    transcription_model: str | None = Form(None),
 ):
     if not file.filename:
         raise HTTPException(status_code=400, detail="No filename provided")
+    check_model(transcription_model, transcriber_page_models(), "transcription model")
 
     enhanced = fix_transcription_errors
 
@@ -150,7 +155,7 @@ async def transcribe_audio(
         except HTTPException:
             aitta = False
     use_azure = bool(os.getenv("AZURE_API_KEY"))
-    if not use_azure and not aitta:
+    if not use_azure and not aitta and not transcription_model:
         raise HTTPException(
             status_code=500,
             detail="AZURE_API_KEY environment variable must be set",
@@ -180,7 +185,10 @@ async def transcribe_audio(
 
         from gaik.software_components.transcriber import Transcriber, get_openai_config
 
-        if aitta:
+        if transcription_model:
+            config = gemini_speech_config(transcription_model)
+            prefer_local_first = False
+        elif aitta:
             config = get_transcription_api_config()
             prefer_local_first = False
         else:

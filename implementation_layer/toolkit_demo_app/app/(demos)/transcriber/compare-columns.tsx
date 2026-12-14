@@ -1,5 +1,6 @@
 "use client";
 
+import { Gemini } from "@/components/ui/svgs/gemini";
 import { Openai } from "@/components/ui/svgs/openai";
 import { cn } from "@/lib/utils";
 import { AlertCircle, Loader2 } from "lucide-react";
@@ -37,6 +38,8 @@ export function EngineLogo({
         aria-hidden
       />
     );
+  if (engine === "gemini")
+    return <Gemini className={cn("size-5 shrink-0", className)} aria-hidden />;
   if (engine === null)
     return (
       <Image
@@ -145,14 +148,15 @@ export function CompareColumns({
     >
       <div
         className={cn(
-          "grid divide-y md:divide-x md:divide-y-0",
-          runs.length === 2 ? "md:grid-cols-2" : "md:grid-cols-3",
+          // The gaps are the lines between the columns, also in two rows of two.
+          "bg-border grid gap-px",
+          runs.length === 3 ? "md:grid-cols-3" : "md:grid-cols-2",
         )}
       >
         {runs.map((run, index) => {
           const text = run.result?.raw_transcript ?? "";
           return (
-            <div key={run.key} className="flex min-w-0 flex-col">
+            <div key={run.key} className="bg-card flex min-w-0 flex-col">
               <header className="flex items-start gap-2.5 border-b px-4 py-3">
                 <EngineLogo engine={run.engine} className="mt-0.5" />
                 <div className="min-w-0 flex-1">

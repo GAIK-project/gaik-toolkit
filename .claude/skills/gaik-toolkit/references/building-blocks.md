@@ -516,11 +516,12 @@ result.save("output/")
 
 ### Transcription Models
 
-`transcription_model` accepts: `"whisper"`, `"whisper-1"`, `"gpt-4o-transcribe"`, `"whisper_local"`.
+`transcription_model` accepts: `"whisper"`, `"whisper-1"`, `"gpt-4o-transcribe"`, `"gpt-transcribe"`, `"gemini-4-hydrogen"`, `"whisper_local"`.
 
 - Not provided: uses the model from `api_config` (default `gpt-4o-transcribe` for both Azure and OpenAI)
 - `"whisper"` / `"whisper-1"`: Azure resolves to the configured deployment (typically `whisper`), OpenAI uses `whisper-1` (plain `whisper` is not a valid OpenAI model id)
-- `"gpt-4o-transcribe"`: both Azure/OpenAI use `gpt-4o-transcribe`
+- `"gpt-4o-transcribe"`, `"gpt-transcribe"`: both Azure/OpenAI use that name
+- `"gemini-4-hydrogen"`: needs a `vertex` or `google` config; `default_prompt` and `custom_context` are instructions, added to the built-in ones
 - `"whisper_local"`: routes to local Whisper server via `local_api_base`/`local_api_key`
 
 ### Local Whisper (`whisper_local`)

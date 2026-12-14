@@ -17,6 +17,10 @@ def test_native_provider_aliases_preserve_pricing():
     )
 
 
+def test_gemini_4_hydrogen_list_price():
+    assert lookup_price("vertex", "gemini-4-hydrogen") == (1.50, 7.50)
+
+
 def test_custom_endpoint_does_not_inherit_model_vendors_price():
     assert lookup_price("aitta", "gpt-6-luna") == (0.0, 0.0)
     assert lookup_price("openai_compatible", "gpt-6-luna") == (0.0, 0.0)

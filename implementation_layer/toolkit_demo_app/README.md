@@ -164,11 +164,16 @@ Normalizer, Knowledge Curator and Knowledge Synthesis offer the server's model, 
 listed models on the same provider and `DEMO_EXTRA_CHAT_MODELS` (default
 `gpt-6-luna`, the Report Writer page's writer default), and for
 transcription the names gaik's Transcriber runs (its `ALLOWED_TRANSCRIPTION_MODELS` less
-`whisper_local` and the `whisper` alias of `whisper-1`; today `gpt-4o-transcribe` and
-`whisper-1`), all of them or those that `DEMO_TRANSCRIPTION_MODELS` lists, and the server's
+`whisper_local`, the `whisper` alias of `whisper-1`, the Gemini models, which need a Google
+config, and `gpt-transcribe` unless `DEMO_TRANSCRIPTION_MODELS` lists it; today
+`gpt-4o-transcribe` and `whisper-1`), all of them or those that `DEMO_TRANSCRIPTION_MODELS` lists, and the server's
 own transcription model if it is one of them.
 Another name is refused with a 422, which lists the names that work, before any model call;
 a transcription model the Transcriber does not run on a user's own key too.
+
+The Transcriber page offers Gemini 4 Hydrogen to the team, next to the HH server and OpenAI,
+when the server has Google credentials and the installed gaik runs it (0.14.0 does not). It is
+a chat model too, so it follows the open list above, in the page and in the API.
 
 Gemini on Vertex AI: the demo names the location for gaik, `GOOGLE_CLOUD_LOCATION` or by
 default the EU multi-region `eu`, so requests stay there. A model the location does not

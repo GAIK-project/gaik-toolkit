@@ -220,6 +220,11 @@ def _has_credentials(provider: str) -> bool:
     }.get(provider, False)
 
 
+def gemini_provider() -> str | None:
+    """The provider whose server credentials run Gemini, Vertex AI first, or None."""
+    return next((p for p in _FAMILIES["gemini"] if _has_credentials(p)), None)
+
+
 def _server_default() -> tuple[str, str] | None:
     """Provider and model of the deployment's own config, or None if it has none."""
     from .config import server_api_config

@@ -41,6 +41,11 @@ export interface ServerModels {
    * their routes check (api/utils/model_allow_list.py). Absent from an older API.
    */
   report_models?: Partial<Record<ReportModelKind, string[]>> | null;
+  /**
+   * The models this user may name on the Transcriber page beside the HH server and
+   * OpenAI. Absent from an older API.
+   */
+  transcriber_models?: string[] | null;
   /** With an Aitta model picked, these transcribe and embed. */
   aitta?: { speech: AittaHelper; embedding: AittaHelper } | null;
   /** Where the server's own models run, in the deployment's words. */

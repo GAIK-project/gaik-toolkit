@@ -12,7 +12,7 @@ export const LANGUAGES: { id: Language; label: string; hint: string }[] = [
   {
     id: "fi",
     label: "Finnish",
-    hint: "OpenAI reads the speech as Finnish. Whisper large still recognises the language itself, since Finnish on the HH server means Finnish Whisper.",
+    hint: "The cloud models read the speech as Finnish. Whisper large still recognises the language itself, since Finnish on the HH server means Finnish Whisper.",
   },
   {
     id: "en",
@@ -25,7 +25,7 @@ export const LANGUAGES: { id: Language; label: string; hint: string }[] = [
 // The models a recording can be transcribed with
 // ---------------------------------------------------------------------------
 
-export type EngineId = "hh-fi" | "hh-large" | "openai";
+export type EngineId = "hh-fi" | "hh-large" | "openai" | "gemini";
 
 export interface Engine {
   id: EngineId;
@@ -35,6 +35,8 @@ export interface Engine {
   note: string;
   /** The HH server times the text and can tell speakers apart. */
   server: boolean;
+  /** Named in the request; offered only to a user whose server list has it. */
+  model?: string;
 }
 
 export const ENGINES: Engine[] = [
@@ -59,7 +61,31 @@ export const ENGINES: Engine[] = [
     note: "Cloud model; the text without timestamps",
     server: false,
   },
+  {
+    id: "gemini",
+    name: "Gemini 4 Hydrogen",
+    where: "Google",
+    note: "Cloud model that also follows instructions in the hints",
+    server: false,
+    model: "gemini-4-hydrogen",
+  },
 ];
+
+/** The models this user can pick; `offered` is the server's `transcriber_models`. */
+export function availableEngines(offered: string[]): Engine[] {
+  return ENGINES.filter(
+    (engine) => !engine.model || offered.includes(engine.model),
+  );
+}
+
+/** The picked models among those on offer, or the first on offer when none is left. */
+export function pickedEngines(
+  picked: EngineId[],
+  available: Engine[],
+): EngineId[] {
+  const kept = picked.filter((id) => available.some((e) => e.id === id));
+  return kept.length > 0 ? kept : [available[0].id];
+}
 
 export function engineById(id: EngineId): Engine {
   return ENGINES.find((engine) => engine.id === id) ?? ENGINES[0];
@@ -73,14 +99,22 @@ export function engineById(id: EngineId): Engine {
 export function engineRequest(
   engine: EngineId,
   language: Language,
-): { language: Language; preferLocalFirst: boolean } {
+): {
+  language: Language;
+  preferLocalFirst: boolean;
+  transcriptionModel?: string;
+} {
   if (engine === "hh-fi") return { language: "fi", preferLocalFirst: true };
   if (engine === "hh-large")
     return {
       language: language === "en" ? "en" : "auto",
       preferLocalFirst: true,
     };
-  return { language, preferLocalFirst: false };
+  return {
+    language,
+    preferLocalFirst: false,
+    transcriptionModel: engineById(engine).model,
+  };
 }
 
 /** Whether the language setting reaches any of these models. */
