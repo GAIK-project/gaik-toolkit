@@ -78,6 +78,15 @@ export function availableEngines(offered: string[]): Engine[] {
   );
 }
 
+/** The picked models among those on offer, or the first on offer when none is left. */
+export function pickedEngines(
+  picked: EngineId[],
+  available: Engine[],
+): EngineId[] {
+  const kept = picked.filter((id) => available.some((e) => e.id === id));
+  return kept.length > 0 ? kept : [available[0].id];
+}
+
 export function engineById(id: EngineId): Engine {
   return ENGINES.find((engine) => engine.id === id) ?? ENGINES[0];
 }

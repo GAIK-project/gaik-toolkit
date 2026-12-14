@@ -51,6 +51,7 @@ import {
   engineById,
   engineRequest,
   languageMatters,
+  pickedEngines,
   type EngineId,
   type TranscriberExample,
   type TranscriberOptions,
@@ -138,28 +139,31 @@ export default function TranscriberPage() {
   // With an Aitta model picked, Aitta's Whisper transcribes: the HH server and
   // what only it does (a set language, timed text, speakers) are out.
   const aittaSpeech = useAittaSpeech();
-  const usesServer =
-    !aittaSpeech && options.engines.some((id) => engineById(id).server);
-  const speakersNeedServer = options.diarization && !usesServer && !aittaSpeech;
-  const languageUsed = !!aittaSpeech || languageMatters(options.engines);
   const { loggedIn } = useRunAccess();
   const engines = availableEngines(
     useServerModels(loggedIn)?.transcriber_models ?? [],
   );
+  // A model the server no longer lists for this user is not run either.
+  const picked = pickedEngines(options.engines, engines);
+  const usesServer =
+    !aittaSpeech && picked.some((id) => engineById(id).server);
+  const speakersNeedServer = options.diarization && !usesServer && !aittaSpeech;
+  const languageUsed = !!aittaSpeech || languageMatters(picked);
   const openRun =
     runs.find((run) => run.key === openKey && run.status === "done") ??
     runs.find((run) => run.status === "done");
 
   function toggleEngine(id: EngineId): void {
     setOptions((previous) => {
-      const on = previous.engines.includes(id);
-      if (on && previous.engines.length === 1) return previous;
-      const engines = on
-        ? previous.engines.filter((entry) => entry !== id)
+      const current = pickedEngines(previous.engines, engines);
+      const on = current.includes(id);
+      if (on && current.length === 1) return previous;
+      const next = on
+        ? current.filter((entry) => entry !== id)
         : ENGINES.map((engine) => engine.id).filter(
-            (entry) => entry === id || previous.engines.includes(entry),
+            (entry) => entry === id || current.includes(entry),
           );
-      return { ...previous, engines };
+      return { ...previous, engines: next };
     });
   }
 
@@ -280,7 +284,7 @@ export default function TranscriberPage() {
       diarization: options.diarization,
       prefer_local_first: request.preferLocalFirst,
       engine: engine ?? "aitta",
-      engines: options.engines.length,
+      engines: picked.length,
       used_fallback: data.used_fallback,
       fallback_reason: data.fallback_reason,
       transcription_model: data.transcription_model,
@@ -314,7 +318,7 @@ export default function TranscriberPage() {
             startedAt,
           },
         ]
-      : options.engines.map((id) => {
+      : picked.map((id) => {
           const engine = engineById(id);
           return {
             key: id,
@@ -516,7 +520,7 @@ export default function TranscriberPage() {
                     Sent to the model with the recording, so that it spells
                     names and terms the way you wrote them.
                     {!aittaSpeech &&
-                      options.engines.includes("gemini") &&
+                      picked.includes("gemini") &&
                       " Gemini also follows instructions here, such as “write the words exactly as spoken”."}
                   </p>
                 </div>
@@ -583,8 +587,8 @@ export default function TranscriberPage() {
                 >
                   {engines.map((engine) => {
                     const checked =
-                      !aittaSpeech && options.engines.includes(engine.id);
-                    const last = checked && options.engines.length === 1;
+                      !aittaSpeech && picked.includes(engine.id);
+                    const last = checked && picked.length === 1;
                     return (
                       <button
                         key={engine.id}
@@ -651,7 +655,7 @@ export default function TranscriberPage() {
                 <p className="text-muted-foreground text-xs">
                   {aittaSpeech
                     ? `Not used while a CSC Aitta model is picked: ${aittaSpeech} transcribes, and it returns the text without timestamps or speakers.`
-                    : options.engines.length > 1
+                    : picked.length > 1
                       ? "The models run at the same time and their texts come side by side. Each model counts as one run."
                       : usesServer
                         ? "If the HH server cannot be reached, OpenAI is used instead."

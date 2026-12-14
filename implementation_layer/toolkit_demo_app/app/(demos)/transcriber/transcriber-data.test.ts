@@ -10,6 +10,7 @@ import {
   engineById,
   engineRequest,
   languageMatters,
+  pickedEngines,
   formatTime,
   hasSpeakers,
   segmentsToText,
@@ -147,6 +148,14 @@ describe("models", () => {
       "openai",
       "gemini",
     ]);
+  });
+  test("a picked model that is no longer on offer is not run", () => {
+    const without = availableEngines([]);
+    expect(pickedEngines(["openai", "gemini"], without)).toEqual(["openai"]);
+    expect(pickedEngines(["gemini"], without)).toEqual(["hh-fi"]);
+    expect(
+      pickedEngines(["gemini"], availableEngines(["gemini-4-hydrogen"])),
+    ).toEqual(["gemini"]);
   });
   test("no example picks a model some users cannot run", () => {
     for (const example of EXAMPLES)
