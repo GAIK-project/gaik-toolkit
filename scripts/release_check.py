@@ -435,7 +435,9 @@ def main() -> int:
     )
     parser.add_argument("--request-timeout", type=float, default=180)
     parser.add_argument("--provider-timeout", type=int, default=900)
-    parser.add_argument("--output-tokens", type=int, default=2048)
+    # A thinking model spends this budget on its thoughts too: with 2048, Gemini 4 Hydrogen was
+    # cut off in the report check in half of the tries, and with 8192 in none.
+    parser.add_argument("--output-tokens", type=int, default=8192)
     parser.add_argument("--report", type=Path, default=ROOT / "results/release-check.json")
     args = parser.parse_args()
     if not 1 <= args.output_tokens <= 8192:

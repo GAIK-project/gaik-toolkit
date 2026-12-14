@@ -863,6 +863,13 @@ def test_a_page_on_another_site_cannot_reach_the_server(page):
     assert page.run(files=[("order.pdf", b"%PDF")], headers=own)[0] == 200
 
 
+def test_a_refused_upload_always_gets_its_answer(page):
+    """The refused body is read away: closed under it, Windows dropped about one answer in nine."""
+    foreign = {"Origin": "https://attacker.example"}
+    for _ in range(40):
+        assert page.run(files=[("order.pdf", b"%PDF" * 200_000)], headers=foreign)[0] == 403
+
+
 def test_the_working_folders_are_removed_when_the_server_closes(tmp_path):
     served = _page_with(tmp_path)
     served.run(files=[("order.pdf", b"%PDF")])

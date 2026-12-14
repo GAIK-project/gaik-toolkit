@@ -1181,7 +1181,11 @@ class Handler(BaseHTTPRequestHandler):
 
     def _handle(self, action):
         try:
-            self._check_host()
+            try:
+                self._check_host()
+            except RefusalError:
+                self._discard_body()
+                raise
             action()
         except RefusalError as refusal:
             self._refuse(refusal)
@@ -1298,6 +1302,7 @@ class Handler(BaseHTTPRequestHandler):
     def _post(self):
         path = urlsplit(self.path).path
         if path != "/api/run":
+            self._discard_body()
             raise RefusalError(404, "not_found", "No such address.")
         length = self._length()
         # One run at a time, and a request that would only be refused as busy is
@@ -1360,6 +1365,21 @@ class Handler(BaseHTTPRequestHandler):
             if not chunk:
                 break
             remaining -= len(chunk)
+
+    def _discard_body(self) -> None:
+        """Read a refused request's body away, or close the connection when it is large.
+
+        Left unread, the body can keep the answer from arriving (``_skip``): Windows
+        aborts a connection that is closed with bytes still waiting.
+        """
+        try:
+            length = int(self.headers.get("Content-Length") or "0")
+        except ValueError:
+            length = -1
+        if 0 <= length <= 1024 * 1024:
+            self._skip(length)
+        else:
+            self.close_connection = True
 
     def _length(self) -> int:
         """The request body's length, refused before the body is read when it is over the limit."""
