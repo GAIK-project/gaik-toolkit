@@ -4,6 +4,7 @@ import {
   EXAMPLES,
   activeSegment,
   applyChanges,
+  availableEngines,
   changedParts,
   differingWords,
   engineById,
@@ -127,6 +128,30 @@ describe("models", () => {
       language: "fi",
       preferLocalFirst: false,
     });
+  });
+  test("Gemini is named in the request and takes the language as set", () => {
+    expect(engineRequest("gemini", "fi")).toEqual({
+      language: "fi",
+      preferLocalFirst: false,
+      transcriptionModel: "gemini-4-hydrogen",
+    });
+    expect(engineRequest("openai", "fi").transcriptionModel).toBeUndefined();
+  });
+  test("Gemini is shown only to a user the server lists it for", () => {
+    const ids = (offered: string[]) =>
+      availableEngines(offered).map((engine) => engine.id);
+    expect(ids([])).toEqual(["hh-fi", "hh-large", "openai"]);
+    expect(ids(["gemini-4-hydrogen"])).toEqual([
+      "hh-fi",
+      "hh-large",
+      "openai",
+      "gemini",
+    ]);
+  });
+  test("no example picks a model some users cannot run", () => {
+    for (const example of EXAMPLES)
+      for (const id of example.options.engines ?? [])
+        expect(engineById(id).model).toBeUndefined();
   });
   test("the language matters unless Finnish Whisper runs alone", () => {
     expect(languageMatters(["hh-fi"])).toBe(false);

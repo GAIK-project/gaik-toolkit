@@ -8,6 +8,7 @@ import { SectionGuide, type GuideStep } from "@/components/demo/section-guide";
 import { FeedbackButton } from "@/components/feedback";
 import { Badge } from "@/components/ui/badge";
 import { RunButton } from "@/components/demo/run-button";
+import { useRunAccess } from "@/components/run-access";
 import {
   Card,
   CardContent,
@@ -20,6 +21,7 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { apiFetch, RateLimitError } from "@/lib/api-client";
+import { useServerModels } from "@/lib/server-model-store";
 import { useAittaSpeech } from "@/components/model-settings";
 import { cn } from "@/lib/utils";
 import {
@@ -45,6 +47,7 @@ import {
   ENGINES,
   EXAMPLES,
   LANGUAGES,
+  availableEngines,
   engineById,
   engineRequest,
   languageMatters,
@@ -76,7 +79,7 @@ const GUIDE_STEPS: GuideStep[] = [
   },
 ];
 const GUIDE_NOTES = [
-  "Only the HH server times the text and detects speakers. OpenAI returns the text alone.",
+  "Only the HH server times the text and detects speakers. The cloud models return the text alone.",
   "On the HH server, Finnish Whisper is used only when the recording is read as Finnish; Whisper large is its general model.",
   "Recordings can be up to 30 minutes; the GAIK team has no time limit.",
   "Nothing is saved: the recording and its transcript stay in this session.",
@@ -139,6 +142,10 @@ export default function TranscriberPage() {
     !aittaSpeech && options.engines.some((id) => engineById(id).server);
   const speakersNeedServer = options.diarization && !usesServer && !aittaSpeech;
   const languageUsed = !!aittaSpeech || languageMatters(options.engines);
+  const { loggedIn } = useRunAccess();
+  const engines = availableEngines(
+    useServerModels(loggedIn)?.transcriber_models ?? [],
+  );
   const openRun =
     runs.find((run) => run.key === openKey && run.status === "done") ??
     runs.find((run) => run.status === "done");
@@ -215,7 +222,7 @@ export default function TranscriberPage() {
     engine: EngineId | null,
     signal: AbortSignal,
   ): Promise<TranscribeResult> {
-    const request =
+    const request: ReturnType<typeof engineRequest> =
       engine === null
         ? { language: options.language, preferLocalFirst: false }
         : engineRequest(engine, options.language);
@@ -232,6 +239,8 @@ export default function TranscriberPage() {
     formData.append("language", request.language);
     formData.append("diarization", String(options.diarization));
     formData.append("prefer_local_first", String(request.preferLocalFirst));
+    if (request.transcriptionModel)
+      formData.append("transcription_model", request.transcriptionModel);
     if (options.diarization) {
       if (options.speakerCount.trim() !== "")
         formData.append("speaker_count", options.speakerCount.trim());
@@ -506,6 +515,9 @@ export default function TranscriberPage() {
                   <p className="text-muted-foreground text-xs">
                     Sent to the model with the recording, so that it spells
                     names and terms the way you wrote them.
+                    {!aittaSpeech &&
+                      options.engines.includes("gemini") &&
+                      " Gemini also follows instructions here, such as “write the words exactly as spoken”."}
                   </p>
                 </div>
 
@@ -569,7 +581,7 @@ export default function TranscriberPage() {
                   aria-labelledby="engine-label"
                   className="grid gap-2"
                 >
-                  {ENGINES.map((engine) => {
+                  {engines.map((engine) => {
                     const checked =
                       !aittaSpeech && options.engines.includes(engine.id);
                     const last = checked && options.engines.length === 1;
@@ -724,7 +736,7 @@ export default function TranscriberPage() {
                 {speakersNeedServer && (
                   <p className="text-xs text-amber-700">
                     Speaker detection needs the HH server. Pick one of its
-                    models above, or OpenAI returns the text without speakers.
+                    models above, or the text comes without speakers.
                   </p>
                 )}
                 {options.diarization && !aittaSpeech && (

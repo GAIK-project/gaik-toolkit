@@ -10,6 +10,7 @@ from .model_settings import (
     AITTA_BASE_URL,
     aitta_embedding_model,
     aitta_speech_model,
+    gemini_provider,
     get_request_api_config,
     is_listed_team_model,
     model_name,
@@ -128,6 +129,21 @@ def aitta_speech_config(config: dict) -> dict:
     if config.get("http_client") is not None:
         speech["http_client"] = config["http_client"]
     return speech
+
+
+def gemini_speech_config(model: str) -> dict:
+    """The config gaik's Transcriber runs the Gemini model ``model`` on: the server's
+    own Google credentials, in the region ``region_overrides`` names (the EU by default).
+    It stays on gaik's Google connector, since the Transcriber takes no LiteLLM config. The
+    optional transcript fix runs on the same model."""
+    from gaik.software_components.llm import get_llm_config
+
+    provider = gemini_provider()
+    if provider is None:
+        raise HTTPException(503, "The server has no Google credentials for Gemini.")
+    return get_llm_config(
+        provider, model=model, transcription_model=model, **region_overrides(provider)
+    )
 
 
 def get_rag_api_config() -> dict:
