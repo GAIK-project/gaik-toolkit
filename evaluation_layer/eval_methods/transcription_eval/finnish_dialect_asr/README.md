@@ -2,7 +2,7 @@
 
 Ready-made speech-to-text models handle standard Finnish well and dialects badly. The GAIK
 project trained Whisper large-v3 on open Finnish dialect interviews; it halves the errors on
-dialect speech. In December 2026 one paid API, Gemini 4 Hydrogen, reached the same level. Everything (code, results, figures) is in
+dialect speech. It is the best open model we tested on dialects. One paid API, Gemini 4 Hydrogen (November 2026), is slightly ahead. Everything (code, results, figures) is in
 **[GAIK-project/finnish-asr](https://github.com/GAIK-project/finnish-asr)**.
 
 🤗 [Model](https://huggingface.co/GAIK-project/whisper-large-v3-fi-dialects) ·
@@ -20,7 +20,7 @@ dialect speech. In December 2026 one paid API, Gemini 4 Hydrogen, reached the sa
 | **Ours, main model** (since 21 Oct 2026) | 19.4 | **11.7** ² | 7.6 | 11.1 |
 | Ours, first model (`v1.0`) | 21.1 | 14.2 | 7.6 | 10.8 |
 | Whisper large-v3 | 40.4 | 25.0 | 7.4 | 12.7 |
-| Gemini 4 Hydrogen ⁴ | **19.0** ¹ | – | **2.2** ¹ | 9.7 ¹ |
+| Gemini 4 Hydrogen ⁴ | **19.0** ¹ | 11.6 ⁴ | **2.2** ¹ | 9.7 ¹ |
 | Gemini 3.5 Flash | 34.7 ¹ | 27.2 ¹ | 5.1 | 11.5 |
 | OpenAI gpt-transcribe ⁴ | 41.4 | – | 4.7 | 10.2 |
 | OpenAI gpt-4o-transcribe | 62.5 | 34.2 | 4.0 | 11.4 |
@@ -36,7 +36,8 @@ How they are counted: [finnish_asr_benchmark](../finnish_asr_benchmark/README.md
 ³ released 28 Oct 2026 and measured two days later with its card's vLLM server and benchmark
 prompts. Its card makes no claim about dialects, and lists FLEURS and VoxPopuli among its training sources.
 ⁴ measured on 14 Dec 2026. Gemini 4 Hydrogen's lead over our model on SKN is within chance (95 % interval −1.1 to +0.4
-points). SKN is public, and whether Google trained on it is unknown; LA-murre has not been judged for it. Three more
+points). On LA-murre it was judged in round 7, where our main model got 13.4: 1.8 points ahead (95 % interval 0.3 to 3.3),
+and a second judge agrees. Compare within a round only. Whether Google trained on these corpora is unknown. Three more
 models from that day are in [finnish_asr_benchmark](../finnish_asr_benchmark/README.md#results).
 
 ![Word error rate of Whisper large-v3, our model, gpt-transcribe and Gemini 4 Hydrogen on SKN dialects, FLEURS and VoxPopuli](images/across-sets.svg)

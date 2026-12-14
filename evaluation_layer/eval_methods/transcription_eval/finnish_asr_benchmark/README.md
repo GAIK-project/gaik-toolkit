@@ -11,8 +11,8 @@ licences allow), scores and judge records are in
 ## Results at a glance
 
 - **Four Finnish test sets, 9.4 hours of audio.** On dialect speech the GAIK dialect fine-tune of
-  Whisper large-v3 halves the errors (40 → 19 % WER). Gemini 4 Hydrogen, a paid API released in November 2026, is
-  level with it (19.0 %, a difference within chance); every other model is at 34 % or more
+  Whisper large-v3 halves the errors (40 → 19 % WER). Gemini 4 Hydrogen, a paid API released in November 2026, gets as
+  few words wrong (19.0 %, a difference within chance) and makes somewhat fewer meaning errors; every other model is at 34 % or more
   ([`finnish_dialect_asr/`](../finnish_dialect_asr/README.md)).
 - **Read and parliament speech:** the API services lead; Gemini 4 Hydrogen is best on read speech (2.2 %) and
   ElevenLabs Scribe v2 on parliament speech (9.1 %).
@@ -81,7 +81,7 @@ under about 2 points as ties. The judge prompts are in
 | Our dialect model, main ([finnish_dialect_asr](../finnish_dialect_asr/README.md)) | open | **19.4** | **11.7** ³ | 7.6 | 11.1 | own GPU |
 | Our dialect model, first (`v1.0`) | open | 21.1 | 14.2 | 7.6 | 10.8 | own GPU |
 | Whisper large-v3 | open | 40.4 | 25.0 | 7.4 | 12.7 | own GPU |
-| Gemini 4 Hydrogen ⁵ | API | **19.0** ¹ | – | **2.2** ¹ | 9.7 ¹ | ≈ $0.7–1.4 ⁶ |
+| Gemini 4 Hydrogen ⁵ | API | **19.0** ¹ | 11.6 ⁸ | **2.2** ¹ | 9.7 ¹ | ≈ $0.7–1.4 ⁶ |
 | Google Gemini Transcribe 1 ⁵ | API | 34.5 | – | 4.1 | 10.6 | ≈ $0.19 |
 | OpenAI gpt-transcribe ⁵ | API | 41.4 | – | 4.7 | 10.2 | $0.27 |
 | Microsoft MAI-Transcribe-2.5 ⁵ | API | 46.7 | – | 2.8 | 10.0 | not listed yet ⁷ |
@@ -106,10 +106,12 @@ gpt-4o-transcribe (34.0); the other rows are round 4. ⁴ measured on 30 Oct 202
 runs on NVIDIA GPUs only), with its card's vLLM server and benchmark prompts; with the standard-Finnish prompt of the
 Gemini row it gets 47.2 on SKN. Its card makes no claim about dialects, and lists FLEURS and VoxPopuli among its
 training sources, so those two cells may be on familiar material. ⁵ measured on 14 Dec 2026 on the same items with the
-same scorer; not judged on LA-murre. The SKN test has been public since before these models came out, and whether they
+same scorer; only Gemini 4 Hydrogen was judged on LA-murre. The SKN test has been public since before these models came out, and whether they
 were trained on it is unknown. ⁶ from our own token use at list price ($1.50 / $7.50 per million tokens), most of it
 thinking tokens; OpenAI ($0.0045/min) and Gemini Transcribe 1 (about $0.0032/min) are list prices on 14 Dec 2026. ⁷ Azure's price list has only the
-previous version, MAI-Transcribe-2, at $0.54 an hour.
+previous version, MAI-Transcribe-2, at $0.54 an hour. ⁸ judge round 7, where our main model got 13.4 and Whisper
+large-v3 23.2, so Gemini is 1.8 points ahead (95 % interval 0.3 to 3.3); GPT-6.2 Sol agrees on 200 segments (13.7
+against 18.8). The scale moves between rounds, so do not compare 11.6 with the column's other rows.
 [Details and caveats](https://github.com/GAIK-project/finnish-asr#newer-models-december-2026).
 
 Every model, one row each, on the three public test sets
@@ -120,7 +122,7 @@ Every model, one row each, on the three public test sets
 **What it shows**
 
 - **Dialects:** our fine-tune halves Whisper's errors (40 → 19 %). Of the services only Gemini 4 Hydrogen matches it, when
-  asked for standard Finnish (19.0 %; 39.5 % when asked to write as spoken); the others are at 34–63 %.
+  asked for standard Finnish (19.0 %; 39.5 % when asked to write as spoken), and it makes fewer meaning errors; the others are at 34–63 %.
   gpt-4o-transcribe condenses dialect speech and leaves out 46 % of the reference's words. On the
   second dialect corpus the judge gives our model 14.2 meaning points, plain Whisper 25.0, Gemini 3.5
   Flash 27.2 and gpt-4o-transcribe 34.2.
