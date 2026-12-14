@@ -209,6 +209,7 @@ def test_no_prompt_adds_nothing(prompt):
 @pytest.mark.parametrize("language", ["fi", "sv", "auto", None])
 def test_every_instruction_asks_for_the_transcript_only(language):
     instruction = gemini.transcription_instruction(language=language)
+    assert "If nobody speaks in the recording, output nothing." in instruction
     assert "Do not translate, summarise, leave out or add words." in instruction
     assert "Output only the transcript as plain text" in instruction
 

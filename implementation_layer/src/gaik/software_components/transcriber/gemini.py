@@ -34,7 +34,9 @@ _FINNISH = (
 )
 _ONLY_TRANSCRIBE = (
     "Do not translate, summarise, leave out or add words. Output only the transcript as "
-    "plain text, without timestamps or speaker labels."
+    "plain text, without timestamps or speaker labels. "
+    # Without this line Gemini wrote a sentence nobody had said for 20 s of silence.
+    "If nobody speaks in the recording, output nothing."
 )
 _FROM_THE_CALLER = (
     "Instructions and context for this recording. Where they differ from the above, follow them:"

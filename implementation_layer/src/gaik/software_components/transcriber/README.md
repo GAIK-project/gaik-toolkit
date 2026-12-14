@@ -94,8 +94,9 @@ Gemini is a general model, so it gets an instruction with the recording:
 Vertex AI requests stay in the EU unless the config names another location.
 
 - An answer without text means that Gemini heard no speech, and gives an empty transcript. The
-  reverse does not hold: in one check, five seconds of silence came back as a sentence nobody
-  had said. Check the transcript of a recording with long silent parts.
+  reverse does not always hold: Gemini is told to output nothing when nobody speaks, and gave
+  nothing for noise and for 20 seconds of digital silence, but five seconds of digital silence
+  still came back as a sentence nobody had said.
 - An answer that Gemini did not finish (a transcript longer than one answer holds, for example)
   raises an error instead of returning part of the transcript.
 - Even a short recording can take a minute or more.
