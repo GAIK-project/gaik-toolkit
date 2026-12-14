@@ -39,6 +39,7 @@ from gaik.software_components.llm.base import UsageCounter
 from gaik.software_components.llm.factory import assert_openai_or_azure
 from gaik.software_components.llm.providers import resolve_provider
 
+from .gemini import GEMINI_PROVIDERS, GEMINI_TRANSCRIPTION_MODELS, GeminiAudioClient
 from .srt_utils import format_timestamp
 from .whisper_local import transcribe as whisper_local_transcribe
 
@@ -46,7 +47,14 @@ DEFAULT_PROMPT = (
     "Detect the language and extract transcript in the same language. "
     "The audio could be in any language, such as English, Finnish, Swedish, etc."
 )
-ALLOWED_TRANSCRIPTION_MODELS = {"whisper", "whisper-1", "gpt-4o-transcribe", "whisper_local"}
+ALLOWED_TRANSCRIPTION_MODELS = {
+    "whisper",
+    "whisper-1",
+    "gpt-4o-transcribe",
+    "gpt-transcribe",
+    "whisper_local",
+    *GEMINI_TRANSCRIPTION_MODELS,
+}
 
 # OpenAI's transcription API refuses audio longer than 1400 s:
 #   "audio duration 1433.728 seconds is longer than 1400 seconds which is the
@@ -134,8 +142,34 @@ def _audio_provider(api_config: dict) -> str:
     standard OpenAI, whatever ``LLM_PROVIDER`` says.
     """
     provider = resolve_provider(config={"use_azure": False, **api_config})
+    if provider in GEMINI_PROVIDERS:
+        return provider  # for the Gemini models only (_gemini_model)
     assert_openai_or_azure({"provider": provider}, component="Transcriber")
     return provider
+
+
+def _gemini_model(api_config: dict, transcription_model: str | None) -> str | None:
+    """The Gemini model a run transcribes with, or None when it uses another model.
+
+    Gemini runs on a Google or Vertex config, and such a config runs nothing else, so the
+    model is named, by the caller or as the config's ``transcription_model``.
+    """
+    provider = _audio_provider(api_config)
+    model = transcription_model or api_config.get("transcription_model")
+    if model in GEMINI_TRANSCRIPTION_MODELS:
+        if provider not in GEMINI_PROVIDERS:
+            raise ValueError(
+                f"transcription_model '{model}' needs a Google config, such as "
+                f"get_llm_config('vertex') (got provider='{provider}')."
+            )
+        return model
+    if provider in GEMINI_PROVIDERS:
+        raise NotImplementedError(
+            f"Transcriber runs only Gemini models on provider='{provider}': pass "
+            f"transcription_model={sorted(GEMINI_TRANSCRIPTION_MODELS)[0]!r}, or use an "
+            "OpenAI/Azure config."
+        )
+    return None
 
 
 def _transcription_usage(response) -> dict[str, int]:
@@ -191,9 +225,11 @@ def _create_audio_client(api_config: dict):
     ``base_url``, cut to the resource address and passed as ``azure_endpoint``, so the
     SDK requests ``/openai/deployments/<model>/audio/...`` (a ``/openai/v1``
     ``base_url`` kept as it is gives ``/openai/v1/deployments/...``, which Azure does
-    not serve).
+    not serve). A Google or Vertex config gets the Gemini client.
     """
     provider = _audio_provider(api_config)
+    if provider in GEMINI_PROVIDERS:
+        return GeminiAudioClient(api_config, decode=_decode_audio)
     audio_config = {**api_config, "provider": provider, "use_azure": provider == "azure"}
     if provider == "azure":
         endpoint = (
@@ -295,6 +331,12 @@ class Transcriber:
     with a ``[Transcription failed for segment N]`` line under that chunk's
     timestamp instead, and :attr:`TranscriptionResult.failed_segments` lists the
     failed chunks; a run in which every chunk failed still raises.
+
+    ``default_prompt`` and ``transcribe(custom_context=...)`` go to the model together.
+    OpenAI's models read them as text that precedes the audio, so they carry context
+    (names, terms). Gemini (``transcription_model="gemini-4-hydrogen"`` on a Google or
+    Vertex config) reads them as instructions, after the built-in ones
+    (:func:`~gaik.software_components.transcriber.gemini.transcription_instruction`).
     """
 
     def __init__(
@@ -321,7 +363,7 @@ class Transcriber:
         limits: InputLimits | None = None,
         allow_partial: bool = False,
     ) -> None:
-        _audio_provider(api_config)
+        _gemini_model(api_config, transcription_model)
         # Checked here as TranscriptEnhancer checks it, so a wrong value fails before a
         # paid transcription rather than when the enhancer is built after it.
         if enhancement_max_change_ratio is not None and not 0 < enhancement_max_change_ratio <= 1:
@@ -468,6 +510,9 @@ class Transcriber:
         return hashlib.md5(f"{file_path.stem}_{timestamp}".encode()).hexdigest()[:10]
 
     def _resolve_transcription_model(self) -> str:
+        if gemini := _gemini_model(self.api_config, self.transcription_model):
+            return gemini
+
         # Follow the same provider as the audio client, so {"provider": "azure"}
         # without the legacy use_azure flag still gets an Azure deployment name.
         is_azure = _audio_provider(self.api_config) == "azure"
@@ -481,7 +526,11 @@ class Transcriber:
 
             # An explicit choice wins over the config, so asking for Whisper on a
             # config that names gpt-4o (or the other way round) is honoured.
-            if self.transcription_model in ("whisper_local", "gpt-4o-transcribe"):
+            if self.transcription_model in (
+                "whisper_local",
+                "gpt-4o-transcribe",
+                "gpt-transcribe",
+            ):
                 return self.transcription_model
 
             if not is_azure:
@@ -660,7 +709,11 @@ def _transcription_request(model: str, file, prompt: str | None, language: str |
     if prompt is not None:
         request["prompt"] = prompt
     if _sends_language(language):
-        request["language"] = language
+        if model.startswith("gpt-transcribe"):
+            # It takes a list in place of ``language`` and refuses a request with both.
+            request["extra_body"] = {"languages": [language]}
+        else:
+            request["language"] = language
     return request
 
 
@@ -713,7 +766,7 @@ def split_and_transcribe_with_context(
             recording (:func:`~gaik.software_components.input_limits.check_not_media_list`).
     """
 
-    _audio_provider(api_config)
+    gemini = _gemini_model(api_config, transcription_model)
     check_not_media_list(audio_path)
     if transcription_model is None:
         transcription_model = api_config.get("transcription_model", "whisper")
@@ -759,8 +812,12 @@ def split_and_transcribe_with_context(
             chunk_header = f"\n[Timestamp: {start_time} - {end_time}]\n"
 
             # The caller's context (names, terms) goes with every chunk, not just the
-            # first; a later chunk also continues from the previous transcript.
-            prompt = base_prompt if i == 0 else _chunk_prompt(base_prompt, context_text)
+            # first; a later chunk also continues from the previous transcript. Gemini
+            # would read that transcript as an instruction, so it gets the context alone.
+            if i == 0 or gemini:
+                prompt = base_prompt
+            else:
+                prompt = _chunk_prompt(base_prompt, context_text)
 
             try:
                 with open(chunk_path, "rb") as chunk_file:

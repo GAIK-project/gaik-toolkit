@@ -744,6 +744,36 @@ def _transcriber_without_prompt(mp, tmp_path, error):
     }
 
 
+def _transcriber_gemini(mp, tmp_path, error):
+    """Gemini's tokens land on the Transcriber's own span, counted once."""
+    pytest.importorskip("google.genai")
+    from gaik.software_components.llm import google_provider
+    from gaik.software_components.transcriber import transcriber as module
+
+    calls = _Calls()
+    usage = _ns(prompt_token_count=70, candidates_token_count=10, thoughts_token_count=5)
+    response = _ns(text=ANSWER, candidates=[_ns(finish_reason="STOP")], usage_metadata=usage)
+    models = _ns(generate_content=_answering(calls, response, error))
+    mp.setattr(
+        google_provider.genai, "Client", lambda **kwargs: _ns(models=models, close=lambda: None)
+    )
+    instance = object.__new__(module.Transcriber)
+    instance.api_config = {"provider": "vertex", "project_id": "project"}
+    instance.language = "auto"
+    audio = _file(tmp_path, "talk.mp3")
+    run = lambda: instance._single_pass_transcription(audio, SECRET, "gemini-4-hydrogen")  # noqa: E731
+    return run, {
+        "component": "Transcriber",
+        "provider": "gcp.vertex_ai",
+        "input_tokens": 70,
+        "settings": {"gen_ai.usage.output_tokens": 15},
+        "operation": "transcription",
+        "lengths": (len(SECRET), len(ANSWER)),
+        "calls": calls,
+        "requests": [{"model": "gemini-4-hydrogen", "contents": ANY, "config": ANY}],
+    }
+
+
 def _transcriber_chunked_without_prompt(mp, tmp_path, error):
     """The first chunk has no prompt; a later one carries the previous transcript (#130)."""
     from gaik.software_components.transcriber import transcriber as module
@@ -1183,6 +1213,7 @@ CASES = {
     "Transcriber-chunked": _transcriber_chunked,
     "Transcriber-no-prompt": _transcriber_without_prompt,
     "Transcriber-chunked-no-prompt": _transcriber_chunked_without_prompt,
+    "Transcriber-gemini": _transcriber_gemini,
     "whisper_local": _whisper_local,
     "VisionExtractor-openai": _vision_extractor("openai"),
     "VisionExtractor-claude": _vision_extractor("claude"),

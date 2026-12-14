@@ -6,12 +6,14 @@ Transcribe audio and video files with configurable transcription backends and op
 
 ```bash
 pip install gaik[transcriber]
+pip install "gaik[transcriber,llm-google]"  # with Gemini as the transcription model
 ```
 
 ## System Requirements
 
 - For basic API transcription of supported formats, no extra system dependency is required.
-- For chunking and video decoding through PyDub, install `ffmpeg`.
+- For chunking and video decoding through PyDub, install `ffmpeg`. Gemini also needs it for
+  any file other than a WAV, MP3 or FLAC of at most 14 MB.
 
 ```bash
 ffmpeg -version
@@ -43,6 +45,8 @@ print(result.usage)  # token counts, or audio_seconds for whisper-1; empty for l
 - `"whisper"`
 - `"whisper-1"`
 - `"gpt-4o-transcribe"`
+- `"gpt-transcribe"`
+- `"gemini-4-hydrogen"`
 - `"whisper_local"`
 
 Resolution policy:
@@ -52,17 +56,53 @@ Resolution policy:
 - If `transcription_model="whisper"` or `"whisper-1"`:
   - Azure resolves to the configured Azure transcription deployment, typically `whisper`
   - OpenAI resolves to `whisper-1` — plain `whisper` is not a valid OpenAI model id and returns a 404
-- If `transcription_model="gpt-4o-transcribe"`:
-  - Azure/OpenAI both use `gpt-4o-transcribe`
+- If `transcription_model="gpt-4o-transcribe"` or `"gpt-transcribe"`:
+  - Azure/OpenAI both use that name; on Azure it is the deployment's name
+- If `transcription_model="gemini-4-hydrogen"`:
+  - needs a `vertex` or `google` config (see [Gemini](#gemini)), which runs no other model
 - If `transcription_model="whisper_local"`:
   - ignores `use_azure`
   - uses the local transcription endpoint through `whisper_local.py`
 
 An explicit `transcription_model` always wins over the one in `api_config`.
 
+## Gemini
+
+```python
+from gaik.software_components.llm import get_llm_config
+from gaik.software_components.transcriber import Transcriber
+
+transcriber = Transcriber(
+    api_config=get_llm_config("vertex"),  # or "google" for the Gemini API
+    transcription_model="gemini-4-hydrogen",
+    language="fi",
+    default_prompt="Write the words exactly as spoken, keeping the dialect forms.",
+)
+result = transcriber.transcribe("interview.mp3", custom_context="Names: Kometankuja.")
+```
+
+Gemini is a general model, so it gets an instruction with the recording:
+
+- The built-in instruction asks for the transcript only: nothing translated, summarised, left
+  out or added, and no timestamps or speaker labels. With `language="fi"`, and with `"auto"`
+  when the speech is Finnish, it asks for standard Finnish word forms, also when the speaker
+  uses a dialect. Any other language is written as it is spoken.
+- `default_prompt` and `custom_context` are added after it, and the model is told to follow them
+  where the two differ. So they can carry instructions ("write the words exactly as spoken") as
+  well as names and terms. The built-in instruction always stays.
+
+Vertex AI requests stay in the EU unless the config names another location.
+
+- An answer without text means that Gemini heard no speech, and gives an empty transcript. The
+  reverse does not hold: in one check, five seconds of silence came back as a sentence nobody
+  had said. Check the transcript of a recording with long silent parts.
+- An answer that Gemini did not finish (a transcript longer than one answer holds, for example)
+  raises an error instead of returning part of the transcript.
+- Even a short recording can take a minute or more.
+
 ## Chunking Behavior
 
-- Every remote model (`whisper`, `whisper-1`, `gpt-4o-transcribe`) goes through the same
+- Every remote model (all but `whisper_local`) goes through the same
   guard: the file is sent in a single request when it is within both `max_size_mb` and
   `max_duration_seconds`, and split with PyDub otherwise.
 - OpenAI refuses any request longer than **1400 s** (`audio duration ... is longer than
@@ -189,12 +229,13 @@ result = transcriber.transcribe(
 )
 ```
 
-Remote transcription requests omit the prompt parameter by default. Set default_prompt or
+Transcription requests to OpenAI's models omit the prompt parameter by default. Set default_prompt or
 pass custom_context when you need to provide context in the language spoken in the audio,
 such as names and terms: the model reads the prompt as text that precedes the audio, not
-as instructions. A long recording is sent in chunks, and every chunk request carries that
-context; after a successful chunk, the next request adds the end of its transcript after
-the context. initial_prompt applies only to local Whisper transcription.
+as instructions ([Gemini](#gemini) does read them as instructions). A long recording is sent in
+chunks, and every chunk request carries that context; after a successful chunk, the next
+request adds the end of its transcript after the context, except on Gemini, where each chunk
+gets the same instruction. initial_prompt applies only to local Whisper transcription.
 
 ## Environment Variables
 
@@ -206,6 +247,8 @@ the context. initial_prompt applies only to local Whisper transcription.
 | `AZURE_API_VERSION` | Optional | API version |
 | `AZURE_TRANSCRIPTION_MODEL` | Optional | Azure transcription deployment/model |
 | `OPENAI_TRANSCRIPTION_MODEL` | Optional | OpenAI transcription model |
+| `GOOGLE_PROJECT_ID`, `GOOGLE_APPLICATION_CREDENTIALS` | Gemini on Vertex AI | Project and credentials |
+| `GOOGLE_API_KEY` | Gemini API | API key |
 
 ## Examples
 

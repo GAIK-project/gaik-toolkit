@@ -190,7 +190,8 @@ The same split applies to `DocxParser.parse_docx` / `parse_docx`, and every
 
 ### Transcriber notes
 
-- Models: `"whisper"`, `"whisper-1"`, `"gpt-4o-transcribe"`, `"whisper_local"`
+- Models: `"whisper"`, `"whisper-1"`, `"gpt-4o-transcribe"`, `"gpt-transcribe"`, `"whisper_local"`,
+  and `"gemini-4-hydrogen"` on a `vertex` or `google` config, which reads the prompt as an instruction
 - `enhanced_transcript=True` runs output through TranscriptEnhancer (two-pass LLM correction)
 - `whisper_local` requires `local_api_base` + `local_api_key`; `language="fi"` selects Finnish fine-tuned model
 - ParallelTranscriber uses FFmpeg chunking; requires `ffmpeg` + `ffprobe` on `$PATH`

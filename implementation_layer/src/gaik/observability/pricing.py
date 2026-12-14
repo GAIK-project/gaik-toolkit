@@ -101,6 +101,8 @@ ANTHROPIC_CACHE_READ_MULTIPLIER: dict[str, float] = {
 }
 
 GEMINI_PRICING_PER_M: dict[str, tuple[float, float]] = {
+    # Verified 2026-12-14; text and audio input cost the same.
+    "gemini-4-hydrogen": (1.50, 7.50),
     # 3.8 and 3.6 Flash: 0.75 / 3.75 through 2026-12-31, then 1.50 / 7.50 (Gemini API pricing page).
     "gemini-3.8-flash": (0.75, 3.75),
     "gemini-3.6-flash": (0.75, 3.75),
