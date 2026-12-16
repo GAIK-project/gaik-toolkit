@@ -6,6 +6,8 @@ const NAMES: Record<string, string> = {
   "whisper-1": "OpenAI Whisper",
   // HH's own GPU Whisper server; Finnish uses a Finnish fine-tune of large-v3.
   whisper_local: "Whisper on GAIK's server",
+  // GAIK's fine-tune of Whisper large v3 for Finnish dialects, on the same server.
+  whisper_fi_dialects: "GAIK's Finnish dialect model",
   // CSC Aitta: its catalog IDs do not read well as words.
   "openai/whisper-large-v3": "Whisper large v3 on CSC Aitta",
   "openai/whisper-large-v3-turbo": "Whisper large v3 turbo on CSC Aitta",

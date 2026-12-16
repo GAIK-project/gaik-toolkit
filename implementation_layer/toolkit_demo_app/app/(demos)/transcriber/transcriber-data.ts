@@ -25,7 +25,12 @@ export const LANGUAGES: { id: Language; label: string; hint: string }[] = [
 // The models a recording can be transcribed with
 // ---------------------------------------------------------------------------
 
-export type EngineId = "hh-fi" | "hh-large" | "openai" | "gemini";
+export type EngineId =
+  | "hh-fi"
+  | "fi-dialects"
+  | "hh-large"
+  | "openai"
+  | "gemini";
 
 export interface Engine {
   id: EngineId;
@@ -37,6 +42,8 @@ export interface Engine {
   server: boolean;
   /** Named in the request; offered only to a user whose server list has it. */
   model?: string;
+  /** Open to every user: shown too before the server's list is known (signed out). */
+  everyone?: boolean;
 }
 
 export const ENGINES: Engine[] = [
@@ -46,6 +53,15 @@ export const ENGINES: Engine[] = [
     where: "HH server",
     note: "Fine-tuned for Finnish; reads every recording as Finnish",
     server: true,
+  },
+  {
+    id: "fi-dialects",
+    name: "Finnish dialects",
+    where: "HH server",
+    note: "GAIK's fine-tune of Whisper large v3 for dialect speech",
+    server: true,
+    model: "whisper_fi_dialects",
+    everyone: true,
   },
   {
     id: "hh-large",
@@ -71,10 +87,15 @@ export const ENGINES: Engine[] = [
   },
 ];
 
-/** The models this user can pick; `offered` is the server's `transcriber_models`. */
-export function availableEngines(offered: string[]): Engine[] {
+/**
+ * The models this user can pick; `offered` is the server's `transcriber_models`,
+ * or null before the list is known, when the models open to everyone are shown.
+ */
+export function availableEngines(offered: string[] | null): Engine[] {
   return ENGINES.filter(
-    (engine) => !engine.model || offered.includes(engine.model),
+    (engine) =>
+      !engine.model ||
+      (offered === null ? !!engine.everyone : offered.includes(engine.model)),
   );
 }
 
@@ -91,10 +112,14 @@ export function engineById(id: EngineId): Engine {
   return ENGINES.find((engine) => engine.id === id) ?? ENGINES[0];
 }
 
+/** The models that read every recording as Finnish, whatever the language setting. */
+const FINNISH_ONLY: EngineId[] = ["hh-fi", "fi-dialects"];
+
 /**
  * The language and route of one model's run. The HH server switches to its
  * Finnish model when the language is Finnish, so Finnish Whisper always sends
- * "fi", and Whisper large never does: it recognises Finnish itself.
+ * "fi", and Whisper large never does: it recognises Finnish itself. The dialect
+ * model, a Finnish fine-tune, is named in the request and always reads Finnish.
  */
 export function engineRequest(
   engine: EngineId,
@@ -105,6 +130,12 @@ export function engineRequest(
   transcriptionModel?: string;
 } {
   if (engine === "hh-fi") return { language: "fi", preferLocalFirst: true };
+  if (engine === "fi-dialects")
+    return {
+      language: "fi",
+      preferLocalFirst: true,
+      transcriptionModel: engineById(engine).model,
+    };
   if (engine === "hh-large")
     return {
       language: language === "en" ? "en" : "auto",
@@ -119,7 +150,7 @@ export function engineRequest(
 
 /** Whether the language setting reaches any of these models. */
 export function languageMatters(engines: EngineId[]): boolean {
-  return engines.some((engine) => engine !== "hh-fi");
+  return engines.some((engine) => !FINNISH_ONLY.includes(engine));
 }
 
 export interface TranscriberOptions {

@@ -149,6 +149,39 @@ describe("models", () => {
       "gemini",
     ]);
   });
+  test("the dialect model is named, reads Finnish and runs on the HH server", () => {
+    expect(engineRequest("fi-dialects", "en")).toEqual({
+      language: "fi",
+      preferLocalFirst: true,
+      transcriptionModel: "whisper_fi_dialects",
+    });
+    // It times the text and tells speakers apart like the server's Whisper.
+    expect(engineById("fi-dialects").server).toBe(true);
+  });
+  test("the dialect model is shown where the server lists it, after Finnish Whisper", () => {
+    const ids = (offered: string[]) =>
+      availableEngines(offered).map((engine) => engine.id);
+    expect(ids(["whisper_fi_dialects"])).toEqual([
+      "hh-fi",
+      "fi-dialects",
+      "hh-large",
+      "openai",
+    ]);
+    expect(
+      pickedEngines(["fi-dialects"], availableEngines(["whisper_fi_dialects"])),
+    ).toEqual(["fi-dialects"]);
+    expect(pickedEngines(["fi-dialects"], availableEngines([]))).toEqual([
+      "hh-fi",
+    ]);
+  });
+  test("before the server's list is known, the models open to everyone show", () => {
+    expect(availableEngines(null).map((engine) => engine.id)).toEqual([
+      "hh-fi",
+      "fi-dialects",
+      "hh-large",
+      "openai",
+    ]);
+  });
   test("a picked model that is no longer on offer is not run", () => {
     const without = availableEngines([]);
     expect(pickedEngines(["openai", "gemini"], without)).toEqual(["openai"]);
@@ -162,9 +195,12 @@ describe("models", () => {
       for (const id of example.options.engines ?? [])
         expect(engineById(id).model).toBeUndefined();
   });
-  test("the language matters unless Finnish Whisper runs alone", () => {
+  test("the language matters unless only the Finnish models run", () => {
     expect(languageMatters(["hh-fi"])).toBe(false);
+    expect(languageMatters(["fi-dialects"])).toBe(false);
+    expect(languageMatters(["hh-fi", "fi-dialects"])).toBe(false);
     expect(languageMatters(["hh-fi", "openai"])).toBe(true);
+    expect(languageMatters(["fi-dialects", "hh-large"])).toBe(true);
   });
   test("every example names known models", () => {
     for (const example of EXAMPLES)

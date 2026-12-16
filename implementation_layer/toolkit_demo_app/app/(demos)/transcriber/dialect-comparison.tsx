@@ -75,7 +75,12 @@ const BY_WER = [...DIALECT_MODELS].sort(
  * Six dialect clips and what five models wrote for each, then the word error
  * rate over all 600 test clips. Precomputed: nothing runs and nothing costs.
  */
-export function DialectComparison() {
+export function DialectComparison({
+  offered = false,
+}: {
+  /** Whether the GAIK model can be picked above; it is "Coming soon" until then. */
+  offered?: boolean;
+}) {
   const [clipId, setClipId] = useState(DIALECT_CLIPS[0].id);
   const clip =
     DIALECT_CLIPS.find((entry) => entry.id === clipId) ?? DIALECT_CLIPS[0];
@@ -166,7 +171,7 @@ export function DialectComparison() {
                   <div className="min-w-0">
                     <p className="flex flex-wrap items-center gap-x-2 text-sm font-medium">
                       {model.name}
-                      {model.ours && (
+                      {model.ours && !offered && (
                         <Badge variant="outline" className="font-normal">
                           Coming soon
                         </Badge>

@@ -40,7 +40,8 @@ export function EngineLogo({
     );
   if (engine === "gemini")
     return <Gemini className={cn("size-5 shrink-0", className)} aria-hidden />;
-  if (engine === null)
+  // A CSC Aitta model, and GAIK's own dialect model.
+  if (engine === null || engine === "fi-dialects")
     return (
       <Image
         src="/logos/gaik-logo-letter-only.png"

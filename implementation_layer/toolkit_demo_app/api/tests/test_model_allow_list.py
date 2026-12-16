@@ -103,6 +103,25 @@ def test_speech_models_are_not_limited(server_env):
         assert not allow.is_team_only(name)
 
 
+def test_the_dialect_model_is_offered_to_everyone_where_its_server_is_set(server_env, monkeypatch):
+    monkeypatch.delenv(allow.DIALECT_BASE_ENV, raising=False)
+    monkeypatch.delenv(allow.DIALECT_KEY_ENV, raising=False)
+    assert allow.DIALECT_MODEL not in allow.transcriber_page_models()
+    # An address without a key, or a key without an address, is not a server.
+    monkeypatch.setenv(allow.DIALECT_BASE_ENV, "http://whisper.example:8080/fi-dialects/")
+    assert allow.dialect_server() is None
+    assert allow.DIALECT_MODEL not in allow.transcriber_page_models()
+    monkeypatch.setenv(allow.DIALECT_KEY_ENV, "dialect-key")
+
+    assert allow.dialect_server() == ("http://whisper.example:8080/fi-dialects", "dialect-key")
+    assert allow.transcriber_page_models() == [allow.DIALECT_MODEL]
+    assert not allow.is_team_only(allow.DIALECT_MODEL)
+    assert allow.offered_to(allow.transcriber_page_models()) == [allow.DIALECT_MODEL]
+    allow.check_model(allow.DIALECT_MODEL, allow.transcriber_page_models())
+    # It is not a name the report demos pass to gaik's Transcriber.
+    assert allow.DIALECT_MODEL not in allow.transcription_models()
+
+
 def test_the_open_models_can_be_set_on_the_deployment(server_env, monkeypatch):
     monkeypatch.setenv("DEMO_OPEN_MODELS", "gpt-6-luna, gpt-6-sol")
     assert not allow.is_team_only("gpt-6-sol")
