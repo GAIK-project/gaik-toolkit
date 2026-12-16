@@ -140,11 +140,15 @@ export default function TranscriberPage() {
   // what only it does (a set language, timed text, speakers) are out.
   const aittaSpeech = useAittaSpeech();
   const { loggedIn } = useRunAccess();
+  // Before the server's list is known (signed out), the models open to everyone.
+  const catalog = useServerModels(loggedIn);
   const engines = availableEngines(
-    useServerModels(loggedIn)?.transcriber_models ?? [],
+    catalog ? (catalog.transcriber_models ?? []) : null,
   );
   // A model the server no longer lists for this user is not run either.
   const picked = pickedEngines(options.engines, engines);
+  // The dialect model is offered where the deployment has its server.
+  const dialectOffered = engines.some((engine) => engine.id === "fi-dialects");
   const usesServer =
     !aittaSpeech && picked.some((id) => engineById(id).server);
   const speakersNeedServer = options.diarization && !usesServer && !aittaSpeech;
@@ -634,24 +638,26 @@ export default function TranscriberPage() {
                     );
                   })}
                 </div>
-                <a
-                  href="#dialect-comparison"
-                  className="hover:border-primary/40 flex items-center gap-3 rounded-lg border border-dashed px-3 py-2.5 transition-colors"
-                >
-                  <MakerLogo maker="gaik" />
-                  <span className="min-w-0 flex-1">
-                    <span className="block text-sm font-medium">
-                      GAIK dialect model
+                {!dialectOffered && (
+                  <a
+                    href="#dialect-comparison"
+                    className="hover:border-primary/40 flex items-center gap-3 rounded-lg border border-dashed px-3 py-2.5 transition-colors"
+                  >
+                    <MakerLogo maker="gaik" />
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-sm font-medium">
+                        GAIK dialect model
+                      </span>
+                      <span className="text-muted-foreground block text-xs">
+                        A third of the errors on dialect speech.{" "}
+                        <span className="text-primary">See the comparison</span>
+                      </span>
                     </span>
-                    <span className="text-muted-foreground block text-xs">
-                      A third of the errors on dialect speech.{" "}
-                      <span className="text-primary">See the comparison</span>
-                    </span>
-                  </span>
-                  <Badge variant="outline" className="shrink-0 font-normal">
-                    Coming soon
-                  </Badge>
-                </a>
+                    <Badge variant="outline" className="shrink-0 font-normal">
+                      Coming soon
+                    </Badge>
+                  </a>
+                )}
                 <p className="text-muted-foreground text-xs">
                   {aittaSpeech
                     ? `Not used while a CSC Aitta model is picked: ${aittaSpeech} transcribes, and it returns the text without timestamps or speakers.`
@@ -717,7 +723,7 @@ export default function TranscriberPage() {
                   {aittaSpeech
                     ? `Not used: ${aittaSpeech} recognises the language from the speech.`
                     : !languageUsed
-                      ? "Not asked: Finnish Whisper always reads the speech as Finnish."
+                      ? "Not asked: the Finnish models always read the speech as Finnish."
                       : language.hint}
                 </p>
               </div>
@@ -833,7 +839,7 @@ export default function TranscriberPage() {
           )}
         </div>
 
-        <DialectComparison />
+        <DialectComparison offered={dialectOffered} />
       </div>
     </PageTransition>
   );

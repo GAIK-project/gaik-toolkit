@@ -14,6 +14,9 @@ describe("modelLabel", () => {
     );
     expect(modelLabel("mistralai/ministral-3-14b")).toBe("Ministral 3 14b");
     expect(modelLabel("whisper_local")).toBe("Whisper on GAIK's server");
+    expect(modelLabel("whisper_fi_dialects")).toBe(
+      "GAIK's Finnish dialect model",
+    );
     expect(modelLabel("gpt-4o-transcribe")).toBe("GPT-4o Transcribe");
     expect(modelLabel(null)).toBeNull();
   });
