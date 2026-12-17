@@ -62,6 +62,11 @@ def main() -> int:
     parser.add_argument("--model", default=None)
     parser.add_argument("--searxng-url", default=os.getenv("SEARXNG_URL", "http://localhost:8888"))
     parser.add_argument("--prompt", default=None, help="a free-text prompt instead of the default")
+    parser.add_argument("--max-searches", type=int, default=None)
+    parser.add_argument("--max-sources", type=int, default=None)
+    parser.add_argument(
+        "--no-grounding", action="store_true", help="skip the extra call per unverified claim"
+    )
     args = parser.parse_args()
     out = Path("output/web_research")
     out.mkdir(parents=True, exist_ok=True)
@@ -78,8 +83,19 @@ def main() -> int:
                 mode=mode,
                 model=args.model,
                 searxng_url=args.searxng_url if mode == "searxng" else None,
+                grounding=not args.no_grounding,
             )
             request = researcher.parse_prompt(args.prompt) if args.prompt else REQUEST
+            limits = {
+                key: value
+                for key, value in (
+                    ("max_searches", args.max_searches),
+                    ("max_sources", args.max_sources),
+                )
+                if value
+            }
+            if limits:
+                request = request.model_copy(update=limits)
             result = researcher.run(request, on_event=lambda k, d: print(f"  {k}: {d}"))
         except Exception as exc:  # noqa: BLE001 - report and go on to the next mode
             failures += 1
