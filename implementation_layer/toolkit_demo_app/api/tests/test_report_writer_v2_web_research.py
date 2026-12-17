@@ -224,3 +224,14 @@ def test_the_examples_web_searches_are_valid_requests(client):
 
     for example in client.get("/report-writer-v2/examples").json()["examples"]:
         ResearchRequest(**example["web_research"])
+
+
+def test_the_user_picks_the_web_documents_class_and_search_language(client, monkeypatch):
+    monkeypatch.setenv("SEARXNG_URL", "http://searxng:8080")
+    web = {**WEB, "source_class": "primary", "search_language": "Finnish"}
+    result = _events(_run(client, web=web))[-1][1]
+    assert (
+        json.loads(result["artifacts"]["normalized/sources.json"])[1]["source_class"] == "primary"
+    )
+    assert CALLS[1]["request"].search_language == "fi"
+    assert _run(client, web={**WEB, "source_class": "tertiary"}).status_code == 400

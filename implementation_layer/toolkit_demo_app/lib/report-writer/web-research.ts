@@ -23,6 +23,8 @@ export interface ExampleWebResearch {
   instructions: string;
   domains: string[];
   output_language?: string | null;
+  search_language?: string | null;
+  source_class?: "primary" | "secondary";
 }
 
 /** The form: off by default; an example fills the domains and instructions. */
@@ -31,6 +33,10 @@ export interface WebSearchForm {
   domains: string;
   instructions: string;
   outputLanguage: string | null;
+  /** Language of the search queries, e.g. "fi" for Finnish sites; null lets the model pick. */
+  searchLanguage: string | null;
+  /** How the report treats the web document, like an uploaded file's class. */
+  sourceClass: "primary" | "secondary";
 }
 
 export const EMPTY_WEB_SEARCH: WebSearchForm = {
@@ -38,6 +44,8 @@ export const EMPTY_WEB_SEARCH: WebSearchForm = {
   domains: "",
   instructions: "",
   outputLanguage: null,
+  searchLanguage: null,
+  sourceClass: "secondary",
 };
 
 /** The form for an example: its settings filled in and ready to run, still off. */
@@ -50,6 +58,8 @@ export function webSearchFromExample(
     domains: web.domains.join(", "),
     instructions: web.instructions,
     outputLanguage: web.output_language ?? null,
+    searchLanguage: web.search_language ?? null,
+    sourceClass: web.source_class ?? "secondary",
   };
 }
 
@@ -59,7 +69,9 @@ export function webSearchPayload(form: WebSearchForm): string | null {
   return JSON.stringify({
     instructions: form.instructions.trim(),
     domains: parseDomains(form.domains),
+    source_class: form.sourceClass,
     ...(form.outputLanguage ? { output_language: form.outputLanguage } : {}),
+    ...(form.searchLanguage ? { search_language: form.searchLanguage } : {}),
   });
 }
 

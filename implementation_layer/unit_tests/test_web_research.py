@@ -591,3 +591,16 @@ def test_source_document_holds_only_verified_findings(tmp_path):
     assert "Invented with no quote" not in doc and "FACT:" not in doc
     path = result.save_source_document(tmp_path)
     assert path.name == "web_research_housing_allowance.md"
+
+
+def test_many_domains_are_searched_in_site_groups():
+    from gaik.software_components.web_research.agent_loop import _site_queries
+
+    assert _site_queries("radon", ["a.fi", "b.fi"]) == ["radon site:a.fi", "radon site:b.fi"]
+    queries = _site_queries("radon", ["a.fi", "b.fi", "c.fi", "d.fi", "e.fi"])
+    assert queries == [
+        "radon (site:a.fi OR site:b.fi OR site:c.fi OR site:d.fi)",
+        "radon (site:e.fi)",
+    ]
+    assert _site_queries("radon site:x.fi", ["a.fi"]) == ["radon site:x.fi"]
+    assert _site_queries("radon", []) == ["radon"]

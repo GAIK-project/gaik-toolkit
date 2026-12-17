@@ -55,6 +55,7 @@ describe("web research form", () => {
       output_language: "English",
     });
     expect(form.on).toBe(false);
+    expect(form.sourceClass).toBe("secondary");
     expect(form.domains).toBe("docs.aws.amazon.com, graphql.org");
     expect(webSearchProblem(form.domains, form.instructions)).toBe(null);
     expect(webSearchFromExample(null)).toEqual(EMPTY_WEB_SEARCH);
@@ -66,11 +67,15 @@ describe("web research form", () => {
       domains: "https://www.kela.fi/x, stat.fi",
       instructions: "  Who can get housing allowance?  ",
       outputLanguage: null,
+      searchLanguage: "fi",
+      sourceClass: "primary" as const,
     };
     expect(webSearchPayload(form)).toBe(null);
     expect(JSON.parse(webSearchPayload({ ...form, on: true })!)).toEqual({
       instructions: "Who can get housing allowance?",
       domains: ["kela.fi", "stat.fi"],
+      source_class: "primary",
+      search_language: "fi",
     });
   });
 });

@@ -10,6 +10,7 @@ import {
   type WebResearchSettings,
   type WebSearchForm,
 } from "@/lib/report-writer/web-research";
+import { cn } from "@/lib/utils";
 import { Globe } from "lucide-react";
 
 /**
@@ -81,6 +82,32 @@ export function WebSearchSource({
                 This demo can search: {allowed.join(", ")}
               </p>
             )}
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="text-xs">The web document is a</span>
+            <button
+              type="button"
+              disabled={disabled}
+              title="Primary sources are the evidence; secondary sources give background"
+              onClick={() =>
+                set({
+                  sourceClass:
+                    web.sourceClass === "primary" ? "secondary" : "primary",
+                })
+              }
+              className={cn(
+                "shrink-0 rounded-full border px-2 py-0.5 font-mono text-xs transition-colors",
+                web.sourceClass === "primary"
+                  ? "border-primary bg-primary text-primary-foreground"
+                  : "border-border bg-muted text-muted-foreground",
+                disabled && "pointer-events-none opacity-50",
+              )}
+            >
+              {web.sourceClass}
+            </button>
+            <span className="text-muted-foreground text-xs">
+              source (click to switch)
+            </span>
           </div>
           <div className="space-y-1">
             <Label htmlFor="web-instructions" className="text-xs">

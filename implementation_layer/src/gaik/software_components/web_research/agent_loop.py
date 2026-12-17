@@ -22,16 +22,23 @@ EventCallback = Callable[[str, str], None]
 
 MAX_SITE_FILTERS = 3
 MAX_HITS_SHOWN = 30
+SITES_PER_QUERY = 4
 
 
 def _site_queries(query: str, domains: list[str]) -> list[str]:
-    """One query per domain with ``site:`` when there are few domains, else the plain query.
+    """Queries that keep the search engines on the allowed sites.
 
-    Not every SearXNG engine honours ``site:``; results are filtered by domain anyway.
+    Up to three domains get one ``site:`` query each. More domains are grouped, four to a
+    query, as ``(site:a OR site:b ...)``: a plain query mostly returns other sites, which
+    the domain filter then drops. Not every SearXNG engine honours ``site:``; results are
+    filtered by domain anyway.
     """
-    if domains and len(domains) <= MAX_SITE_FILTERS and "site:" not in query:
+    if not domains or "site:" in query:
+        return [query]
+    if len(domains) <= MAX_SITE_FILTERS:
         return [f"{query} site:{d}" for d in domains]
-    return [query]
+    groups = [domains[i : i + SITES_PER_QUERY] for i in range(0, len(domains), SITES_PER_QUERY)]
+    return [f"{query} (" + " OR ".join(f"site:{d}" for d in group) + ")" for group in groups]
 
 
 class SearXNGResearchLoop:

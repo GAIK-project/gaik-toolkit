@@ -31,6 +31,7 @@ import shutil
 import tempfile
 import threading
 from pathlib import Path
+from typing import Literal
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, StreamingResponse
@@ -251,8 +252,9 @@ async def run_stage(
     """Run one stage in a fresh workspace. Returns a Server-Sent Events stream.
 
     ``web_research`` (normalize only, optional): a JSON object with ``instructions``,
-    ``domains`` and ``output_language``. The stage then also searches those domains and adds
-    the findings to ``normalized/`` as one more secondary source, a Markdown document.
+    ``domains``, ``output_language``, ``search_language`` and ``source_class`` (``primary``
+    or ``secondary``, the default). The stage then also searches those domains and adds the
+    findings to ``normalized/`` as one more source of that class, a Markdown document.
 
     Events:
         ``progress``  {"message": str}  — one per progress message of the stage
@@ -438,8 +440,10 @@ class WebResearchBody(BaseModel):
     instructions: str = Field(min_length=10, max_length=2000)
     domains: list[str] = Field(min_length=1, max_length=10)
     output_language: str | None = Field(default=None, max_length=12)
+    search_language: str | None = Field(default=None, max_length=12)
+    source_class: Literal["primary", "secondary"] = "secondary"
 
-    @field_validator("output_language")
+    @field_validator("output_language", "search_language")
     @classmethod
     def _language_code(cls, value: str | None) -> str | None:
         """A language name, as a report spec gives it ("English"), becomes its code."""
@@ -484,6 +488,7 @@ def _web_request(raw: str | None, stage: str):
             instructions=body.instructions,
             domains=body.domains,
             output_language=body.output_language,
+            search_language=body.search_language,
             **_WEB_LIMITS,
         )
     except ValidationError as exc:
@@ -494,7 +499,12 @@ def _web_request(raw: str | None, stage: str):
             f"These domains cannot be searched in this demo: {', '.join(refused)}. "
             f"Allowed: {', '.join(settings['allowed'])}",
         )
-    return {"request": request, "mode": settings["mode"], "searxng_url": settings["searxng_url"]}
+    return {
+        "request": request,
+        "mode": settings["mode"],
+        "searxng_url": settings["searxng_url"],
+        "source_class": body.source_class,
+    }
 
 
 _WEB_LABELS = {"search": "Searching", "read": "Reading", "fetch": "Fetching", "write": "Writing"}
@@ -502,7 +512,8 @@ _WEB_LABELS = {"search": "Searching", "read": "Reading", "fetch": "Fetching", "w
 
 def _add_web_source(config, web: dict, workspace: Path, result, progress) -> None:
     """Run the web search and save its document in ``normalized/`` like a normalized file:
-    ``<id>.md`` and an entry in ``sources.json``, a secondary source of type ``web``."""
+    ``<id>.md`` and an entry in ``sources.json``, a source of type ``web`` in the class the
+    user chose."""
     from gaik.software_components.source_normalizer import NormalizedSource, NormalizedSources
     from gaik.software_components.source_normalizer.models import source_id
     from gaik.software_components.web_research import WebResearcher
@@ -531,7 +542,7 @@ def _add_web_source(config, web: dict, workspace: Path, result, progress) -> Non
         NormalizedSource(
             id=source_id(len(sources.sources) + 1, name),
             file=name,
-            source_class="secondary",
+            source_class=web["source_class"],
             source_type="web",
             tool=f"WebResearcher ({web['mode']})",
             text=found.to_source_document(),

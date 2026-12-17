@@ -12,6 +12,6 @@ This is the meeting example of the legacy `multi_source_report_generator`, porte
 - The legacy config was titled "Q2 Product Planning Meeting Report" (September 10, 2024), but its
   inputs record a Q3 roadmap review on December 15, 2024. The title, the description and one phrase
   of the Executive Summary instructions now match the inputs.
-- `web_research.json` holds an optional web search: instructions and domains (`graphql.org`,
-  `docs.aws.amazon.com`) for guidance on the API migration and the AWS load testing. The demo's
+- `web_research.json` holds an optional web search: instructions and domains (GraphQL
+  and AWS documentation, among others) for guidance on the API migration and the AWS load testing. The demo's
   Report Writer v2 fills its web search fields from it, and runs it with the normalize stage.
