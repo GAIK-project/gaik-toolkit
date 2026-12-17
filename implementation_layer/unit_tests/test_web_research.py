@@ -571,3 +571,9 @@ def test_claude_narration_does_not_swallow_the_first_fact():
     )
     found = parse_messages([message], req)
     assert [c.statement for c in found.claims] == ["A fact."]
+
+
+def test_quotes_show_markdown_links_as_text():
+    from gaik.software_components.web_research.models import _plain
+
+    assert _plain("apply [on a form](https://a.test/x#y) or online") == "apply on a form or online"

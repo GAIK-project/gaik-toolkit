@@ -285,7 +285,7 @@ class WebResearchResult(BaseModel):
             lines.append(f"{number}. {finding.statement.strip()} {cites}")
             for eid in finding.evidence:
                 ev = by_id[eid]
-                lines.append(f'   > "{ev.quote.strip()}" [{ev.source_id}]')
+                lines.append(f'   > "{_plain(ev.quote)}" [{ev.source_id}]')
             lines.append("")
         if self.not_answered:
             lines += ["## Not answered by the sources", ""]
@@ -332,7 +332,7 @@ class WebResearchResult(BaseModel):
             for eid in finding.evidence:
                 ev = by_id[eid]
                 src = self.source(ev.source_id)
-                out.append(f'  quote: "{ev.quote}" ({src.final_url or src.url})')
+                out.append(f'  quote: "{_plain(ev.quote)}" ({src.final_url or src.url})')
         return "\n".join(out)
 
     def to_json(self, indent: int | None = 2) -> str:
@@ -413,6 +413,14 @@ class WebResearchResult(BaseModel):
             encoding="utf-8",
         )
         return paths
+
+
+_MD_LINK = re.compile(r"\[([^\]]*)\]\([^)\s]*\)")
+
+
+def _plain(text: str) -> str:
+    """Markdown links shown as their text: ``[a form](https://...)`` -> ``a form``."""
+    return _MD_LINK.sub(r"\1", text).strip()
 
 
 def _slug(url: str) -> str:
