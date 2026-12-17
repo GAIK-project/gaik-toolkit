@@ -8,6 +8,7 @@ of dynamic filtering. Claims come from the answer's citations, whose
 
 from __future__ import annotations
 
+import re
 from datetime import UTC, datetime
 from typing import Any
 
@@ -123,7 +124,9 @@ def parse_messages(responses: list[Any], request: ResearchRequest) -> Discovery:
                         url = next((u for u, d in fetched.items() if quote and quote in d), None)
                     if url and quote and text.strip():
                         citation_claims.append(Claim(statement=text.strip(), url=url, quote=quote))
-    answer = "".join(text_parts).strip()
+    # Citations split a sentence into several text blocks, so the blocks join with no
+    # separator; a FACT line glued to the model's narration gets its own line.
+    answer = re.sub(r"(?<!\n)FACT:", "\nFACT:", "".join(text_parts)).strip()
     found.draft_answer = answer or None
     line_claims = parse_fact_lines(answer)
     # Citation quotes are copied by the API from the page; FACT lines are the model's own.

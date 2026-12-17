@@ -65,9 +65,21 @@ PAGES = {
 }
 
 
+def pdf_bytes(text: str) -> bytes:
+    pymupdf = pytest.importorskip("pymupdf")
+    doc = pymupdf.open()
+    doc.new_page().insert_text((72, 72), text)
+    data = doc.tobytes()
+    doc.close()
+    return data
+
+
 def page_transport() -> httpx.MockTransport:
     def handler(request: httpx.Request) -> httpx.Response:
         url = str(request.url)
+        if url == "https://www.agency.test/guide.pdf":
+            body = pdf_bytes("You cannot get the allowance if you own your home.")
+            return httpx.Response(200, headers={"content-type": "application/pdf"}, content=body)
         if url in PAGES:
             return httpx.Response(200, headers=HTML, content=PAGES[url].encode())
         return httpx.Response(404, headers=HTML, content=b"<html>missing</html>")
@@ -493,3 +505,69 @@ def test_unverified_claims_never_reach_report_writer_sources(tmp_path):
     result = researcher(llm=llm).run(req)
     assert result.evidence[0].status == "not_found"
     assert result.save_sources(tmp_path) == []
+
+
+def test_cited_pdf_is_read_and_its_quote_verified():
+    response = {
+        "output": [
+            {
+                "type": "message",
+                "content": [
+                    {
+                        "type": "output_text",
+                        "text": (
+                            'FACT: Owners cannot get it. | QUOTE: "You cannot get the allowance '
+                            'if you own your home." | URL: https://www.agency.test/guide.pdf'
+                        ),
+                        "annotations": [],
+                    }
+                ],
+            }
+        ]
+    }
+    native = SimpleNamespace(responses=SimpleNamespace(create=lambda **kw: response))
+    llm = FakeLLM({WrittenDocument: [writer_from_verified]})
+    req = ResearchRequest(instructions="Can owners get it?", domains=["agency.test"])
+    result = researcher("openai", llm=llm, native=native).run(req)
+    assert result.sources[0].available
+    assert result.evidence[0].status == "verified"
+
+
+def test_cited_pages_over_the_limit_are_listed_not_dropped():
+    lines = "\n".join(
+        f'FACT: Fact {i}. | QUOTE: "Some words quoted here {i}." | URL: https://www.agency.test/p{i}'
+        for i in range(3)
+    )
+    response = {
+        "output": [
+            {
+                "type": "message",
+                "content": [{"type": "output_text", "text": lines, "annotations": []}],
+            }
+        ]
+    }
+    native = SimpleNamespace(responses=SimpleNamespace(create=lambda **kw: response))
+    llm = FakeLLM({WrittenDocument: []})
+    req = ResearchRequest(instructions="Anything?", domains=["agency.test"], max_sources=1)
+    result = researcher("openai", llm=llm, native=native, grounding=False).run(req)
+    assert [s.available for s in result.sources] == [False, False, False]
+    assert result.sources[2].error == "over the max_sources limit"
+    assert len(result.unverified_evidence()) == 3
+
+
+def test_claude_narration_does_not_swallow_the_first_fact():
+    req = ResearchRequest(instructions="Question?", domains=["agency.test"])
+    message = claude_message(
+        [
+            {
+                "type": "text",
+                "text": "Let me fetch the page.FACT: A fact. | QUOTE: ",
+            },
+            {
+                "type": "text",
+                "text": '"A sentence copied from the page." | URL: https://www.agency.test/apply',
+            },
+        ]
+    )
+    found = parse_messages([message], req)
+    assert [c.statement for c in found.claims] == ["A fact."]

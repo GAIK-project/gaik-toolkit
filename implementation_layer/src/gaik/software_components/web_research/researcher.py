@@ -13,6 +13,7 @@ from gaik.software_components.source_material import SourceMaterial, source_mate
 from gaik.software_components.web_scraper import ScrapeError, WebScraper
 
 from .agent_loop import SearXNGResearchLoop
+from .documents import fetch_pdf
 from .models import (
     Discovery,
     Evidence,
@@ -253,6 +254,9 @@ class WebResearcher:
 
     def _scraper(self, request: ResearchRequest) -> WebScraper:
         options = dict(self.scraper_options)
+        # "recall" keeps blocks such as accordions and fact boxes that "balanced" drops;
+        # a quote can only be verified against text the scraper kept.
+        options.setdefault("extraction", "recall")
         if request.allow_any_domain:
             options.setdefault("allow_any_domain", True)
         else:
@@ -260,7 +264,12 @@ class WebResearcher:
         return WebScraper(**options)
 
     def _fetch(self, scraper: WebScraper, url: str) -> FetchedPage:
-        page = scraper.scrape(url)
+        try:
+            page = scraper.scrape(url)
+        except ScrapeError as exc:
+            if "application/pdf" in exc.reason or "application/x-pdf" in exc.reason:
+                return fetch_pdf(scraper, url)
+            raise
         return FetchedPage(
             url=url,
             final_url=page.final_url,
@@ -283,14 +292,21 @@ class WebResearcher:
         for claim in found.claims:
             if claim.url not in order:
                 order.append(claim.url)
-        if len(order) > request.max_sources:
+        over_limit = set(order[request.max_sources :])
+        if over_limit:
             warnings.append(
-                f"{len(order) - request.max_sources} cited page(s) beyond max_sources were left out"
+                f"{len(over_limit)} cited page(s) beyond max_sources were not fetched; "
+                "their claims are listed as not verified"
             )
-            order = order[: request.max_sources]
         sources: list[Source] = []
         indexed: dict[str, IndexedPage | None] = {}
         for number, url in enumerate(order, 1):
+            if url in over_limit:
+                sources.append(
+                    Source(id=number, url=url, available=False, error="over the max_sources limit")
+                )
+                indexed[url] = None
+                continue
             if not request.allow_any_domain and not host_in_domains(url, request.domains):
                 sources.append(
                     Source(id=number, url=url, available=False, error="outside the allowed sites")

@@ -424,10 +424,12 @@ web-scraper = [
 ]
 
 # Web research: questions answered from the web with quotes checked in code.
+# Cited PDFs are read with PyMuPDF (source-tracing).
 # searxng mode needs a SearXNG instance (SEARXNG_URL); claude mode also needs
 # gaik[llm-anthropic].
 web-research = [
     "gaik[web-scraper]",
+    "gaik[source-tracing]",
 ]
 
 # Optional headless Chromium rendering for WebScraper(render_js=...). After
