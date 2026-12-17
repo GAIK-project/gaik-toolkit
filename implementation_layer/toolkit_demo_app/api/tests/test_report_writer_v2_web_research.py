@@ -40,7 +40,9 @@ class FakeWriter:
         progress_callback("Normalizing notes.txt (1/1)")
         sources = NormalizedSources.from_texts({"notes.txt": "Meeting notes"}, "primary")
         sources.save(workspace / "normalized")
-        return SimpleNamespace(usage={"llm_total_tokens": 5})
+        return SimpleNamespace(
+            usage={"prompt_tokens": 3, "completion_tokens": 2, "total_tokens": 5}
+        )
 
     def curate(self, spec, workspace: Path, *, progress_callback):
         raise AssertionError("not called")
@@ -49,7 +51,14 @@ class FakeWriter:
 class FakeResult:
     findings = [object(), object()]
     sources = [object()]
-    usage = {"llm_total_tokens": 10}
+    usage = {
+        "input_tokens": 4,
+        "output_tokens": 2,
+        "web_search_calls": 1,
+        "llm_prompt_tokens": 6,
+        "llm_completion_tokens": 4,
+        "llm_total_tokens": 10,
+    }
 
     def source_document_name(self):
         return "web_research_housing.md"
@@ -61,6 +70,12 @@ class FakeResult:
 class FakeResearcher:
     def __init__(self, config, **kwargs):
         CALLS.append({"config": config, **kwargs})
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc_info):
+        CALLS.append({"closed": True})
 
     def run(self, request, on_event):
         CALLS.append({"request": request})
@@ -148,9 +163,15 @@ def test_web_search_adds_a_normalized_source(client, monkeypatch):
         "source_type": "web",
         "tool": "WebResearcher (searxng)",
     }
-    assert result["usage"] == {"llm_total_tokens": 15}
+    assert result["usage"] == {
+        "prompt_tokens": 13,
+        "completion_tokens": 8,
+        "total_tokens": 21,
+        "web_search_calls": 1,
+    }
     assert CALLS[0]["config"] is CONFIG and CALLS[0]["mode"] == "searxng"
     assert CALLS[0]["searxng_url"] == "http://searxng:8080"
+    assert CALLS[-1] == {"closed": True}
     request = CALLS[1]["request"]
     assert request.domains == ["kela.fi"] and request.max_searches == 4
 
@@ -189,6 +210,12 @@ def test_native_mode_only_when_chosen(client, monkeypatch):
     monkeypatch.setenv("WEB_RESEARCH_MODE", "claude")
     assert client.get("/report-writer-v2/web-research").json()["mode"] == "claude"
     monkeypatch.setenv("WEB_RESEARCH_MODE", "bing")
+    assert client.get("/report-writer-v2/web-research").json()["enabled"] is False
+
+
+def test_disabled_when_gaik_lacks_web_research(client, monkeypatch):
+    monkeypatch.setenv("SEARXNG_URL", "http://searxng:8080")
+    monkeypatch.setattr(route, "_web_research_installed", lambda: False)
     assert client.get("/report-writer-v2/web-research").json()["enabled"] is False
 
 

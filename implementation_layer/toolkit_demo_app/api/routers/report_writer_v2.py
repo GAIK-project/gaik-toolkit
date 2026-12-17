@@ -7,21 +7,23 @@ the stage, so a person can edit them before running the next one.
 gaik is imported inside the handlers (``_gaik``): the image installs gaik from PyPI,
 so a release without ``report_writer`` breaks only this router, not the whole API.
 
-``/web-research`` is the optional web source: gaik's WebResearcher searches the
-domains a user gives for what they ask, checks each quote against the page it
-cites, and returns one Markdown source document that the page adds to the
-sources like an uploaded file. It is off unless the deployment configures it:
+``/web-research`` reports whether the optional web source is turned on; the search
+itself runs inside ``POST /run`` (``stage="normalize"``) when ``web_research`` is sent.
+gaik's WebResearcher searches the domains a user gives for what they ask, checks each
+quote against the page it cites, and adds one Markdown source document to ``normalized/``
+like an uploaded file. It is off unless the deployment configures it:
 ``WEB_RESEARCH_MODE`` (``searxng``, the default, with ``SEARXNG_URL``; or
 ``openai`` / ``claude`` on a matching provider), and optionally
 ``WEB_RESEARCH_ALLOWED_DOMAINS``, the comma-separated domains users may search.
-It goes through the web app's generic gate (sign-in, approval or trial, rate
-limit), not the report quota: it makes a handful of model calls, not a report.
+Because it runs inside ``/run``, it passes the Report Writer gate (sign-in, approval or
+trial, rate limit, report quota) and its tokens are folded into the stage's usage.
 """
 
 from __future__ import annotations
 
 import asyncio
 import base64
+import importlib.util
 import inspect
 import logging
 import os
@@ -404,6 +406,11 @@ _WEB_LIMITS = {"max_searches": 4, "max_sources": 6}
 _WEB_TIMEOUT_SECONDS = 240.0
 
 
+def _web_research_installed() -> bool:
+    """Whether the installed gaik includes ``web_research`` (PyPI image may lag the repo)."""
+    return importlib.util.find_spec("gaik.software_components.web_research") is not None
+
+
 def _web_settings() -> dict:
     """The deployment's web research settings, read per request."""
     mode = (os.getenv("WEB_RESEARCH_MODE") or "searxng").strip().lower()
@@ -413,7 +420,7 @@ def _web_settings() -> dict:
         for d in (os.getenv("WEB_RESEARCH_ALLOWED_DOMAINS") or "").split(",")
         if d.strip()
     ]
-    if mode not in _WEB_MODES:
+    if not _web_research_installed() or mode not in _WEB_MODES:
         enabled = False
     elif mode == "searxng":
         enabled = bool(searxng_url)
@@ -510,6 +517,50 @@ def _web_request(raw: str | None, stage: str):
 _WEB_LABELS = {"search": "Searching", "read": "Reading", "fetch": "Fetching", "write": "Writing"}
 
 
+def _merge_web_usage(target: dict, web_usage: dict) -> None:
+    """Fold WebResearcher's usage into the stage's ``prompt_tokens`` / ``completion_tokens`` /
+    ``total_tokens`` so the web app records both native search and support LLM tokens."""
+    native_in = web_usage["input_tokens"] if isinstance(web_usage.get("input_tokens"), int) else 0
+    native_out = (
+        web_usage["output_tokens"] if isinstance(web_usage.get("output_tokens"), int) else 0
+    )
+    llm_in = (
+        web_usage["llm_prompt_tokens"] if isinstance(web_usage.get("llm_prompt_tokens"), int) else 0
+    )
+    llm_out = (
+        web_usage["llm_completion_tokens"]
+        if isinstance(web_usage.get("llm_completion_tokens"), int)
+        else 0
+    )
+    llm_total = (
+        web_usage["llm_total_tokens"] if isinstance(web_usage.get("llm_total_tokens"), int) else 0
+    )
+    prompt = native_in + llm_in
+    completion = native_out + llm_out
+    added_total = native_in + native_out + max(llm_total, llm_in + llm_out)
+    if prompt:
+        target["prompt_tokens"] = target.get("prompt_tokens", 0) + prompt
+    if completion:
+        target["completion_tokens"] = target.get("completion_tokens", 0) + completion
+    if added_total:
+        base = target.get("total_tokens")
+        if isinstance(base, int):
+            target["total_tokens"] = base + added_total
+        elif added_total != prompt + completion:
+            prior = (target.get("prompt_tokens", 0) - prompt) + (
+                target.get("completion_tokens", 0) - completion
+            )
+            target["total_tokens"] = prior + added_total
+        else:
+            target["total_tokens"] = target.get("prompt_tokens", 0) + target.get(
+                "completion_tokens", 0
+            )
+    for key in ("web_search_calls", "web_search_requests", "web_fetch_requests"):
+        value = web_usage.get(key)
+        if isinstance(value, int):
+            target[key] = target.get(key, 0) + value
+
+
 def _add_web_source(config, web: dict, workspace: Path, result, progress) -> None:
     """Run the web search and save its document in ``normalized/`` like a normalized file:
     ``<id>.md`` and an entry in ``sources.json``, a source of type ``web`` in the class the
@@ -524,13 +575,13 @@ def _add_web_source(config, web: dict, workspace: Path, result, progress) -> Non
         if kind in _WEB_LABELS:
             progress(f"{_WEB_LABELS[kind]} {detail}".strip())
 
-    researcher = WebResearcher(
+    with WebResearcher(
         config,
         mode=web["mode"],
         searxng_url=web["searxng_url"] or None,
         timeout_seconds=_WEB_TIMEOUT_SECONDS,
-    )
-    found = researcher.run(web["request"], on_event=on_event)
+    ) as researcher:
+        found = researcher.run(web["request"], on_event=on_event)
     folder = workspace / "normalized"
     sources = NormalizedSources.load(folder)
     taken = {s.file for s in sources.sources}
@@ -549,9 +600,7 @@ def _add_web_source(config, web: dict, workspace: Path, result, progress) -> Non
         )
     )
     sources.save(folder)
-    for key, value in found.usage.items():
-        if isinstance(value, int):
-            result.usage[key] = result.usage.get(key, 0) + value
+    _merge_web_usage(result.usage, found.usage)
     progress(
         f"Web search: {len(found.findings)} findings from {len(found.sources)} pages, "
         f"saved as {name}"

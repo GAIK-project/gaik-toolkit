@@ -3,8 +3,6 @@ title: Web Research
 description: Answers from the web with every quote checked against its page, with SearXNG, OpenAI or Claude web search
 ---
 
-import { Mermaid } from '@/components/mdx/mermaid';
-
 Web Research answers a research question from the web and returns a document in which every quote was found, by code, on the page it cites. Use it on its own, or add its result to a report as one more source file. This page covers the three search modes, setting up SearXNG, and using the result with the Report Writer.
 
 ```bash
@@ -70,10 +68,10 @@ spec = ReportSpec.load("report_spec.json")
 spec.sources.setdefault("secondary", []).append(path)
 ```
 
-The Knowledge Curator checks quotes against this file like any other source. In the demo's Report Writer v2, web search is an optional part of the normalize stage, off by default. Turn it on under Sources and give the domains and what to look for; both report examples fill these in from their `web_research.json`. Normalize then searches the domains and saves the findings in `normalized/` as one more secondary source (type `web`), next to the normalized files.
+The Knowledge Curator checks quotes against this file like any other source. In the demo's Report Writer v2, web search is an optional part of the normalize stage, off by default. Turn it on under Sources and give the domains, source class (`primary` or `secondary`) and what to look for; both report examples fill these in from their `web_research.json`. Normalize then searches the domains and saves the findings in `normalized/` as one more source (type `web`), next to the normalized files.
 
 ## Cost
 
-A `searxng` run makes one model call per loop step and per page read, plus one to write; the native modes one or two search calls plus one to write. `grounding=True` (the default) adds one call per claim whose quote was not found, to look for a verbatim passage that supports it. In a live check on the Kela question each mode took 30 to 40 seconds and 2 to 4 model calls with small budgets and `grounding=False`. Native search calls are billed per search on top of tokens.
+A `searxng` run makes one model call per loop step and per page read, plus one to write; the native modes one or two search calls plus one to write. `grounding=True` (the default) adds one call per claim whose quote was not found, to look for a verbatim passage that supports it. In a live check on the Kela question each mode took 30 to 40 seconds and 4 to 5 model calls with small budgets and `grounding=False`. Native search calls are billed per search on top of tokens.
 
 The full reference is the component's [README](https://github.com/GAIK-project/gaik-toolkit/tree/main/implementation_layer/src/gaik/software_components/web_research).

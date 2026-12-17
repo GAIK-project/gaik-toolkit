@@ -413,13 +413,16 @@ class WebResearchResult(BaseModel):
 
     def to_docx(self, path: str | Path) -> Path:
         """The document as Word; needs pypandoc and the Pandoc binary."""
+        import tempfile
+
         from gaik.software_components._pandoc import markdown_file_to_docx
 
         path = Path(path)
         path.parent.mkdir(parents=True, exist_ok=True)
-        md = path.with_suffix(".md")
-        md.write_text(self.to_markdown(), encoding="utf-8")
-        return markdown_file_to_docx(md, path)
+        with tempfile.TemporaryDirectory(prefix="gaik_web_research_") as tmp:
+            md = Path(tmp) / f"{path.stem}.md"
+            md.write_text(self.to_markdown(), encoding="utf-8")
+            return markdown_file_to_docx(md, path)
 
     def save_sources(self, directory: str | Path) -> list[Path]:
         """Write one Markdown source file per page with verified evidence, for Report Writer.

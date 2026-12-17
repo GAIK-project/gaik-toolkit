@@ -30,6 +30,7 @@ __all__ = [
     "draft_reviewer",
     "report_synthesizer",
     "web_scraper",
+    "web_research",
     "source_tracing",
     "source_material",
     "fields_to_docx",

@@ -481,7 +481,9 @@ def test_save_load_and_report_writer_sources(tmp_path):
     assert "Students living in rented accommodation can also get it." in text
     manifest = json.loads((tmp_path / "web" / "web_sources.json").read_text(encoding="utf-8"))
     assert manifest["sources"][0]["file"] == files[0].name
-    assert "Students can get it" not in result.to_model_text() or result.findings
+    model_text = result.to_model_text()
+    assert "Students living in rented accommodation can also get it." in model_text
+    assert "Off site" not in model_text
 
 
 def test_unverified_claims_never_reach_report_writer_sources(tmp_path):
@@ -635,3 +637,47 @@ def test_page_anchors_of_one_file_make_one_source():
     req = ResearchRequest(instructions="Anything?", domains=["agency.test"], max_sources=1)
     result = researcher("openai", llm=llm, native=native, grounding=False).run(req)
     assert [s.url for s in result.sources] == ["https://www.agency.test/guide.pdf"]
+
+
+def test_researcher_closes_owned_searxng_client_only():
+    closed: list[str] = []
+    with WebResearcher(CONFIG, mode="searxng", searxng_url="http://searx.test") as owned:
+        orig_close = owned._searxng.close
+        owned._searxng.close = lambda: (closed.append("owned"), orig_close())
+    assert closed == ["owned"]
+
+    external = SearXNGClient("http://searx.test")
+    orig_ext_close = external.close
+    external.close = lambda: (closed.append("external"), orig_ext_close())
+    try:
+        with WebResearcher(CONFIG, mode="searxng", searxng_client=external):
+            pass
+        assert closed == ["owned"]
+    finally:
+        orig_ext_close()
+
+
+def test_to_docx_does_not_leave_or_overwrite_sibling_markdown(tmp_path, monkeypatch):
+    from gaik.software_components import _pandoc
+
+    existing_md = tmp_path / "report.md"
+    existing_md.write_text("keep me", encoding="utf-8")
+    seen_md: list[str] = []
+
+    def fake_convert(md_path, docx_path):
+        seen_md.append(md_path.read_text(encoding="utf-8"))
+        docx_path.write_bytes(b"PK")
+        return docx_path
+
+    monkeypatch.setattr(_pandoc, "markdown_file_to_docx", fake_convert)
+    res = WebResearchResult(
+        title="Housing allowance",
+        request=ResearchRequest(instructions="Who can get it?", domains=["agency.test"]),
+        mode="openai",
+        model="m",
+        provider="openai",
+    )
+    out = res.to_docx(tmp_path / "report.docx")
+    assert out == tmp_path / "report.docx" and out.is_file()
+    assert existing_md.read_text(encoding="utf-8") == "keep me"
+    assert seen_md and seen_md[0].startswith("# Housing allowance")

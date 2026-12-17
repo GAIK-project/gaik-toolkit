@@ -131,8 +131,20 @@ class WebResearcher:
         self._native_client = native_client
         self._searxng = searxng_client
         self._searxng_url = searxng_url
-        if mode == "searxng" and searxng_client is None:
+        self._owns_searxng = mode == "searxng" and searxng_client is None
+        if self._owns_searxng:
             self._searxng = SearXNGClient(searxng_url)
+
+    def close(self) -> None:
+        """Close the SearXNG HTTP client if this researcher created it."""
+        if self._owns_searxng and self._searxng is not None:
+            self._searxng.close()
+
+    def __enter__(self) -> WebResearcher:
+        return self
+
+    def __exit__(self, *exc_info) -> None:
+        self.close()
 
     # ------------------------------------------------------------------ clients
 
