@@ -211,3 +211,16 @@ def test_both_examples_carry_a_ready_web_search(client):
         web = example["web_research"]
         assert web is not None, example["id"]
         assert len(web["instructions"]) >= 10 and web["domains"]
+
+
+def test_a_language_name_is_sent_as_its_code(client, monkeypatch):
+    monkeypatch.setenv("SEARXNG_URL", "http://searxng:8080")
+    assert _events(_run(client, web={**WEB, "output_language": "English"}))[-1][0] == "result"
+    assert CALLS[1]["request"].output_language == "en"
+
+
+def test_the_examples_web_searches_are_valid_requests(client):
+    from gaik.software_components.web_research import ResearchRequest
+
+    for example in client.get("/report-writer-v2/examples").json()["examples"]:
+        ResearchRequest(**example["web_research"])

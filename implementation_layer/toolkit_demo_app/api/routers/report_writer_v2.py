@@ -34,7 +34,7 @@ from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, StreamingResponse
-from pydantic import BaseModel, Field, TypeAdapter, ValidationError
+from pydantic import BaseModel, Field, TypeAdapter, ValidationError, field_validator
 
 try:
     from utils import get_api_config, sse_event
@@ -425,10 +425,27 @@ def _domain_allowed(domain: str, allowed: list[str]) -> bool:
     return not allowed or any(domain == a or domain.endswith(f".{a}") for a in allowed)
 
 
+_LANGUAGE_CODES = {
+    "english": "en",
+    "finnish": "fi",
+    "suomi": "fi",
+    "swedish": "sv",
+    "svenska": "sv",
+}
+
+
 class WebResearchBody(BaseModel):
     instructions: str = Field(min_length=10, max_length=2000)
     domains: list[str] = Field(min_length=1, max_length=10)
     output_language: str | None = Field(default=None, max_length=12)
+
+    @field_validator("output_language")
+    @classmethod
+    def _language_code(cls, value: str | None) -> str | None:
+        """A language name, as a report spec gives it ("English"), becomes its code."""
+        if value is None:
+            return None
+        return _LANGUAGE_CODES.get(value.strip().lower(), value.strip())
 
 
 @router.get("/web-research")
