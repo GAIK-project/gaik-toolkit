@@ -8,6 +8,7 @@ in the page as in the quote.
 
 from __future__ import annotations
 
+import re
 import unicodedata
 from dataclasses import dataclass
 
@@ -45,7 +46,30 @@ class IndexedPage:
                 words.append(spaced[start:i].lower())
                 spans.append((start, i))
                 start = None
+        words, spans = _rejoin_hyphenated(normalized, words, spans)
         return cls(normalized, words, spans)
+
+
+_LINE_BREAK_HYPHEN = re.compile(r"[-\u00ad\u2010]\s*\n\s*")
+
+
+def _rejoin_hyphenated(
+    text: str, words: list[str], spans: list[tuple[int, int]]
+) -> tuple[list[str], list[tuple[int, int]]]:
+    """Join a word split by a hyphen at a line end ("Ryö-\nmintätilaan"), as PDF text has it,
+    so a quote that writes the word whole still matches."""
+    out_words: list[str] = []
+    out_spans: list[tuple[int, int]] = []
+    i = 0
+    while i < len(words):
+        word, (begin, end) = words[i], spans[i]
+        while i + 1 < len(words) and _LINE_BREAK_HYPHEN.fullmatch(text[end : spans[i + 1][0]]):
+            i += 1
+            word, end = word + words[i], spans[i][1]
+        out_words.append(word)
+        out_spans.append((begin, end))
+        i += 1
+    return out_words, out_spans
 
 
 @dataclass

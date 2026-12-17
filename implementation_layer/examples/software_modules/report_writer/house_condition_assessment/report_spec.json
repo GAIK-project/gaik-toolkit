@@ -31,7 +31,7 @@
     {
       "id": "structures",
       "title": "Structures and roof",
-      "instructions": "Describe the condition of the foundation, base floor, external walls, roof covering and attic from what was observed on site. Compare the observations with the roof renovation report, and state any signs of moisture or damage with their location.",
+      "instructions": "Describe the condition of the foundation, base floor, external walls, roof covering and attic from what was observed on site. Compare the observations with the roof renovation report, and state any signs of moisture or damage with their location. Where published guidance in the sources covers a finding, relate the finding to it in one sentence.",
       "required_items": [
         "foundation and base floor",
         "external walls",
@@ -43,7 +43,7 @@
     {
       "id": "wet_rooms",
       "title": "Wet rooms",
-      "instructions": "Describe each wet room's surfaces, waterproofing and any moisture findings. State the measured values with where they were taken, and compare them with the 2019 moisture survey.",
+      "instructions": "Describe each wet room's surfaces, waterproofing and any moisture findings. State the measured values with where they were taken, and compare them with the 2019 moisture survey. Where published guidance in the sources covers a finding, relate the finding to it in one sentence.",
       "required_items": [
         "age of the waterproofing",
         "moisture measurements made during the visit"
@@ -84,7 +84,7 @@
       ]
     }
   ],
-  "instructions": "Sources\n- Site recordings are primary sources. Customer documents are secondary sources.\n- Narrate observations directly (\"It was observed that ...\") and cite them as\n  [field observation, date].\n- Attribute document content (\"According to the 1998 renovation report ...\") and\n  cite the document.\n- When the report follows one side of a conflict, mention what the other side says.\n\nMissing data and scope\n- If a required item is not covered by any source, write (missing: item).\n- If an area was not inspected, state the limitation and the reason, e.g.\n  \"The roof surface was not inspected because of snow cover.\" Do not use the\n  missing marker for this.\n\nStyle\n- English, third person, past tense for observations.\n- Short paragraphs; bullet lists only in Recommendations.\n- Use the sample report for tone and format only. Never copy facts from it.",
+  "instructions": "Sources\n- Site recordings are primary sources. Customer documents are secondary sources.\n- Narrate observations directly (\"It was observed that ...\") and cite them as\n  [field observation, date].\n- Attribute document content (\"According to the 1998 renovation report ...\") and\n  cite the document.\n- A web research document, when given, holds published guidance, not facts about\n  this house. Use it only to explain why an observed finding matters (\"Finnish\n  guidance lists crawl spaces as a typical moisture risk in 1970s houses ...\"),\n  attribute and cite it, and never present it as an observation.\n- When the report follows one side of a conflict, mention what the other side says.\n\nMissing data and scope\n- If a required item is not covered by any source, write (missing: item).\n- If an area was not inspected, state the limitation and the reason, e.g.\n  \"The roof surface was not inspected because of snow cover.\" Do not use the\n  missing marker for this.\n\nStyle\n- English, third person, past tense for observations.\n- Short paragraphs; bullet lists only in Recommendations.\n- Use the sample report for tone and format only. Never copy facts from it.",
   "sources": {
     "primary": [
       "inputs/rec1_exterior_attic.mp3",

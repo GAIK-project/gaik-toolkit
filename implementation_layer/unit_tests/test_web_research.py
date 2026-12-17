@@ -604,3 +604,34 @@ def test_many_domains_are_searched_in_site_groups():
     ]
     assert _site_queries("radon site:x.fi", ["a.fi"]) == ["radon site:x.fi"]
     assert _site_queries("radon", []) == ["radon"]
+
+
+def test_a_word_hyphenated_at_a_line_end_still_matches():
+    from gaik.software_components.web_research.verify import IndexedPage, find_quote
+
+    page = IndexedPage.of("Ilma virtaa ryö-\nmintätilaan ulkoa, ja tila kuivuu.")
+    match = find_quote(page, "Ilma virtaa ryömintätilaan ulkoa")
+    assert match is not None
+    assert "ryö-\nmintätilaan" in match.excerpt
+    assert find_quote(IndexedPage.of("a well-known risk here"), "a well-known risk") is not None
+
+
+def test_page_anchors_of_one_file_make_one_source():
+    lines = "\n".join(
+        f'FACT: Fact {i}. | QUOTE: "Some words quoted here {i}." '
+        f"| URL: https://www.agency.test/guide.pdf#page={i}"
+        for i in range(3)
+    )
+    response = {
+        "output": [
+            {
+                "type": "message",
+                "content": [{"type": "output_text", "text": lines, "annotations": []}],
+            }
+        ]
+    }
+    native = SimpleNamespace(responses=SimpleNamespace(create=lambda **kw: response))
+    llm = FakeLLM({WrittenDocument: []})
+    req = ResearchRequest(instructions="Anything?", domains=["agency.test"], max_sources=1)
+    result = researcher("openai", llm=llm, native=native, grounding=False).run(req)
+    assert [s.url for s in result.sources] == ["https://www.agency.test/guide.pdf"]

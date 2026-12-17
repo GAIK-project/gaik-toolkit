@@ -1,6 +1,17 @@
 {
   "instructions": "Find Finnish public guidance on the typical moisture and mould risks of timber-frame detached houses built in the 1970s: crawl spaces and base floors, wet rooms and their waterproofing, roofs and attics, and ventilation. Include what the guidance recommends checking or repairing, and any recommended inspection or renovation intervals. Search in Finnish (for example: 1970-luvun omakotitalo, kosteusriski, märkätila, ryömintätila, vesikatto).",
-  "domains": ["ym.fi", "ymparisto.fi", "hometalkoot.fi", "kosteusjahome.fi", "rt.fi", "vtt.fi", "motiva.fi", "omakotiliitto.fi", "kiinteistoliitto.fi"],
+  "domains": [
+    "ym.fi",
+    "ymparisto.fi",
+    "hometalkoot.fi",
+    "hometalkoot.talopeli.fi",
+    "kosteusjahome.fi",
+    "rt.fi",
+    "vtt.fi",
+    "motiva.fi",
+    "omakotiliitto.fi",
+    "kiinteistoliitto.fi"
+  ],
   "search_language": "fi",
   "output_language": "en",
   "source_class": "secondary"

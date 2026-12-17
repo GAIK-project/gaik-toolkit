@@ -6,6 +6,7 @@ import logging
 import time
 from collections.abc import Callable
 from typing import Any
+from urllib.parse import urldefrag
 
 from gaik.software_components.llm import create_llm_client, get_llm_config
 from gaik.software_components.llm.base import usage_since
@@ -287,6 +288,11 @@ class WebResearcher:
         emit: EventCallback,
     ) -> WebResearchResult:
         warnings = list(found.warnings)
+        # One page is one source: "doc.pdf#page=3" and "doc.pdf#page=7" cite the same file.
+        for claim in found.claims:
+            claim.url = urldefrag(claim.url).url
+        pages = {urldefrag(url).url: page for url, page in pages.items()}
+        found.fallback_pages = {urldefrag(u).url: p for u, p in found.fallback_pages.items()}
         # Sources: cited pages first, in order of first citation; at most max_sources.
         order: list[str] = []
         for claim in found.claims:
