@@ -62,8 +62,11 @@ def test_api_image_copies_report_writer_v2_examples_at_repo_paths():
     # routers/report_writer_v2.py walks up from /app/routers to /app/<examples>.
     for line in (
         f"COPY {examples}/report_writer/project_meeting/report_spec.json "
+        f"{examples}/report_writer/project_meeting/web_research.json "
         f"./{examples}/report_writer/project_meeting/",
-        f"COPY {house}/report_spec.json {house}/sample_report.docx ./{house}/",
+        # web_research.json fills the optional web search of each example.
+        f"COPY {house}/report_spec.json {house}/sample_report.docx {house}/web_research.json "
+        f"./{house}/",
         f"COPY {house}/inputs ./{house}/inputs",
         f"COPY {legacy}/sample_inputs ./{legacy}/sample_inputs",
         # The legacy router now finds this folder first, so it needs its config too.
