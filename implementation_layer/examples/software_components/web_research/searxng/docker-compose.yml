@@ -1,0 +1,24 @@
+# A local SearXNG for gaik's web research (searxng mode).
+#
+#   cd implementation_layer/examples/software_components/web_research/searxng
+#   echo "SEARXNG_SECRET=$(python -c 'import secrets; print(secrets.token_hex(32))')" > .env
+#   docker compose up -d
+#   curl "http://localhost:8888/search?q=kela&format=json"   # must answer JSON (200)
+#
+# Then: export SEARXNG_URL=http://localhost:8888
+# Pin the image to a tag you have tested once it works; :latest follows SearXNG's
+# rolling releases.
+services:
+  searxng:
+    image: searxng/searxng:latest
+    container_name: searxng
+    restart: unless-stopped
+    ports:
+      # Bound to this machine only: a SearXNG open to the network is an open search proxy.
+      - "127.0.0.1:8888:8080"
+    environment:
+      # SearXNG refuses to start with the template's secret key; .env holds a random one.
+      - SEARXNG_SECRET=${SEARXNG_SECRET:?set SEARXNG_SECRET in .env (see the top of this file)}
+      - SEARXNG_BASE_URL=http://localhost:8888/
+    volumes:
+      - ./settings.yml:/etc/searxng/settings.yml

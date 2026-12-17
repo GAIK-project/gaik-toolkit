@@ -323,6 +323,67 @@ class WebResearchResult(BaseModel):
             lines += ["## Notes", ""] + [f"- {w}" for w in self.warnings] + [""]
         return "\n".join(lines).rstrip() + "\n"
 
+    def to_source_document(self) -> str:
+        """One concise Markdown source file of the verified findings, for Report Writer.
+
+        Holds the request, where and when the research looked, each finding with its
+        verified quotes and numbered citations, and the list of cited pages. Unverified
+        claims and the native answer are left out, so every quote in the file stands on
+        a web page gaik fetched. Hand it to a report like any other source file, or
+        save it with :meth:`save_source_document`.
+        """
+        by_id = {e.id: e for e in self.evidence}
+        cited: list[int] = []
+        for finding in self.findings:
+            for sid in self._source_numbers(finding):
+                if sid not in cited:
+                    cited.append(sid)
+        number = {sid: n for n, sid in enumerate(cited, 1)}
+        lines = [f"# Web research: {self.title}", ""]
+        lines.append(f"Question: {self.request.instructions.strip()}")
+        lines.append(f"Searched: {self.request.where()}; on {self.created_at[:10]}")
+        lines.append(
+            "Each quote below was found word for word on the cited page as fetched on that date."
+        )
+        lines.append("")
+        if self.summary:
+            lines += ["## Summary", "", self.summary.strip(), ""]
+        lines += ["## Findings", ""]
+        if not self.findings:
+            lines += ["The pages searched gave no verified answer.", ""]
+        for finding in self.findings:
+            cites = "".join(f"[{number[s]}]" for s in self._source_numbers(finding))
+            lines.append(f"- {finding.statement.strip()} {cites}")
+            for eid in finding.evidence:
+                ev = by_id[eid]
+                lines.append(f'  > "{_plain(ev.quote)}" [{number[ev.source_id]}]')
+        lines.append("")
+        if self.not_answered:
+            lines += ["## Not found on the searched sites", ""]
+            lines += [f"- {item}" for item in self.not_answered] + [""]
+        if cited:
+            lines += ["## Sources", ""]
+            for sid in cited:
+                s = self.source(sid)
+                url = s.final_url or s.url
+                lines.append(
+                    f"[{number[sid]}] {s.title or url}. {url} (fetched {(s.fetched_at or '')[:10]})"
+                )
+        return "\n".join(lines).rstrip() + "\n"
+
+    def source_document_name(self) -> str:
+        """A file name for :meth:`to_source_document`: ``web_research_<title>.md``."""
+        slug = re.sub(r"[^a-z0-9]+", "_", self.title.lower()).strip("_")[:50] or "results"
+        return f"web_research_{slug}.md"
+
+    def save_source_document(self, directory: str | Path) -> Path:
+        """Write :meth:`to_source_document` into ``directory`` and return its path."""
+        directory = Path(directory)
+        directory.mkdir(parents=True, exist_ok=True)
+        path = directory / self.source_document_name()
+        path.write_text(self.to_source_document(), encoding="utf-8")
+        return path
+
     def to_model_text(self) -> str:
         """The verified findings as text for another prompt (no unverified claims)."""
         by_id = {e.id: e for e in self.evidence}

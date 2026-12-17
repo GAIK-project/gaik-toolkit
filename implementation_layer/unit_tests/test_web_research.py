@@ -577,3 +577,17 @@ def test_quotes_show_markdown_links_as_text():
     from gaik.software_components.web_research.models import _plain
 
     assert _plain("apply [on a form](https://a.test/x#y) or online") == "apply on a form or online"
+
+
+def test_source_document_holds_only_verified_findings(tmp_path):
+    llm = FakeLLM({WrittenDocument: [writer_from_verified]})
+    native = SimpleNamespace(responses=SimpleNamespace(create=lambda **kw: OPENAI_RESPONSE))
+    req = ResearchRequest(instructions="Can students get it?", domains=["agency.test"])
+    result = researcher("openai", llm=llm, native=native).run(req)
+    doc = result.to_source_document()
+    assert doc.startswith("# Web research: Housing allowance")
+    assert '> "Students living in rented accommodation can also get it." [1]' in doc
+    assert "[1] Housing allowance. https://www.agency.test/allowance" in doc
+    assert "Invented with no quote" not in doc and "FACT:" not in doc
+    path = result.save_source_document(tmp_path)
+    assert path.name == "web_research_housing_allowance.md"

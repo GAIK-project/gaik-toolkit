@@ -1,0 +1,25 @@
+# SearXNG settings for gaik's web research. Everything not set here keeps
+# SearXNG's defaults (use_default_settings).
+use_default_settings: true
+
+server:
+  # The secret key comes from SEARXNG_SECRET (docker-compose.yml). Never leave the
+  # template's "ultrasecretkey": SearXNG refuses to start with it.
+  # The bot limiter needs Valkey and protects a public instance; a local one used
+  # only by gaik does not need it.
+  limiter: false
+  image_proxy: false
+
+search:
+  # gaik reads results as JSON. Without "json" here SearXNG answers 403.
+  formats:
+    - html
+    - json
+  safe_search: 1
+
+# Engines: SearXNG's defaults. Most engines read the engines' public result pages,
+# which some engines' terms do not allow and which they may answer with a CAPTCHA
+# or a rate limit. To choose engines, list them here, for example:
+# engines:
+#   - name: wikipedia
+#     disabled: false

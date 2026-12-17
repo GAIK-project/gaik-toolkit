@@ -6,6 +6,16 @@ the stage, so a person can edit them before running the next one.
 
 gaik is imported inside the handlers (``_gaik``): the image installs gaik from PyPI,
 so a release without ``report_writer`` breaks only this router, not the whole API.
+
+``/web-research`` is the optional web source: gaik's WebResearcher searches the
+domains a user gives for what they ask, checks each quote against the page it
+cites, and returns one Markdown source document that the page adds to the
+sources like an uploaded file. It is off unless the deployment configures it:
+``WEB_RESEARCH_MODE`` (``searxng``, the default, with ``SEARXNG_URL``; or
+``openai`` / ``claude`` on a matching provider), and optionally
+``WEB_RESEARCH_ALLOWED_DOMAINS``, the comma-separated domains users may search.
+It goes through the web app's generic gate (sign-in, approval or trial, rate
+limit), not the report quota: it makes a handful of model calls, not a report.
 """
 
 from __future__ import annotations
@@ -14,6 +24,7 @@ import asyncio
 import base64
 import inspect
 import logging
+import os
 import queue
 import re
 import shutil
@@ -23,7 +34,7 @@ from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, StreamingResponse
-from pydantic import TypeAdapter, ValidationError
+from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 
 try:
     from utils import get_api_config, sse_event
@@ -352,6 +363,165 @@ async def run_stage(
                 yield sse_event("result", outcome["result"])
         finally:
             # A closed or cancelled stream means the client left: stop at the next message.
+            cancelled.set()
+
+    return StreamingResponse(
+        event_stream(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
+    )
+
+
+# ---------------------------------------------------------------------------
+# Web research: an optional source document
+# ---------------------------------------------------------------------------
+
+_WEB_MODES = ("searxng", "openai", "claude")
+_WEB_OFF = "Web search is not turned on in this demo."
+_WEB_LIMITS = {"max_searches": 4, "max_sources": 6}
+_WEB_TIMEOUT_SECONDS = 240.0
+
+
+def _web_settings() -> dict:
+    """The deployment's web research settings, read per request."""
+    mode = (os.getenv("WEB_RESEARCH_MODE") or "searxng").strip().lower()
+    searxng_url = (os.getenv("SEARXNG_URL") or "").strip()
+    allowed = [
+        d.strip().lower()
+        for d in (os.getenv("WEB_RESEARCH_ALLOWED_DOMAINS") or "").split(",")
+        if d.strip()
+    ]
+    if mode not in _WEB_MODES:
+        enabled = False
+    elif mode == "searxng":
+        enabled = bool(searxng_url)
+    else:
+        # A native mode is on only when the deployment chose it.
+        enabled = bool(os.getenv("WEB_RESEARCH_MODE"))
+    return {"enabled": enabled, "mode": mode, "searxng_url": searxng_url, "allowed": allowed}
+
+
+def _domain_allowed(domain: str, allowed: list[str]) -> bool:
+    return not allowed or any(domain == a or domain.endswith(f".{a}") for a in allowed)
+
+
+class WebResearchBody(BaseModel):
+    instructions: str = Field(min_length=10, max_length=2000)
+    domains: list[str] = Field(min_length=1, max_length=10)
+    output_language: str | None = Field(default=None, max_length=12)
+
+
+@router.get("/web-research")
+async def web_research_settings():
+    """Whether web search is on, its mode and the domains users may search (empty: any)."""
+    settings = _web_settings()
+    return {
+        "enabled": settings["enabled"],
+        "mode": settings["mode"] if settings["enabled"] else None,
+        "allowed_domains": settings["allowed"],
+        "max_domains": 10,
+        **_WEB_LIMITS,
+    }
+
+
+@router.post("/web-research")
+async def web_research(body: WebResearchBody):
+    """Search the given domains for what the user asks. Returns a Server-Sent Events stream.
+
+    Events:
+        ``progress``  {"message": str}
+        ``result``    {"file_name", "markdown", "findings", "verified", "unverified",
+                       "sources", "queries", "warnings", "usage"}
+        ``error``     {"message": str}
+    """
+    settings = _web_settings()
+    if not settings["enabled"]:
+        raise HTTPException(503, _WEB_OFF)
+    try:
+        from gaik.software_components.web_research import ResearchRequest, WebResearcher
+    except ImportError as exc:
+        raise HTTPException(503, "The installed gaik has no web research component.") from exc
+    try:
+        request = ResearchRequest(
+            instructions=body.instructions,
+            domains=body.domains,
+            output_language=body.output_language,
+            **_WEB_LIMITS,
+        )
+    except ValidationError as exc:
+        raise HTTPException(400, f"Invalid web search: {_errors(exc)}") from exc
+    if refused := [d for d in request.domains if not _domain_allowed(d, settings["allowed"])]:
+        raise HTTPException(
+            400,
+            f"These domains cannot be searched in this demo: {', '.join(refused)}. "
+            f"Allowed: {', '.join(settings['allowed'])}",
+        )
+    config = get_api_config()
+    mode = settings["mode"]
+    messages: queue.Queue[str] = queue.Queue()
+    outcome: dict = {}
+    done = threading.Event()
+    cancelled = threading.Event()
+
+    labels = {"search": "Searching", "read": "Reading", "fetch": "Fetching", "write": "Writing"}
+
+    def on_event(kind: str, detail: str) -> None:
+        if cancelled.is_set():
+            raise RuntimeError("Cancelled by the client")
+        if kind in labels:
+            messages.put(f"{labels[kind]} {detail}".strip())
+
+    def run() -> None:
+        try:
+            researcher = WebResearcher(
+                config,
+                mode=mode,
+                searxng_url=settings["searxng_url"] or None,
+                timeout_seconds=_WEB_TIMEOUT_SECONDS,
+            )
+            result = researcher.run(request, on_event=on_event)
+            outcome["result"] = {
+                "file_name": result.source_document_name(),
+                "markdown": result.to_source_document(),
+                "findings": len(result.findings),
+                "verified": len(result.verified_evidence()),
+                "unverified": len(result.unverified_evidence()),
+                "sources": [
+                    {"url": s.final_url or s.url, "title": s.title, "available": s.available}
+                    for s in result.sources
+                ],
+                "queries": result.queries,
+                "warnings": result.warnings,
+                "usage": result.usage,
+            }
+        except Exception as exc:
+            outcome["error"] = unsupported_option_detail(exc) or component_error(
+                exc, "The web search"
+            )
+        finally:
+            done.set()
+
+    threading.Thread(target=run, daemon=True).start()
+
+    async def event_stream():
+        loop = asyncio.get_running_loop()
+        last_heartbeat = loop.time()
+        try:
+            while not done.is_set() or not messages.empty():
+                try:
+                    message = messages.get_nowait()
+                except queue.Empty:
+                    await asyncio.sleep(0.1)
+                    if loop.time() - last_heartbeat > 15:
+                        yield ": heartbeat\n\n"
+                        last_heartbeat = loop.time()
+                    continue
+                yield sse_event("progress", {"message": message})
+            if "error" in outcome:
+                yield sse_event("error", {"message": outcome["error"]})
+            else:
+                yield sse_event("result", outcome["result"])
+        finally:
             cancelled.set()
 
     return StreamingResponse(
