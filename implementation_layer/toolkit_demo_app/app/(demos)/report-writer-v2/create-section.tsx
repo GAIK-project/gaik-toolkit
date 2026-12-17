@@ -72,6 +72,9 @@ export function ReportWriterCreateSection({ rw }: { rw: ReportWriter }) {
     setInstructions,
     precedenceNote,
     sources,
+    webSearch,
+    setWebSearch,
+    webSettings,
     setSources,
     sample,
     setSample,
@@ -296,8 +299,9 @@ export function ReportWriterCreateSection({ rw }: { rw: ReportWriter }) {
               />
               <div className="mt-4">
                 <WebSearchSource
-                  sources={sources}
-                  onSourcesChange={setSources}
+                  web={webSearch}
+                  onWebChange={setWebSearch}
+                  settings={webSettings}
                   disabled={busy}
                 />
               </div>

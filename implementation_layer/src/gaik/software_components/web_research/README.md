@@ -118,6 +118,22 @@ other source, and the report cites the file; the file in turn names the URLs.
 `save_sources()` gives one file per page instead, when the report should cite
 each page separately.
 
+To run the search as part of normalization instead, as the demo's Report Writer v2
+does, add the document to the normalized sources after `writer.normalize(...)`:
+
+```python
+from gaik.software_components.source_normalizer import NormalizedSource, NormalizedSources
+from gaik.software_components.source_normalizer.models import source_id
+
+sources = NormalizedSources.load(workspace / "normalized")
+name = result.source_document_name()
+sources.sources.append(NormalizedSource(
+    id=source_id(len(sources.sources) + 1, name), file=name, source_class="secondary",
+    source_type="web", tool="WebResearcher", text=result.to_source_document(),
+))
+sources.save(workspace / "normalized")      # then writer.curate(...) as usual
+```
+
 ## Setting up SearXNG
 
 `searxng` mode needs a SearXNG instance that answers JSON. A ready setup is in

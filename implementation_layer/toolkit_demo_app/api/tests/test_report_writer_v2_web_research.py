@@ -1,29 +1,54 @@
-"""Report Writer v2's optional web source: settings, checks and the streamed result.
+"""Report Writer v2's optional web search: it runs with the normalize stage and adds one
+normalized source document; the examples carry ready-to-run settings.
 
-A fake WebResearcher stands in for gaik's, so no test searches the web or calls a model.
+A fake ReportWriter and a fake WebResearcher stand in for gaik's, so no test searches the
+web or calls a model.
 """
 
 from __future__ import annotations
 
 import json
+from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from api.routers import report_writer_v2 as route
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from gaik.software_modules.report_writer import ReportSpec
 
 pytest.importorskip("gaik.software_components.web_research")
 import gaik.software_components.web_research as web_research  # noqa: E402
+from gaik.software_components.source_normalizer import NormalizedSources  # noqa: E402
 
 CONFIG = {"provider": "fake", "model": "fake-model"}
+SPEC = {
+    "title": "Demo report",
+    "sections": [{"id": "summary", "title": "Summary"}],
+    "sources": {"primary": ["notes.txt"]},
+}
+SOURCES = [("notes.txt", b"Meeting notes")]
+WEB = {"instructions": "Who can get the housing allowance?", "domains": ["kela.fi"]}
 CALLS: list[dict] = []
+
+
+class FakeWriter:
+    def __init__(self, config):
+        assert config is CONFIG
+
+    def normalize(self, spec, workspace: Path, *, progress_callback):
+        progress_callback("Normalizing notes.txt (1/1)")
+        sources = NormalizedSources.from_texts({"notes.txt": "Meeting notes"}, "primary")
+        sources.save(workspace / "normalized")
+        return SimpleNamespace(usage={"llm_total_tokens": 5})
+
+    def curate(self, spec, workspace: Path, *, progress_callback):
+        raise AssertionError("not called")
 
 
 class FakeResult:
     findings = [object(), object()]
-    sources = []
-    queries = ["housing allowance"]
-    warnings = []
+    sources = [object()]
     usage = {"llm_total_tokens": 10}
 
     def source_document_name(self):
@@ -31,12 +56,6 @@ class FakeResult:
 
     def to_source_document(self):
         return "# Web research: Housing\n"
-
-    def verified_evidence(self):
-        return [1, 2, 3]
-
-    def unverified_evidence(self):
-        return [4]
 
 
 class FakeResearcher:
@@ -55,6 +74,7 @@ def client(monkeypatch):
     CALLS.clear()
     for name in ("WEB_RESEARCH_MODE", "SEARXNG_URL", "WEB_RESEARCH_ALLOWED_DOMAINS"):
         monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(route, "_gaik", lambda: (FakeWriter, ReportSpec))
     monkeypatch.setattr(route, "get_api_config", lambda: CONFIG)
     monkeypatch.setattr(web_research, "WebResearcher", FakeResearcher)
     app = FastAPI()
@@ -62,7 +82,19 @@ def client(monkeypatch):
     return TestClient(app)
 
 
-BODY = {"instructions": "Who can get the housing allowance?", "domains": ["kela.fi"]}
+def _run(client, web=WEB, stage="normalize", artifacts=None):
+    data = {"stage": stage, "spec": json.dumps(SPEC)}
+    if web is not None:
+        data["web_research"] = web if isinstance(web, str) else json.dumps(web)
+    uploads = [("files", f) for f in SOURCES] if stage == "normalize" else []
+    return client.post(
+        "/report-writer-v2/run",
+        data=data,
+        files=[
+            ("artifacts", ("artifacts.json", json.dumps(artifacts or {}).encode())),
+            *uploads,
+        ],
+    )
 
 
 def _events(response):
@@ -77,22 +109,46 @@ def _events(response):
 
 def test_off_by_default(client):
     assert client.get("/report-writer-v2/web-research").json()["enabled"] is False
-    response = client.post("/report-writer-v2/web-research", json=BODY)
+    response = _run(client)
     assert response.status_code == 503
     assert not CALLS
 
 
-def test_searxng_mode_streams_the_source_document(client, monkeypatch):
+def test_normalize_without_web_search_searches_nothing(client, monkeypatch):
+    monkeypatch.setenv("SEARXNG_URL", "http://searxng:8080")
+    for web in (None, ""):
+        kind, result = _events(_run(client, web=web))[-1]
+        assert kind == "result"
+        assert [k for k in result["artifacts"] if k.endswith(".md")] == ["normalized/01_notes.md"]
+    assert not CALLS
+
+
+def test_web_search_adds_a_normalized_source(client, monkeypatch):
     monkeypatch.setenv("SEARXNG_URL", "http://searxng:8080")
     settings = client.get("/report-writer-v2/web-research").json()
     assert settings["enabled"] is True and settings["mode"] == "searxng"
-    events = _events(client.post("/report-writer-v2/web-research", json=BODY))
-    assert events[0] == ("progress", {"message": "Searching housing allowance"})
+
+    events = _events(_run(client))
+    messages = [e[1]["message"] for e in events if e[0] == "progress"]
+    assert messages[:3] == [
+        "Normalizing notes.txt (1/1)",
+        "Web search: kela.fi",
+        "Searching housing allowance",
+    ]
+    assert "saved as web_research_housing.md" in messages[-1]
     kind, result = events[-1]
     assert kind == "result"
-    assert result["file_name"] == "web_research_housing.md"
-    assert result["markdown"].startswith("# Web research")
-    assert (result["verified"], result["unverified"], result["findings"]) == (3, 1, 2)
+    artifacts = result["artifacts"]
+    assert artifacts["normalized/02_web_research_housing.md"] == "# Web research: Housing\n"
+    manifest = json.loads(artifacts["normalized/sources.json"])
+    assert manifest[1] == {
+        "id": "02_web_research_housing",
+        "file": "web_research_housing.md",
+        "source_class": "secondary",
+        "source_type": "web",
+        "tool": "WebResearcher (searxng)",
+    }
+    assert result["usage"] == {"llm_total_tokens": 15}
     assert CALLS[0]["config"] is CONFIG and CALLS[0]["mode"] == "searxng"
     assert CALLS[0]["searxng_url"] == "http://searxng:8080"
     request = CALLS[1]["request"]
@@ -100,28 +156,32 @@ def test_searxng_mode_streams_the_source_document(client, monkeypatch):
 
 
 @pytest.mark.parametrize(
-    "body",
+    "web",
     [
         {"instructions": "Who can get it?", "domains": []},
         {"instructions": "short", "domains": ["kela.fi"]},
         {"instructions": "Who can get the housing allowance?", "domains": ["not a domain"]},
+        "not json",
     ],
 )
-def test_needs_domains_and_instructions(client, monkeypatch, body):
+def test_needs_domains_and_instructions(client, monkeypatch, web):
     monkeypatch.setenv("SEARXNG_URL", "http://searxng:8080")
-    response = client.post("/report-writer-v2/web-research", json=body)
-    assert response.status_code in (400, 422)
+    response = _run(client, web=web)
+    assert response.status_code == 400
     assert not CALLS
+
+
+def test_web_search_runs_only_with_normalize(client, monkeypatch):
+    monkeypatch.setenv("SEARXNG_URL", "http://searxng:8080")
+    response = _run(client, stage="curate")
+    assert response.status_code == 400 and "normalize" in response.json()["detail"]
 
 
 def test_allowed_domains_bound_what_users_search(client, monkeypatch):
     monkeypatch.setenv("SEARXNG_URL", "http://searxng:8080")
     monkeypatch.setenv("WEB_RESEARCH_ALLOWED_DOMAINS", "kela.fi, stat.fi")
-    ok = client.post("/report-writer-v2/web-research", json={**BODY, "domains": ["www.kela.fi"]})
-    assert ok.status_code == 200
-    refused = client.post(
-        "/report-writer-v2/web-research", json={**BODY, "domains": ["example.com"]}
-    )
+    assert _run(client, web={**WEB, "domains": ["www.kela.fi"]}).status_code == 200
+    refused = _run(client, web={**WEB, "domains": ["example.com"]})
     assert refused.status_code == 400 and "example.com" in refused.json()["detail"]
 
 
@@ -132,7 +192,7 @@ def test_native_mode_only_when_chosen(client, monkeypatch):
     assert client.get("/report-writer-v2/web-research").json()["enabled"] is False
 
 
-def test_a_failing_search_streams_an_error(client, monkeypatch):
+def test_a_failing_search_fails_the_stage(client, monkeypatch):
     monkeypatch.setenv("SEARXNG_URL", "http://searxng:8080")
 
     class Failing(FakeResearcher):
@@ -140,5 +200,14 @@ def test_a_failing_search_streams_an_error(client, monkeypatch):
             raise ValueError("SearXNG at http://searxng:8080 could not be reached")
 
     monkeypatch.setattr(web_research, "WebResearcher", Failing)
-    events = _events(client.post("/report-writer-v2/web-research", json=BODY))
-    assert events[-1][0] == "error" and "could not be reached" in events[-1][1]["message"]
+    events = _events(_run(client))
+    assert events[-1][0] == "error"
+
+
+def test_both_examples_carry_a_ready_web_search(client):
+    examples = client.get("/report-writer-v2/examples").json()["examples"]
+    assert {e["id"] for e in examples} >= {"house_condition_assessment", "project_meeting"}
+    for example in examples:
+        web = example["web_research"]
+        assert web is not None, example["id"]
+        assert len(web["instructions"]) >= 10 and web["domains"]

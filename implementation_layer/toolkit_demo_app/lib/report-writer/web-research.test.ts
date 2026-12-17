@@ -2,7 +2,9 @@ import { describe, expect, test } from "bun:test";
 import {
   cleanDomain,
   parseDomains,
-  uniqueName,
+  EMPTY_WEB_SEARCH,
+  webSearchFromExample,
+  webSearchPayload,
   webSearchProblem,
 } from "./web-research";
 
@@ -46,8 +48,29 @@ describe("web research form", () => {
     ).toMatch(/only kela.fi/);
   });
 
-  test("a second result gets its own file name", () => {
-    expect(uniqueName("web.md", ["web.md", "web_2.md"])).toBe("web_3.md");
-    expect(uniqueName("web.md", [])).toBe("web.md");
+  test("an example fills the form but leaves the search off", () => {
+    const form = webSearchFromExample({
+      instructions: "Find guidance on load testing on AWS.",
+      domains: ["docs.aws.amazon.com", "graphql.org"],
+      output_language: "English",
+    });
+    expect(form.on).toBe(false);
+    expect(form.domains).toBe("docs.aws.amazon.com, graphql.org");
+    expect(webSearchProblem(form.domains, form.instructions)).toBe(null);
+    expect(webSearchFromExample(null)).toEqual(EMPTY_WEB_SEARCH);
+  });
+
+  test("a normalize run sends the search only when it is on", () => {
+    const form = {
+      on: false,
+      domains: "https://www.kela.fi/x, stat.fi",
+      instructions: "  Who can get housing allowance?  ",
+      outputLanguage: null,
+    };
+    expect(webSearchPayload(form)).toBe(null);
+    expect(JSON.parse(webSearchPayload({ ...form, on: true })!)).toEqual({
+      instructions: "Who can get housing allowance?",
+      domains: ["kela.fi", "stat.fi"],
+    });
   });
 });

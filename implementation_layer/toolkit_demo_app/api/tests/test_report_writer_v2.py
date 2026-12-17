@@ -155,6 +155,7 @@ def test_examples_lists_each_folder_with_a_spec(client, examples):
                     {"name": "budget.csv", "source_class": "secondary", "size": 19},
                 ],
                 "sample_report": {"name": "sample.md", "size": 16},
+                "web_research": None,
             }
         ],
         "supports": {"source_precedence": True},

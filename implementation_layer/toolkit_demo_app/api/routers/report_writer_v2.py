@@ -140,6 +140,17 @@ def _example(example_id: str):
     return spec
 
 
+def _example_web_research(example_id: str) -> dict | None:
+    """The example's optional web search (``web_research.json``), checked like a request."""
+    path = _examples_root() / example_id / "web_research.json"
+    if not path.is_file():
+        return None
+    try:
+        return WebResearchBody.model_validate_json(path.read_text(encoding="utf-8")).model_dump()
+    except ValidationError as exc:
+        raise HTTPException(500, f"Example {example_id} has an invalid web_research.json") from exc
+
+
 def _result(stage: str, workspace: Path, result) -> dict:
     """Every allowed workspace file as text, the DOCX if the stage wrote one, and the token
     usage of the stage (empty for rebuild, which calls no model)."""
@@ -183,6 +194,7 @@ async def list_examples():
                 "sample_report": (
                     {"name": sample.name, "size": sample.stat().st_size} if sample else None
                 ),
+                "web_research": _example_web_research(example_id),
             }
         )
     return {
@@ -234,8 +246,13 @@ async def run_stage(
     artifacts: UploadFile = File(...),
     files: list[UploadFile] = File([]),
     sample_report: UploadFile | None = File(None),
+    web_research: str | None = Form(None),
 ):
     """Run one stage in a fresh workspace. Returns a Server-Sent Events stream.
+
+    ``web_research`` (normalize only, optional): a JSON object with ``instructions``,
+    ``domains`` and ``output_language``. The stage then also searches those domains and adds
+    the findings to ``normalized/`` as one more secondary source, a Markdown document.
 
     Events:
         ``progress``  {"message": str}  — one per progress message of the stage
@@ -278,6 +295,7 @@ async def run_stage(
             raise HTTPException(400, "Upload a sample_report exactly when the spec names one")
     elif files or sample_report:
         raise HTTPException(400, f"Upload files only for normalize, not for {stage}")
+    web = _web_request(web_research, stage)
 
     config = get_api_config()
     tmp = Path(tempfile.mkdtemp(prefix="report_writer_v2_"))
@@ -329,6 +347,8 @@ async def run_stage(
                 result = writer.rebuild(report_spec, workspace)
             else:
                 result = getattr(writer, stage)(report_spec, workspace, progress_callback=progress)
+            if web is not None:
+                _add_web_source(config, web, workspace, result, progress)
             outcome["result"] = _result(stage, workspace, result)
         except Exception as exc:
             outcome["error"] = unsupported_option_detail(exc) or component_error(
@@ -424,21 +444,22 @@ async def web_research_settings():
     }
 
 
-@router.post("/web-research")
-async def web_research(body: WebResearchBody):
-    """Search the given domains for what the user asks. Returns a Server-Sent Events stream.
-
-    Events:
-        ``progress``  {"message": str}
-        ``result``    {"file_name", "markdown", "findings", "verified", "unverified",
-                       "sources", "queries", "warnings", "usage"}
-        ``error``     {"message": str}
-    """
+def _web_request(raw: str | None, stage: str):
+    """Check a run's web search before any upload is stored: off unless the deployment
+    turned it on, normalize only, and only the domains the deployment allows."""
+    if not isinstance(raw, str) or not raw.strip():
+        return None
+    if stage != "normalize":
+        raise HTTPException(400, f"Web search runs with normalize, not with {stage}")
     settings = _web_settings()
     if not settings["enabled"]:
         raise HTTPException(503, _WEB_OFF)
     try:
-        from gaik.software_components.web_research import ResearchRequest, WebResearcher
+        body = WebResearchBody.model_validate_json(raw)
+    except ValidationError as exc:
+        raise HTTPException(400, f"Invalid web search: {_errors(exc)}") from exc
+    try:
+        from gaik.software_components.web_research import ResearchRequest
     except ImportError as exc:
         raise HTTPException(503, "The installed gaik has no web research component.") from exc
     try:
@@ -456,76 +477,54 @@ async def web_research(body: WebResearchBody):
             f"These domains cannot be searched in this demo: {', '.join(refused)}. "
             f"Allowed: {', '.join(settings['allowed'])}",
         )
-    config = get_api_config()
-    mode = settings["mode"]
-    messages: queue.Queue[str] = queue.Queue()
-    outcome: dict = {}
-    done = threading.Event()
-    cancelled = threading.Event()
+    return {"request": request, "mode": settings["mode"], "searxng_url": settings["searxng_url"]}
 
-    labels = {"search": "Searching", "read": "Reading", "fetch": "Fetching", "write": "Writing"}
+
+_WEB_LABELS = {"search": "Searching", "read": "Reading", "fetch": "Fetching", "write": "Writing"}
+
+
+def _add_web_source(config, web: dict, workspace: Path, result, progress) -> None:
+    """Run the web search and save its document in ``normalized/`` like a normalized file:
+    ``<id>.md`` and an entry in ``sources.json``, a secondary source of type ``web``."""
+    from gaik.software_components.source_normalizer import NormalizedSource, NormalizedSources
+    from gaik.software_components.source_normalizer.models import source_id
+    from gaik.software_components.web_research import WebResearcher
+
+    progress("Web search: " + ", ".join(web["request"].domains))
 
     def on_event(kind: str, detail: str) -> None:
-        if cancelled.is_set():
-            raise RuntimeError("Cancelled by the client")
-        if kind in labels:
-            messages.put(f"{labels[kind]} {detail}".strip())
+        if kind in _WEB_LABELS:
+            progress(f"{_WEB_LABELS[kind]} {detail}".strip())
 
-    def run() -> None:
-        try:
-            researcher = WebResearcher(
-                config,
-                mode=mode,
-                searxng_url=settings["searxng_url"] or None,
-                timeout_seconds=_WEB_TIMEOUT_SECONDS,
-            )
-            result = researcher.run(request, on_event=on_event)
-            outcome["result"] = {
-                "file_name": result.source_document_name(),
-                "markdown": result.to_source_document(),
-                "findings": len(result.findings),
-                "verified": len(result.verified_evidence()),
-                "unverified": len(result.unverified_evidence()),
-                "sources": [
-                    {"url": s.final_url or s.url, "title": s.title, "available": s.available}
-                    for s in result.sources
-                ],
-                "queries": result.queries,
-                "warnings": result.warnings,
-                "usage": result.usage,
-            }
-        except Exception as exc:
-            outcome["error"] = unsupported_option_detail(exc) or component_error(
-                exc, "The web search"
-            )
-        finally:
-            done.set()
-
-    threading.Thread(target=run, daemon=True).start()
-
-    async def event_stream():
-        loop = asyncio.get_running_loop()
-        last_heartbeat = loop.time()
-        try:
-            while not done.is_set() or not messages.empty():
-                try:
-                    message = messages.get_nowait()
-                except queue.Empty:
-                    await asyncio.sleep(0.1)
-                    if loop.time() - last_heartbeat > 15:
-                        yield ": heartbeat\n\n"
-                        last_heartbeat = loop.time()
-                    continue
-                yield sse_event("progress", {"message": message})
-            if "error" in outcome:
-                yield sse_event("error", {"message": outcome["error"]})
-            else:
-                yield sse_event("result", outcome["result"])
-        finally:
-            cancelled.set()
-
-    return StreamingResponse(
-        event_stream(),
-        media_type="text/event-stream",
-        headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
+    researcher = WebResearcher(
+        config,
+        mode=web["mode"],
+        searxng_url=web["searxng_url"] or None,
+        timeout_seconds=_WEB_TIMEOUT_SECONDS,
+    )
+    found = researcher.run(web["request"], on_event=on_event)
+    folder = workspace / "normalized"
+    sources = NormalizedSources.load(folder)
+    taken = {s.file for s in sources.sources}
+    name = found.source_document_name()
+    stem, n = name.removesuffix(".md"), 2
+    while name in taken:
+        name, n = f"{stem}_{n}.md", n + 1
+    sources.sources.append(
+        NormalizedSource(
+            id=source_id(len(sources.sources) + 1, name),
+            file=name,
+            source_class="secondary",
+            source_type="web",
+            tool=f"WebResearcher ({web['mode']})",
+            text=found.to_source_document(),
+        )
+    )
+    sources.save(folder)
+    for key, value in found.usage.items():
+        if isinstance(value, int):
+            result.usage[key] = result.usage.get(key, 0) + value
+    progress(
+        f"Web search: {len(found.findings)} findings from {len(found.sources)} pages, "
+        f"saved as {name}"
     )

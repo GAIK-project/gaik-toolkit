@@ -1,6 +1,8 @@
 /**
- * Report Writer v2's optional web source: the form's checks and the result it adds.
- * The API (api/routers/report_writer_v2.py, /web-research) checks the same again.
+ * Report Writer v2's optional web search: the form, its checks and what the normalize
+ * run sends. The API (api/routers/report_writer_v2.py, /run with `web_research`) checks
+ * the same again, runs the search with the normalize stage and adds its findings as one
+ * more normalized source.
  */
 
 export const MAX_WEB_DOMAINS = 10;
@@ -16,15 +18,49 @@ export interface WebResearchSettings {
   max_sources: number;
 }
 
-export interface WebResearchResult {
-  file_name: string;
-  markdown: string;
-  findings: number;
-  verified: number;
-  unverified: number;
-  sources: { url: string; title: string | null; available: boolean }[];
-  queries: string[];
-  warnings: string[];
+/** The web search of an example (its web_research.json), as the API lists it. */
+export interface ExampleWebResearch {
+  instructions: string;
+  domains: string[];
+  output_language?: string | null;
+}
+
+/** The form: off by default; an example fills the domains and instructions. */
+export interface WebSearchForm {
+  on: boolean;
+  domains: string;
+  instructions: string;
+  outputLanguage: string | null;
+}
+
+export const EMPTY_WEB_SEARCH: WebSearchForm = {
+  on: false,
+  domains: "",
+  instructions: "",
+  outputLanguage: null,
+};
+
+/** The form for an example: its settings filled in and ready to run, still off. */
+export function webSearchFromExample(
+  web: ExampleWebResearch | null | undefined,
+): WebSearchForm {
+  if (!web) return EMPTY_WEB_SEARCH;
+  return {
+    on: false,
+    domains: web.domains.join(", "),
+    instructions: web.instructions,
+    outputLanguage: web.output_language ?? null,
+  };
+}
+
+/** The `web_research` field of a normalize run, or null when the search is off. */
+export function webSearchPayload(form: WebSearchForm): string | null {
+  if (!form.on) return null;
+  return JSON.stringify({
+    instructions: form.instructions.trim(),
+    domains: parseDomains(form.domains),
+    ...(form.outputLanguage ? { output_language: form.outputLanguage } : {}),
+  });
 }
 
 const DOMAIN =
@@ -80,16 +116,4 @@ export function webSearchProblem(
   if (text.length > MAX_WEB_INSTRUCTIONS)
     return `Keep the instructions under ${MAX_WEB_INSTRUCTIONS} characters.`;
   return null;
-}
-
-/** A file name for the result that no listed source already has. */
-export function uniqueName(name: string, taken: string[]): string {
-  if (!taken.includes(name)) return name;
-  const dot = name.lastIndexOf(".");
-  const stem = dot > 0 ? name.slice(0, dot) : name;
-  const ext = dot > 0 ? name.slice(dot) : "";
-  for (let i = 2; ; i++) {
-    const candidate = `${stem}_${i}${ext}`;
-    if (!taken.includes(candidate)) return candidate;
-  }
 }

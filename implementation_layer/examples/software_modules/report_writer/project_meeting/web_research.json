@@ -1,0 +1,5 @@
+{
+  "instructions": "Find official guidance on two decisions of the meeting: migrating an existing REST API to GraphQL in phases (read-only queries first, mutations later), and load testing an application on AWS. Include recommended practices and the main risks to plan for.",
+  "domains": ["graphql.org", "docs.aws.amazon.com"],
+  "output_language": "English"
+}

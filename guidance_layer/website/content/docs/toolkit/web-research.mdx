@@ -70,7 +70,7 @@ spec = ReportSpec.load("report_spec.json")
 spec.sources.setdefault("secondary", []).append(path)
 ```
 
-The Knowledge Curator checks quotes against this file like any other source. In the demo's Report Writer v2, web search is an optional step under Sources: give the domains and what to look for, and the result is added as a source file.
+The Knowledge Curator checks quotes against this file like any other source. In the demo's Report Writer v2, web search is an optional part of the normalize stage, off by default. Turn it on under Sources and give the domains and what to look for; both report examples fill these in from their `web_research.json`. Normalize then searches the domains and saves the findings in `normalized/` as one more secondary source (type `web`), next to the normalized files.
 
 ## Cost
 
