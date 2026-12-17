@@ -334,6 +334,7 @@ all = [
     "gaik[report-synthesizer]",
     "gaik[report-writer]",
     "gaik[web-scraper]",
+    "gaik[web-research]",
     "gaik[fields-to-docx]",
     "gaik[operations]",
     "gaik[mcp]",
@@ -422,6 +423,13 @@ web-scraper = [
     "protego>=0.4",
 ]
 
+# Web research: questions answered from the web with quotes checked in code.
+# searxng mode needs a SearXNG instance (SEARXNG_URL); claude mode also needs
+# gaik[llm-anthropic].
+web-research = [
+    "gaik[web-scraper]",
+]
+
 # Optional headless Chromium rendering for WebScraper(render_js=...). After
 # installing, download the browser once: `playwright install chromium`.
 web-scraper-browser = [
@@ -492,6 +500,7 @@ all-cpu = [
     "gaik[report-synthesizer]",
     "gaik[report-writer]",
     "gaik[web-scraper]",
+    "gaik[web-research]",
     "gaik[fields-to-docx]",
     "gaik[operations]",
     "gaik[mcp]",
