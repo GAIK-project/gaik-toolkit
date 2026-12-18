@@ -144,7 +144,10 @@ def run_openai_search(
         "input": request_text(request),
         "tools": openai_tools(request, tool_type),
         "include": ["web_search_call.action.sources"],
-        "max_tool_calls": request.max_searches + request.max_sources,
+        # Responses counts searches and opens against one tool budget.
+        "max_tool_calls": min(
+            request.max_searches, options.pop("max_tool_calls", request.max_searches)
+        ),
     }
     kwargs.update(options)
     response = client.responses.create(**kwargs)

@@ -111,12 +111,15 @@ class SearXNGResearchLoop:
                     if searches >= request.max_searches and len(read) >= request.max_sources:
                         break
                     continue
-                searches += 1
                 query = step.query.strip()
                 found.queries.append(query)
                 self.on_event("search", query)
                 new = 0
                 for q in _site_queries(query, request.domains):
+                    if searches >= request.max_searches or time.monotonic() > self.deadline:
+                        break
+                    searches += 1
+                    found.usage["web_search_calls"] = searches
                     try:
                         page = self.searxng.search(
                             q, language=request.search_language, time_range=request.time_range

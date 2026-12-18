@@ -278,6 +278,24 @@ def test_searxng_loop_verifies_quotes_and_refuses_off_site_reads():
     assert "https://www.agency.test/allowance" in md
 
 
+def test_searxng_counts_each_site_query_against_the_run_budget():
+    seen = []
+    llm = FakeLLM(
+        {
+            NextStep: [
+                NextStep(reasoning="start", action="search", query="housing"),
+                NextStep(reasoning="again", action="search", query="allowance"),
+                NextStep(reasoning="done", action="finish"),
+            ]
+        }
+    )
+    req = ResearchRequest(
+        instructions="Who can apply?", domains=["agency.test", "a.test", "b.test"], max_searches=2
+    )
+    result = researcher(llm=llm, seen=seen).run(req)
+    assert len(seen) == result.usage["web_search_calls"] == 2
+
+
 def test_searxng_loop_reads_given_urls_and_stops_at_budget():
     llm = FakeLLM(
         {
@@ -366,6 +384,7 @@ def test_openai_mode_end_to_end_with_recorded_answer():
     llm = FakeLLM({WrittenDocument: [writer_from_verified]})
     req = ResearchRequest(instructions="Can students get it?", domains=["agency.test"])
     result = researcher("openai", llm=llm, native=native).run(req)
+    assert calls[0]["max_tool_calls"] == req.max_searches
     assert calls[0]["tools"][0]["type"] == "web_search"
     assert calls[0]["include"] == ["web_search_call.action.sources"]
     assert result.evidence[0].status == "verified"
@@ -449,10 +468,23 @@ def test_claude_mode_resumes_paused_turn_with_container():
     req = ResearchRequest(instructions="How to apply?", domains=["agency.test"])
     result = researcher("claude", llm=llm, native=native).run(req)
     assert len(calls) == 2
+    assert calls[0]["tools"][0]["max_uses"] == req.max_searches
+    assert calls[1]["tools"][0]["max_uses"] == req.max_searches - 1
     assert calls[1]["container"] == "cont_1"
     assert calls[1]["messages"][-1]["role"] == "assistant"
     assert result.evidence[0].status == "verified"
     assert result.sources[0].title == "How to apply"
+
+
+def test_claude_stops_when_paused_without_a_remaining_tool_budget():
+    calls = []
+    native = SimpleNamespace(
+        messages=SimpleNamespace(create=lambda **kw: calls.append(kw) or PAUSED)
+    )
+    req = ResearchRequest(instructions="How to apply?", domains=["agency.test"], max_searches=1)
+    result = researcher("claude", native=native, use_web_fetch=False).run(req)
+    assert len(calls) == 1
+    assert any("tool budget" in w for w in result.warnings)
 
 
 def test_modes_check_their_provider():

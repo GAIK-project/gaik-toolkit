@@ -171,6 +171,7 @@ def run_claude_search(
     kwargs.update(options)
     responses = []
     container_id = None
+    budget_exhausted = False
     for _ in range(MAX_RESUMES + 1):
         call = dict(kwargs, messages=messages)
         if container_id:
@@ -182,10 +183,28 @@ def run_claude_search(
             container_id = _get(container, "id")
         if _get(response, "stop_reason") != "pause_turn":
             break
+        # Each resume is a new API request. Only grant the unused tool budget.
+        usage = _get(_get(response, "usage"), "server_tool_use")
+        remaining = []
+        for tool in kwargs["tools"]:
+            name = tool.get("name")
+            if name in ("web_search", "web_fetch") and "max_uses" in tool:
+                used = int(_get(usage, f"{name}_requests", 0) or 0)
+                left = tool["max_uses"] - used
+                if left <= 0:
+                    continue
+                tool = {**tool, "max_uses": left}
+            remaining.append(tool)
+        if not remaining:
+            budget_exhausted = True
+            break
+        kwargs["tools"] = remaining
         messages = [*messages, {"role": "assistant", "content": _get(response, "content")}]
     found = parse_messages(responses, request)
     stop = _get(responses[-1], "stop_reason")
-    if stop == "pause_turn":
+    if budget_exhausted:
+        found.warnings.append("stopped at the tool budget while the search was paused")
+    elif stop == "pause_turn":
         found.warnings.append("the search was still paused after the resume limit")
     elif stop == "refusal":
         found.warnings.append("the model declined the request")
