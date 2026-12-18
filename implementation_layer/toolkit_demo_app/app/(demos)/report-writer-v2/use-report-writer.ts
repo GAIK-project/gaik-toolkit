@@ -35,6 +35,11 @@ import {
 import { downloadBlob } from "./components/artifact-browser";
 import type { SampleRow, SourceRow } from "./components/source-list";
 import {
+  DEFAULT_PROOFREAD_FORM,
+  proofreadProblem,
+  type ProofreadForm,
+} from "@/lib/report-writer/proofread";
+import {
   EMPTY_WEB_SEARCH,
   webSearchFromExample,
   webSearchPayload,
@@ -73,6 +78,7 @@ export const STAGE_LABELS: Record<Stage, string> = {
   normalize: "1. Normalize",
   curate: "2. Curate",
   synthesize: "3. Synthesize",
+  proofread: "4. Proofread",
   rebuild: "Rebuild report",
 };
 
@@ -150,6 +156,9 @@ export function useReportWriter() {
   const [webSearch, setWebSearch] = useState<WebSearchForm>(EMPTY_WEB_SEARCH);
   const [webSettings, setWebSettings] = useState<WebResearchSettings | null>(
     null,
+  );
+  const [proofread, setProofread] = useState<ProofreadForm>(
+    DEFAULT_PROOFREAD_FORM,
   );
   const specInputRef = useRef<HTMLInputElement>(null);
 
@@ -304,6 +313,7 @@ export function useReportWriter() {
     setSources([]);
     setSample(null);
     setWebSearch(EMPTY_WEB_SEARCH);
+    setProofread(DEFAULT_PROOFREAD_FORM);
     resetWorkspace();
   }
 
@@ -406,6 +416,9 @@ export function useReportWriter() {
           ) === null)),
     curate: stageReady("curate", artifacts, hasSample),
     synthesize: stageReady("synthesize", artifacts, hasSample),
+    proofread:
+      stageReady("proofread", artifacts, hasSample) &&
+      proofreadProblem(proofread.instructions) === null,
     rebuild: stageReady("rebuild", artifacts, hasSample),
   };
   const paths = [...Object.keys(artifacts), ...(docx ? [DOCX_PATH] : [])];
@@ -434,6 +447,9 @@ export function useReportWriter() {
       const web = webSearchPayload(webSearch);
       if (web) form.append("web_research", web);
     }
+    if (stage === "proofread" && proofread.instructions.trim()) {
+      form.append("proofread_instructions", proofread.instructions.trim());
+    }
 
     const response = await apiFetch(`${API}/run`, {
       method: "POST",
@@ -460,7 +476,8 @@ export function useReportWriter() {
       if (result.stage !== stage)
         throw new Error(`Expected a ${stage} result, got "${result.stage}".`);
       next = parseArtifacts(result.artifacts);
-      const builds = stage === "synthesize" || stage === "rebuild";
+      const builds =
+        stage === "synthesize" || stage === "proofread" || stage === "rebuild";
       if (builds && settings.docx && typeof result.docx_b64 !== "string")
         throw new Error(`The ${stage} result has no report.docx.`);
       if (!result.usage || typeof result.usage !== "object")
@@ -506,7 +523,11 @@ export function useReportWriter() {
       for (const stage of stages)
         ws = await runStage(stage, ws, controller.signal);
       setFinishedRuns((count) => count + 1);
-      if (stages.includes("synthesize") || stages.includes("rebuild"))
+      if (
+        stages.includes("synthesize") ||
+        stages.includes("proofread") ||
+        stages.includes("rebuild")
+      )
         toast.success("Report ready");
     } catch (e) {
       if (
@@ -575,6 +596,8 @@ export function useReportWriter() {
     webSearch,
     setWebSearch,
     webSettings,
+    proofread,
+    setProofread,
     specInputRef,
     // workspace
     artifacts,

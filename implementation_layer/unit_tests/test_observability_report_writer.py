@@ -50,6 +50,7 @@ def report_writer(monkeypatch, rec):
     _calling(monkeypatch, rw.SourceNormalizer, "normalize", "VisionParser")
     _calling(monkeypatch, rw.KnowledgeCurator, "curate", "KnowledgeCurator")
     _calling(monkeypatch, rw.ReportSynthesizer, "synthesize", "ReportSynthesizer")
+    _calling(monkeypatch, rw.DraftReviewer, "review", "DraftReviewer")
     client = rw.create_llm_client
     monkeypatch.setattr(
         rw, "create_llm_client", lambda config: TracedProviderClient(client(config))
@@ -69,6 +70,7 @@ def test_report_writer_stages_run_alone_are_each_a_trace(tmp_path, report_writer
     report_writer.normalize(spec, workspace)
     report_writer.curate(spec, workspace)
     report_writer.synthesize(spec, workspace)
+    report_writer.proofread(spec, workspace)
     report_writer.rebuild(spec, workspace)  # no model call: no run
 
     runs = [s for s in spans() if s.attributes.get("gaik.event.class") == "module_run"]
@@ -76,8 +78,9 @@ def test_report_writer_stages_run_alone_are_each_a_trace(tmp_path, report_writer
         "ReportWriter.normalize",
         "ReportWriter.curate",
         "ReportWriter.synthesize",
+        "ReportWriter.proofread",
     ]
-    assert len({r.context.trace_id for r in runs}) == 3
+    assert len({r.context.trace_id for r in runs}) == 4
     calls = [s for s in spans() if s.attributes.get("gaik.event.class") == "llm_call"]
     assert [c.parent.span_id for c in calls] == [r.context.span_id for r in runs]
     assert {c.attributes["gaik.module.name"] for c in calls} == {"ReportWriter"}

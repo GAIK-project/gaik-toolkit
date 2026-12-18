@@ -82,6 +82,34 @@ class FakeWriter:
         (workspace / "report/report.docx").write_bytes(b"docx bytes")
         return SimpleNamespace(usage={"input_tokens": 10, "output_tokens": 5})
 
+    def proofread(self, spec, workspace: Path, *, instructions=None, progress_callback):
+        RUNS.append(("proofread", workspace))
+        assert (workspace / "report/report.md").is_file()
+        progress_callback("Proofreading full report")
+        note = f" ({instructions})" if instructions else ""
+        _write(
+            workspace,
+            {
+                "report/sections/01_summary.md": f"## Summary\n\nPolished{note}.\n",
+                "report/report.md": f"# Demo report\n\n## Summary\n\nPolished{note}.\n",
+                "report/proofread_log.json": json.dumps(
+                    {
+                        "applied": [
+                            {
+                                "search": "Done.",
+                                "replace": f"Polished{note}.",
+                                "reason": "Fix phrasing.",
+                            }
+                        ],
+                        "unresolved": [],
+                    }
+                ),
+            },
+        )
+        if spec.settings.docx:
+            (workspace / "report/report.docx").write_bytes(b"proofread docx")
+        return SimpleNamespace(usage={"prompt_tokens": 20, "completion_tokens": 5})
+
     def rebuild(self, spec, workspace: Path):
         RUNS.append(("rebuild", workspace))
         if spec.settings.docx:
@@ -115,12 +143,23 @@ def examples(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return root
 
 
-def _run(client, stage="normalize", spec=SPEC, artifacts=None, files=SOURCES, sample=SAMPLE):
+def _run(
+    client,
+    stage="normalize",
+    spec=SPEC,
+    artifacts=None,
+    files=SOURCES,
+    sample=SAMPLE,
+    proofread_instructions=None,
+):
     workspace = artifacts if isinstance(artifacts, str) else json.dumps(artifacts or {})
     uploads = [("files", f) for f in files] + ([("sample_report", sample)] if sample else [])
+    data = {"stage": stage, "spec": spec if isinstance(spec, str) else json.dumps(spec)}
+    if proofread_instructions is not None:
+        data["proofread_instructions"] = proofread_instructions
     return client.post(
         "/report-writer-v2/run",
-        data={"stage": stage, "spec": spec if isinstance(spec, str) else json.dumps(spec)},
+        data=data,
         files=[("artifacts", ("artifacts.json", workspace.encode())), *uploads],
     )
 
@@ -297,6 +336,25 @@ def test_every_bundled_example_loads_with_the_pinned_gaik(client, monkeypatch):
         ({"spec": {**SPEC, "sample_report": None}}, "Upload a sample_report exactly when"),
         ({"stage": "curate", "sample": None}, "Upload files only for normalize"),
         ({"stage": "synthesize", "files": []}, "Upload files only for normalize"),
+        ({"stage": "proofread", "files": []}, "Upload files only for normalize"),
+        (
+            {
+                "stage": "synthesize",
+                "files": [],
+                "sample": None,
+                "proofread_instructions": "Fix typos.",
+            },
+            "Proofread instructions run with proofread",
+        ),
+        (
+            {
+                "stage": "proofread",
+                "files": [],
+                "sample": None,
+                "proofread_instructions": "x" * 5001,
+            },
+            "at most 5000 characters",
+        ),
     ],
 )
 def test_run_rejects_a_bad_request_before_any_work(client, request_changes, detail):
@@ -398,6 +456,81 @@ def test_rebuild_returns_the_docx_without_usage(client):
     assert kind == "result"
     assert base64.b64decode(result["docx_b64"]) == b"rebuilt docx"
     assert result["usage"] == {}
+
+
+def test_proofread_streams_progress_and_returns_updated_report_and_log(client):
+    artifacts = {
+        "report/sections/01_summary.md": "## Summary\n\nDone.\n",
+        "report/review_log.json": "[]",
+        "report/report.md": "# Demo report\n\n## Summary\n\nDone.\n",
+    }
+    events = _events(
+        _run(
+            client,
+            "proofread",
+            artifacts=artifacts,
+            files=[],
+            sample=None,
+            proofread_instructions="Check tone and commas.",
+        )
+    )
+
+    assert events[0] == ("progress", {"message": "Proofreading full report"})
+    kind, result = events[-1]
+    assert kind == "result"
+    assert result["stage"] == "proofread"
+    assert result["artifacts"]["report/report.md"] == (
+        "# Demo report\n\n## Summary\n\nPolished (Check tone and commas.).\n"
+    )
+    assert result["artifacts"]["report/sections/01_summary.md"] == (
+        "## Summary\n\nPolished (Check tone and commas.).\n"
+    )
+    log_data = json.loads(result["artifacts"]["report/proofread_log.json"])
+    assert log_data["applied"][0]["replace"] == "Polished (Check tone and commas.)."
+    assert base64.b64decode(result["docx_b64"]) == b"proofread docx"
+    assert result["usage"] == {"prompt_tokens": 20, "completion_tokens": 5}
+
+
+def test_proofread_falls_back_to_draft_reviewer_when_writer_lacks_proofread(client, monkeypatch):
+    from gaik.software_components.draft_reviewer import draft_reviewer as dr_mod
+    from gaik.software_components.draft_reviewer.draft_reviewer import EditList
+    from gaik.software_components.draft_reviewer.models import Edit
+    from gaik.software_components.llm.base import UsageCounter
+
+    class OlderWriter:
+        def __init__(self, config: dict) -> None:
+            pass
+
+    class FakeClient:
+        def __init__(self, _config):
+            self.usage = UsageCounter()
+
+        def chat_parsed(self, messages, *, response_format, **kwargs):
+            self.usage.add({"prompt_tokens": 30, "completion_tokens": 10, "total_tokens": 40})
+            return EditList(edits=[Edit(search="Donee.", replace="Done.", reason="Fix typo.")])
+
+    monkeypatch.setattr(route, "_gaik", lambda: (OlderWriter, ReportSpec))
+    monkeypatch.setattr(dr_mod, "create_llm_client", FakeClient)
+
+    spec = {**SPEC, "settings": {"docx": False}}
+    artifacts = {
+        "report/sections/01_summary.md": "## Summary\n\nDonee.\n",
+        "report/review_log.json": "[]",
+        "report/report.md": "# Demo report\n\n## Summary\n\nDonee.\n",
+    }
+    events = _events(
+        _run(client, "proofread", spec=spec, artifacts=artifacts, files=[], sample=None)
+    )
+
+    kind, result = events[-1]
+    assert kind == "result"
+    assert result["artifacts"]["report/report.md"] == "# Demo report\n\n## Summary\n\nDone.\n"
+    assert result["artifacts"]["report/sections/01_summary.md"] == "## Summary\n\nDone.\n"
+    assert (
+        json.loads(result["artifacts"]["report/proofread_log.json"])["applied"][0]["replace"]
+        == "Done."
+    )
+    assert result["usage"] == {"prompt_tokens": 30, "completion_tokens": 10, "total_tokens": 40}
 
 
 def test_a_workspace_over_the_1_mb_form_field_limit_is_accepted(client):
