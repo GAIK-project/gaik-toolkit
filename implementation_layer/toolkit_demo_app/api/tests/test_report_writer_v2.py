@@ -491,48 +491,6 @@ def test_proofread_streams_progress_and_returns_updated_report_and_log(client):
     assert result["usage"] == {"prompt_tokens": 20, "completion_tokens": 5}
 
 
-def test_proofread_falls_back_to_draft_reviewer_when_writer_lacks_proofread(client, monkeypatch):
-    from gaik.software_components.draft_reviewer import draft_reviewer as dr_mod
-    from gaik.software_components.draft_reviewer.draft_reviewer import EditList
-    from gaik.software_components.draft_reviewer.models import Edit
-    from gaik.software_components.llm.base import UsageCounter
-
-    class OlderWriter:
-        def __init__(self, config: dict) -> None:
-            pass
-
-    class FakeClient:
-        def __init__(self, _config):
-            self.usage = UsageCounter()
-
-        def chat_parsed(self, messages, *, response_format, **kwargs):
-            self.usage.add({"prompt_tokens": 30, "completion_tokens": 10, "total_tokens": 40})
-            return EditList(edits=[Edit(search="Donee.", replace="Done.", reason="Fix typo.")])
-
-    monkeypatch.setattr(route, "_gaik", lambda: (OlderWriter, ReportSpec))
-    monkeypatch.setattr(dr_mod, "create_llm_client", FakeClient)
-
-    spec = {**SPEC, "settings": {"docx": False}}
-    artifacts = {
-        "report/sections/01_summary.md": "## Summary\n\nDonee.\n",
-        "report/review_log.json": "[]",
-        "report/report.md": "# Demo report\n\n## Summary\n\nDonee.\n",
-    }
-    events = _events(
-        _run(client, "proofread", spec=spec, artifacts=artifacts, files=[], sample=None)
-    )
-
-    kind, result = events[-1]
-    assert kind == "result"
-    assert result["artifacts"]["report/report.md"] == "# Demo report\n\n## Summary\n\nDone.\n"
-    assert result["artifacts"]["report/sections/01_summary.md"] == "## Summary\n\nDone.\n"
-    assert (
-        json.loads(result["artifacts"]["report/proofread_log.json"])["applied"][0]["replace"]
-        == "Done."
-    )
-    assert result["usage"] == {"prompt_tokens": 30, "completion_tokens": 10, "total_tokens": 40}
-
-
 def test_a_workspace_over_the_1_mb_form_field_limit_is_accepted(client):
     artifacts = {"report/report.md": "# Demo report\n" + "x" * 2_000_000}
     [(kind, result)] = _events(_run(client, "rebuild", artifacts=artifacts, files=[], sample=None))

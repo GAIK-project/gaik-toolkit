@@ -323,6 +323,8 @@ class ReportWriter:
         """
         if mode not in ("curact", "single_call"):
             raise ValueError(f"Unknown mode {mode!r}; use 'curact' or 'single_call'")
+        if mode == "single_call" and (proofread or proofread_instructions is not None):
+            raise ValueError("proofread and proofread_instructions apply to mode='curact' only")
         sources = self.normalize(spec, workspace, progress_callback=progress_callback)
         if mode == "curact":
             self.curate(spec, workspace, progress_callback=progress_callback)

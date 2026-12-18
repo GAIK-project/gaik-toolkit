@@ -25,7 +25,6 @@ import asyncio
 import base64
 import importlib.util
 import inspect
-import json
 import logging
 import os
 import queue
@@ -357,21 +356,12 @@ async def run_stage(
             if stage == "rebuild":
                 result = writer.rebuild(report_spec, workspace)
             elif stage == "proofread":
-                if hasattr(writer, "proofread"):
-                    result = writer.proofread(
-                        report_spec,
-                        workspace,
-                        instructions=proofread_text,
-                        progress_callback=progress,
-                    )
-                else:
-                    result = _proofread_fallback(
-                        config,
-                        report_spec,
-                        workspace,
-                        instructions=proofread_text,
-                        progress_callback=progress,
-                    )
+                result = writer.proofread(
+                    report_spec,
+                    workspace,
+                    instructions=proofread_text,
+                    progress_callback=progress,
+                )
             else:
                 result = getattr(writer, stage)(report_spec, workspace, progress_callback=progress)
             if web is not None:
@@ -634,23 +624,8 @@ def _add_web_source(config, web: dict, workspace: Path, result, progress) -> Non
 
 
 # ---------------------------------------------------------------------------
-# Full-report proofreading: optional Stage 4 (with fallback for pinned gaik)
+# Full-report proofreading: optional Stage 4
 # ---------------------------------------------------------------------------
-
-_DEFAULT_PROOFREAD_INSTRUCTIONS = """\
-(a) Formatting and proofreading:
-- Fix typos, spelling, grammar, punctuation, broken words and clearly awkward phrasing.
-- Fix obvious Markdown defects: broken subheadings, malformed bullet or numbered lists, \
-broken tables, unbalanced bold/italic markers or code fences, stray template or prompt \
-artifacts, and any duplicated section heading inside a section body.
-
-(b) Whole-report coherence and section fit:
-- Harmonize terminology, entity naming, tense, voice, capitalization, units and list \
-formatting across sections so the report reads as one cohesive document.
-- Smooth obvious cross-section seams, awkward transitions or verbatim repetition where \
-one section repeats another unnecessarily, without dropping substantive findings.
-- Ensure summary and recommendation sections use consistent names and terms with the \
-technical sections they reference."""
 
 
 def _proofread_instructions_request(raw: str | None, stage: str) -> str | None:
@@ -666,118 +641,3 @@ def _proofread_instructions_request(raw: str | None, stage: str) -> str | None:
             f"Proofread instructions must be at most {_MAX_PROOFREAD_INSTRUCTIONS} characters",
         )
     return text
-
-
-def _proofread_fallback(
-    config: dict,
-    spec,
-    workspace: Path,
-    *,
-    instructions: str | None,
-    progress_callback,
-):
-    """Run full-report proofreading directly via ``DraftReviewer`` when the installed
-    PyPI ``gaik`` release does not yet ship ``ReportWriter.proofread()``."""
-    from gaik.software_components.draft_reviewer import DraftReviewer
-    from gaik.software_components.report_synthesizer.models import Report, ReportSection
-
-    folder = workspace / "report"
-    report = Report.load(folder)
-    sample_path = workspace / "sample_report.md"
-    sample = (
-        sample_path.read_text(encoding="utf-8-sig")
-        if getattr(spec, "sample_report", None) is not None and sample_path.is_file()
-        else None
-    )
-    progress_callback("Proofreading full report")
-
-    citations = getattr(spec.settings, "citations", True)
-    citation_rule = (
-        "Keep existing source citations consistent with the report rules in report_rules."
-        if citations
-        else "Ensure no inline source citations, file names or page references remain."
-    )
-    body = (instructions or "").strip() or _DEFAULT_PROOFREAD_INSTRUCTIONS
-    checks = (
-        f"Document language: {spec.language}.\n\n"
-        f"{body}\n\n"
-        "Allowed and disallowed operations:\n"
-        "- Surgical edits only: never rewrite full sections or whole paragraphs; change "
-        "only the specific phrase, sentence or Markdown syntax needed.\n"
-        "- Do not invent, add or infer facts, numbers, dates, names or conclusions, and "
-        "do not alter verified figures, dates or source attributions.\n"
-        "- Preserve every (missing: <item>) marker and every Unresolved: conflict marker.\n"
-        f"- {citation_rule}\n"
-        "- Do not add, remove, rename or reorder the document title (`# ...`) or any "
-        "top-level section heading (`## ...`), and do not leave a section empty.\n"
-        "- Include enough surrounding words in each 'search' (typically 1-2 sentences or "
-        "the nearest heading) so it matches letter-for-letter exactly once in the document."
-    )
-    section_lines = [
-        f"{i}. ## {s.title} (id: {s.id})"
-        + (f"\n   Instructions: {s.instructions.strip()}" if s.instructions.strip() else "")
-        for i, s in enumerate(spec.sections, start=1)
-    ]
-    reference: dict[str, str] = {
-        "report_rules": "\n\n".join(
-            [
-                f"Report title: {spec.title}",
-                f"Language: {spec.language}",
-                f"Citations enabled: {'yes' if citations else 'no'}",
-                f"Report instructions:\n{spec.instructions.strip() or '(none)'}",
-                "Sections (in exact order):\n" + "\n".join(section_lines),
-            ]
-        )
-    }
-    if sample and sample.strip():
-        reference["format_reference"] = (
-            "Format, length and tone reference only — contributes ZERO content:\n\n"
-            + sample.strip()
-        )
-
-    reviewer = DraftReviewer(
-        config,
-        spec.models.reviewer,
-        max_attempts=spec.settings.review_attempts,
-        chat_options=spec.settings.reviewer.chat_kwargs(),
-    )
-    result = reviewer.review(report.markdown, reference=reference, instructions=checks)
-
-    head, *blocks = re.split(r"^## ", result.text.strip(), flags=re.MULTILINE)
-    expected_titles = [s.title for s in report.sections]
-    found_titles = [b.partition("\n")[0].strip() for b in blocks]
-    if head.strip() != f"# {report.title}" or found_titles != expected_titles:
-        raise RuntimeError(
-            "Proofread edit altered top-level report structure: "
-            f"expected headings {expected_titles}, found {found_titles}"
-        )
-    sections = []
-    for existing, block in zip(report.sections, blocks, strict=True):
-        text = block.partition("\n")[2].strip()
-        if not text:
-            raise RuntimeError(f"Proofread edit left section {existing.title!r} empty")
-        sections.append(ReportSection(id=existing.id, title=existing.title, text=text))
-
-    updated = Report(
-        title=report.title,
-        sections=sections,
-        review_log=report.review_log,
-        usage=reviewer.client.usage.snapshot(),
-    )
-    updated.save(folder, docx=spec.settings.docx)
-    (folder / "proofread_log.json").write_text(
-        json.dumps(
-            {
-                "applied": [e.model_dump() for e in result.applied],
-                "unresolved": [e.model_dump() for e in result.unresolved],
-            },
-            indent=2,
-            ensure_ascii=False,
-        ),
-        encoding="utf-8",
-    )
-    progress_callback(
-        f"Finished proofreading: {len(result.applied)} edits applied, "
-        f"{len(result.unresolved)} unresolved"
-    )
-    return updated

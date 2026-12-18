@@ -910,3 +910,12 @@ def test_run_curact_with_proofread_flag(tmp_path, rec):
     ]
     assert report.sections[0].text == "Polished body of roof."
     assert report.usage == {"total_tokens": 18}
+
+
+@pytest.mark.parametrize("kwargs", [{"proofread": True}, {"proofread_instructions": "Fix typos."}])
+def test_run_single_call_refuses_proofread_options(tmp_path, rec, kwargs):
+    with pytest.raises(ValueError, match="mode='curact' only"):
+        ReportWriter(CONFIG).run(
+            make_spec(tmp_path), tmp_path / "workspace", mode="single_call", **kwargs
+        )
+    assert rec.names() == []  # refused before any stage ran
