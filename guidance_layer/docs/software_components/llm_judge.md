@@ -181,6 +181,9 @@ We benchmarked eight judge models on five hand-curated Luvata test cases
 | `claude-opus-4-7` (Anthropic Foundry) | 0.667 | 0.500 | 1.000 | $0.1780 | 10.5 s |
 | `claude-haiku-4-5` (Anthropic Foundry) | 0.522 | 0.353 | 1.000 | $0.0059 | 4.1 s |
 
+The table measured the models above; the judge's Anthropic default is now
+`claude-haiku-5-5`, which this benchmark has not run.
+
 Recommendation: **Gemini 3 Flash via Vertex** as the default. For two-tier
 setups, Gemini 3.1 Flash Lite is the cheapest screener.
 
