@@ -70,6 +70,9 @@ from collections.abc import Callable
 ATTEMPTS = 2
 # The API's own address in its pod, for the start-up run.
 LOCAL_API = "http://127.0.0.1:8000"
+# The user this run names to an API in another pod, which refuses a state-changing
+# request without one (utils/caller.py); the API's own pod needs none.
+SMOKE_USER = "smoke"
 # How long the start-up run waits for the server to answer /health.
 START_WAIT_SECONDS = 600
 REQUEST_TIMEOUT_SECONDS = 180
@@ -796,11 +799,21 @@ def _names(text: str) -> list[str]:
     return [name.strip() for name in text.split(",") if name.strip()]
 
 
+def user_headers(url: str) -> dict[str, str]:
+    """The headers of a run against ``url``: its user, unless the API is in this pod."""
+    from urllib.parse import urlsplit
+
+    inside = urlsplit(url).hostname in {"127.0.0.1", "::1", "localhost"}
+    return {} if inside else {"x-gaik-user": SMOKE_USER}
+
+
 def _run(args, names: list[str]) -> list[dict]:
     if args.url:
         import httpx
 
-        with httpx.Client(base_url=args.url, timeout=REQUEST_TIMEOUT_SECONDS) as client:
+        # A header only when there is one: the pod's own run passes none.
+        named = {"headers": user_headers(args.url)} if user_headers(args.url) else {}
+        with httpx.Client(base_url=args.url, timeout=REQUEST_TIMEOUT_SECONDS, **named) as client:
             if args.on_start and not _wait_for_health(client, START_WAIT_SECONDS):
                 return [
                     {
