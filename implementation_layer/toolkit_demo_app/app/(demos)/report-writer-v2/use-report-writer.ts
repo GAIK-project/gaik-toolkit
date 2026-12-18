@@ -358,6 +358,8 @@ export function useReportWriter() {
         rows.filter((r) => r.file).map((r) => [r.name, r.file as File]),
       );
       applySpec(spec, have);
+      // A report spec does not carry the previous report's search instructions or consent.
+      setWebSearch(EMPTY_WEB_SEARCH);
       toast.success("Spec loaded. Add any source files marked missing.");
       // Before Run: on this API the spec's precedence does not decide conflicts.
       const notice = precedenceNotice(spec.source_precedence, takesPrecedence);

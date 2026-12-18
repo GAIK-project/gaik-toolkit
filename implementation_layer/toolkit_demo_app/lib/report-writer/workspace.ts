@@ -447,10 +447,10 @@ function parseField<T>(
   return parse(value);
 }
 
-/** The refusal for a malformed or oversized run request, or null when valid. */
 /** Instructions (2,000 characters), ten domains and the JSON around them fit well inside. */
 const MAX_WEB_RESEARCH_FIELD = 8000;
 
+/** The refusal for a malformed or oversized run request, or null when valid. */
 export function checkRunForm(
   form: FormData,
   limits: Pick<

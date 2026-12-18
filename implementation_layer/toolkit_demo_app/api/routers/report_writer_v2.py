@@ -582,6 +582,10 @@ def _add_web_source(config, web: dict, workspace: Path, result, progress) -> Non
         timeout_seconds=_WEB_TIMEOUT_SECONDS,
     ) as researcher:
         found = researcher.run(web["request"], on_event=on_event)
+    _merge_web_usage(result.usage, found.usage)
+    if not found.findings:
+        progress("Web search found no verified results. Only uploaded sources will be used.")
+        return
     folder = workspace / "normalized"
     sources = NormalizedSources.load(folder)
     taken = {s.file for s in sources.sources}
@@ -600,7 +604,6 @@ def _add_web_source(config, web: dict, workspace: Path, result, progress) -> Non
         )
     )
     sources.save(folder)
-    _merge_web_usage(result.usage, found.usage)
     progress(
         f"Web search: {len(found.findings)} findings from {len(found.sources)} pages, "
         f"saved as {name}"

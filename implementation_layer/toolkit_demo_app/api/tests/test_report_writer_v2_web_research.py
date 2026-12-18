@@ -203,7 +203,10 @@ def test_allowed_domains_bound_what_users_search(client, monkeypatch):
     monkeypatch.setenv("WEB_RESEARCH_ALLOWED_DOMAINS", "kela.fi, stat.fi")
     assert _run(client, web={**WEB, "domains": ["www.kela.fi"]}).status_code == 200
     refused = _run(client, web={**WEB, "domains": ["example.com"]})
-    assert refused.status_code == 400 and "example.com" in refused.json()["detail"]
+    assert refused.status_code == 400
+    assert refused.json()["detail"] == (
+        "These domains cannot be searched in this demo: example.com. Allowed: kela.fi, stat.fi"
+    )
 
 
 def test_native_mode_only_when_chosen(client, monkeypatch):
@@ -217,6 +220,17 @@ def test_disabled_when_gaik_lacks_web_research(client, monkeypatch):
     monkeypatch.setenv("SEARXNG_URL", "http://searxng:8080")
     monkeypatch.setattr(route, "_web_research_installed", lambda: False)
     assert client.get("/report-writer-v2/web-research").json()["enabled"] is False
+
+
+def test_no_verified_results_adds_no_source_but_counts_usage(client, monkeypatch):
+    monkeypatch.setenv("SEARXNG_URL", "http://searxng:8080")
+    monkeypatch.setattr(FakeResult, "findings", [])
+    events = _events(_run(client))
+    kind, result = events[-1]
+    assert kind == "result"
+    assert len(json.loads(result["artifacts"]["normalized/sources.json"])) == 1
+    assert result["usage"]["total_tokens"] == 21
+    assert any("no verified results" in data["message"] for k, data in events if k == "progress")
 
 
 def test_a_failing_search_fails_the_stage(client, monkeypatch):
