@@ -34,6 +34,15 @@ import {
 } from "../report-writer/components/section-editor";
 import { downloadBlob } from "./components/artifact-browser";
 import type { SampleRow, SourceRow } from "./components/source-list";
+import {
+  EMPTY_WEB_SEARCH,
+  webSearchFromExample,
+  webSearchPayload,
+  webSearchProblem,
+  type ExampleWebResearch,
+  type WebResearchSettings,
+  type WebSearchForm,
+} from "@/lib/report-writer/web-research";
 
 export interface ExampleFile {
   name: string;
@@ -47,6 +56,8 @@ export interface ExampleInfo {
   description: string;
   files?: ExampleFile[];
   sample_report?: { name: string; size: number } | null;
+  /** The example's web search, filled into the form when the example loads. */
+  web_research?: ExampleWebResearch | null;
 }
 
 interface StageResult {
@@ -136,6 +147,10 @@ export function useReportWriter() {
   const [settings, setSettings] = useState(DEFAULT_SETTINGS);
   const [sources, setSources] = useState<SourceRow[]>([]);
   const [sample, setSample] = useState<SampleRow | null>(null);
+  const [webSearch, setWebSearch] = useState<WebSearchForm>(EMPTY_WEB_SEARCH);
+  const [webSettings, setWebSettings] = useState<WebResearchSettings | null>(
+    null,
+  );
   const specInputRef = useRef<HTMLInputElement>(null);
 
   // Workspace
@@ -158,6 +173,10 @@ export function useReportWriter() {
   useEffect(() => () => abortRef.current?.abort(), []);
 
   useEffect(() => {
+    fetch(`${API}/web-research`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then(setWebSettings)
+      .catch(() => setWebSettings(null));
     getOk(`${API}/examples`)
       .then((r) => r.json())
       .then((data) => {
@@ -284,6 +303,7 @@ export function useReportWriter() {
     setSettings(DEFAULT_SETTINGS);
     setSources([]);
     setSample(null);
+    setWebSearch(EMPTY_WEB_SEARCH);
     resetWorkspace();
   }
 
@@ -313,6 +333,7 @@ export function useReportWriter() {
         }),
       );
       applySpec(spec, Object.fromEntries(files.map((f) => [f.name, f])));
+      setWebSearch(webSearchFromExample(ex.web_research));
       resetWorkspace();
       setLoadedExampleId(ex.id);
       toast.success(`Example loaded: ${ex.title}`);
@@ -337,6 +358,8 @@ export function useReportWriter() {
         rows.filter((r) => r.file).map((r) => [r.name, r.file as File]),
       );
       applySpec(spec, have);
+      // A report spec does not carry the previous report's search instructions or consent.
+      setWebSearch(EMPTY_WEB_SEARCH);
       toast.success("Spec loaded. Add any source files marked missing.");
       // Before Run: on this API the spec's precedence does not decide conflicts.
       const notice = precedenceNotice(spec.source_precedence, takesPrecedence);
@@ -373,7 +396,14 @@ export function useReportWriter() {
       sources.length > 0 &&
       sources.every((r) => r.file) &&
       (!sample || sample.file !== null) &&
-      sections.length > 0,
+      sections.length > 0 &&
+      (!webSearch.on ||
+        (webSettings?.enabled === true &&
+          webSearchProblem(
+            webSearch.domains,
+            webSearch.instructions,
+            webSettings.allowed_domains,
+          ) === null)),
     curate: stageReady("curate", artifacts, hasSample),
     synthesize: stageReady("synthesize", artifacts, hasSample),
     rebuild: stageReady("rebuild", artifacts, hasSample),
@@ -401,6 +431,8 @@ export function useReportWriter() {
         for (const r of sources.filter((r) => r.sourceClass === sourceClass))
           form.append("files", r.file!, r.name);
       if (sample) form.append("sample_report", sample.file!, sample.name);
+      const web = webSearchPayload(webSearch);
+      if (web) form.append("web_research", web);
     }
 
     const response = await apiFetch(`${API}/run`, {
@@ -540,6 +572,9 @@ export function useReportWriter() {
     setSources,
     sample,
     setSample,
+    webSearch,
+    setWebSearch,
+    webSettings,
     specInputRef,
     // workspace
     artifacts,

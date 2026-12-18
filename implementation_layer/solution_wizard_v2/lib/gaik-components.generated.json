@@ -560,6 +560,19 @@
       "docs": "https://github.com/GAIK-project/gaik-toolkit/blob/main/implementation_layer/src/gaik/software_components/parsers/README.md"
     },
     {
+      "name": "WebResearcher",
+      "inputs": [
+        "text",
+        "url"
+      ],
+      "outputs": [
+        "answer_with_citations",
+        "text",
+        "word_document"
+      ],
+      "docs": "https://github.com/GAIK-project/gaik-toolkit/blob/main/implementation_layer/src/gaik/software_components/web_research/README.md"
+    },
+    {
       "name": "WebScraper",
       "inputs": [
         "url",

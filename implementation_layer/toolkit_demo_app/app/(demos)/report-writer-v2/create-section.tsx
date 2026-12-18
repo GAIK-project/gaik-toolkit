@@ -42,6 +42,7 @@ import { ReportResults } from "./components/report-results";
 import { SettingsForm } from "./components/settings-form";
 import { SourceList } from "./components/source-list";
 import { StageStepper } from "./components/stage-stepper";
+import { WebSearchSource } from "./components/web-search-source";
 import type { useReportWriter } from "./use-report-writer";
 
 type ReportWriter = ReturnType<typeof useReportWriter>;
@@ -71,6 +72,9 @@ export function ReportWriterCreateSection({ rw }: { rw: ReportWriter }) {
     setInstructions,
     precedenceNote,
     sources,
+    webSearch,
+    setWebSearch,
+    webSettings,
     setSources,
     sample,
     setSample,
@@ -293,6 +297,14 @@ export function ReportWriterCreateSection({ rw }: { rw: ReportWriter }) {
                 onSampleChange={setSample}
                 disabled={busy}
               />
+              <div className="mt-4">
+                <WebSearchSource
+                  web={webSearch}
+                  onWebChange={setWebSearch}
+                  settings={webSettings}
+                  disabled={busy}
+                />
+              </div>
             </CardContent>
           </Card>
         </div>

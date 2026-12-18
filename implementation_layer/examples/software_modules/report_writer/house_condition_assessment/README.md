@@ -19,6 +19,7 @@ addresses and figures are all invented.
 | `sample_report.docx` | Style example for a different house; its facts must never leak |
 | `recording_scripts/*.txt` | Texts of the recordings, also usable as reference transcripts for WER |
 | `report_spec.json` | Sections, required items, instructions and sources for the ReportWriter |
+| `web_research.json` | Optional web search: instructions and Finnish public guidance on 1970s timber-frame houses, searched in Finnish on ten domains. Not part of `expected_behaviours.md` |
 | `expected_behaviours.md` | The checks C1–B1: what is planted where, and how to verify the output |
 
 ## Regenerating the data

@@ -447,6 +447,9 @@ function parseField<T>(
   return parse(value);
 }
 
+/** Instructions (2,000 characters), ten domains and the JSON around them fit well inside. */
+const MAX_WEB_RESEARCH_FIELD = 8000;
+
 /** The refusal for a malformed or oversized run request, or null when valid. */
 export function checkRunForm(
   form: FormData,
@@ -485,6 +488,15 @@ export function checkRunForm(
       status: 400,
       error: `Too many review attempts (max ${limits.maxReviewAttempts}).`,
     };
+
+  // The optional web search (lib/report-writer/web-research.ts); the API checks its content.
+  const web = form.getAll("web_research");
+  if (web.length > 1 || web.some((v) => typeof v !== "string"))
+    return { status: 400, error: "web_research must be one text field." };
+  if (web.length && stage !== "normalize")
+    return { status: 400, error: "Web search runs only with the normalize stage." };
+  if (web.length && (web[0] as string).length > MAX_WEB_RESEARCH_FIELD)
+    return { status: 400, error: "The web search settings are too long." };
 
   const uploads = [...form.getAll("files"), ...form.getAll("sample_report")];
   if (uploads.some((f) => !(f instanceof File)))

@@ -3552,6 +3552,104 @@
     "install_extra": "web-scraper"
   },
   {
+    "id": "web_research",
+    "name": "WebResearcher",
+    "type": "software_component",
+    "input_artifact_types": [
+      "text",
+      "url"
+    ],
+    "output_artifact_types": [
+      "answer_with_citations",
+      "text",
+      "word_document"
+    ],
+    "knowledge_processes": [
+      "knowledge_capture",
+      "knowledge_access"
+    ],
+    "uses_components": [],
+    "required_parameters": [
+      "request"
+    ],
+    "optional_parameters": [
+      "config",
+      "mode",
+      "model",
+      "searxng_url",
+      "support_config",
+      "chat_options",
+      "native_options",
+      "scraper_options",
+      "use_web_fetch",
+      "max_chars_per_page",
+      "max_quote_chars",
+      "timeout_seconds",
+      "grounding"
+    ],
+    "supported_providers": [
+      "openai",
+      "azure",
+      "anthropic",
+      "anthropic_foundry",
+      "google",
+      "vertex",
+      "aitta",
+      "openai_compatible",
+      "litellm"
+    ],
+    "cost_relevant_parameters": [
+      "mode",
+      "grounding",
+      "max_chars_per_page",
+      "support_config"
+    ],
+    "quality_tradeoffs": {
+      "speed_vs_accuracy": "Every cited page is fetched with WebScraper (or PyMuPDF for PDFs) and every quote is checked verbatim in code before findings are written; grounding=True adds one extra model call per unverified claim to search for a verbatim supporting passage",
+      "cost_sensitivity": "medium -- searxng mode makes one model call per loop step and page read plus one to write; openai and claude native modes make one or two search calls (billed per search on top of tokens) plus one to write; grounding=False or a smaller support_config cuts cost",
+      "degrades_on": [
+        "javascript_only_sites_without_render_js",
+        "pages_behind_login_or_cookie_walls",
+        "scanned_pdfs_without_a_text_layer",
+        "searxng_engines_rate_limited_or_captchad"
+      ]
+    },
+    "known_limitations": [
+      "mode='searxng' works with any gaik LLM provider but needs a self-hosted SearXNG instance with JSON format enabled (SEARXNG_URL or searxng_url).",
+      "mode='openai' requires provider 'openai' or 'azure' (where the tenant allows web search, and queries may leave Azure's compliance boundary); mode='claude' requires provider 'anthropic' or 'anthropic_foundry' and the llm-anthropic extra.",
+      "Every page read stays inside ResearchRequest.domains (or allow_any_domain=True) on public addresses with robots.txt obeyed via WebScraper; cited PDFs are read with PyMuPDF (up to 20 MB / 200 pages) and need a text layer.",
+      "A quote proves the page says it, not that the page is accurate; claims whose quote is not found stay under 'Not verified' and never enter to_source_document() or save_sources().",
+      "Instructions and search queries leave for the chosen mode's search service (SearXNG engines, OpenAI or Anthropic); keep confidential data out of instructions.",
+      "to_docx() requires pypandoc and the Pandoc binary."
+    ],
+    "best_for": [
+      "web_research_with_verified_quotes",
+      "official_site_background_sources_for_reports",
+      "domain_scoped_web_search_assistant",
+      "comparing_public_sources_with_citations"
+    ],
+    "example_blueprint_steps": [
+      {
+        "id": "research_web",
+        "component": "WebResearcher",
+        "inputs": [
+          "research_question"
+        ],
+        "outputs": [
+          "web_research_document"
+        ],
+        "parameters": {
+          "mode": "searxng"
+        }
+      }
+    ],
+    "source_path": "implementation_layer/src/gaik/software_components/web_research/",
+    "import_path": "gaik.software_components.web_research",
+    "example_script_path": "implementation_layer/examples/software_components/web_research/web_research_live_check.py",
+    "readme_path": "implementation_layer/src/gaik/software_components/web_research/README.md",
+    "install_extra": "web-research"
+  },
+  {
     "id": "source_tracing",
     "name": "SourceTracing",
     "type": "software_component",

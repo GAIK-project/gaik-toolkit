@@ -336,6 +336,22 @@ describe("checkRunForm", () => {
       expect(checkRunForm(form({ ...ok, stage }), LIMITS)).toBeNull();
   });
 
+  test("takes a web search with normalize only", () => {
+    const web = JSON.stringify({ instructions: "Find guidance.", domains: ["kela.fi"] });
+    expect(
+      checkRunForm(form({ ...ok, stage: "normalize", ...uploads, web_research: web }), LIMITS),
+    ).toBeNull();
+    expect(checkRunForm(form({ ...ok, stage: "curate", web_research: web }), LIMITS)?.error).toMatch(
+      /only with the normalize stage/,
+    );
+    expect(
+      checkRunForm(
+        form({ ...ok, stage: "normalize", ...uploads, web_research: "x".repeat(9000) }),
+        LIMITS,
+      )?.error,
+    ).toMatch(/too long/);
+  });
+
   test("400 for a bad stage, spec, artifacts or section count", () => {
     const bad = (fields: Record<string, string | File | File[]>) => checkRunForm(form(fields), LIMITS);
     expect(bad({ ...ok, stage: "write" })).toEqual({ status: 400, error: 'Invalid stage "write".' });

@@ -3107,6 +3107,94 @@
     ],
     "note": "Makes no LLM calls. To extract structured data from a site, feed result.to_model_text() to SchemaGenerator + DataExtractor as one document and ask for the source page URL from the 'Source:' lines; to answer questions, index the pages in a RAG store. For PDFs linked from the site, download them and use a parser step."
   },
+  "WebResearcher": {
+    "import": "from gaik.software_components.web_research import WebResearcher, ResearchRequest",
+    "construct": "researcher = WebResearcher(config, mode=mode, searxng_url=searxng_url)",
+    "call": "request = ResearchRequest(instructions=question, domains=domains, country=country, max_searches=5, max_sources=8)\n    with researcher:\n        result = researcher.run(request)\n    markdown = result.to_markdown()",
+    "call_for_report": "path = result.save_source_document(inputs_dir)  # one concise Markdown file of verified findings for ReportSpec.sources['secondary']",
+    "returns": "WebResearchResult(.title, .summary, .findings [Finding(.statement, .evidence [int])], .evidence [Evidence(.id, .source_id, .claim, .quote, .status in verified|not_found|page_unavailable, .context, .grounded)], .sources [Source(.id, .url, .final_url, .title, .fetched_at, .via, .available, .error)], .queries, .consulted, .not_answered, .disagreements, .draft_answer, .warnings, .duration_s, .usage); .to_markdown() -> full research document; .to_source_document() / .save_source_document(dir) -> concise Markdown file of verified findings for ReportWriter; .save_sources(dir) -> one Markdown file per cited page + web_sources.json; .to_model_text() -> verified findings for another prompt; .to_docx(path) -> Word file (needs pypandoc + Pandoc); .save(path) / .load(path) -> JSON (.json) or Markdown",
+    "install_extra": "web-research",
+    "options": [
+      {
+        "name": "mode",
+        "type": "enum",
+        "values": [
+          "searxng",
+          "openai",
+          "claude"
+        ],
+        "default": "searxng",
+        "effect": "'searxng': any gaik model searches a SearXNG instance (SEARXNG_URL) and reads pages in a loop. 'openai': OpenAI native web_search (provider openai or azure). 'claude': Claude native web_search + web_fetch (provider anthropic or anthropic_foundry, needs gaik[llm-anthropic]). All three modes verify quotes in code against pages fetched with WebScraper / PyMuPDF.",
+        "selection_relevant": true,
+        "infer_from": "self-hosted SearXNG or non-OpenAI/Claude provider -> 'searxng'; OpenAI/Azure with web search enabled -> 'openai'; Anthropic/Foundry -> 'claude'"
+      },
+      {
+        "name": "model",
+        "type": "str | None",
+        "default": null,
+        "effect": "Model or deployment name; overrides config['model'].",
+        "selection_relevant": false,
+        "infer_from": "leave None to use config's model"
+      },
+      {
+        "name": "searxng_url",
+        "type": "str | None",
+        "default": null,
+        "effect": "SearXNG instance base URL for mode='searxng' (e.g. 'http://localhost:8888'); defaults to SEARXNG_URL env var. Ignored in openai/claude modes.",
+        "selection_relevant": true,
+        "infer_from": "mode='searxng' -> read from SEARXNG_URL or pass explicitly"
+      },
+      {
+        "name": "use_web_fetch",
+        "type": "bool",
+        "default": true,
+        "effect": "In mode='claude', also enables Claude's web_fetch tool; its page text is used only as fallback when WebScraper cannot read a page.",
+        "selection_relevant": false,
+        "infer_from": "keep True in claude mode unless strict local-only fetching is required"
+      },
+      {
+        "name": "grounding",
+        "type": "bool",
+        "default": true,
+        "effect": "When True, gives a claim whose quote was not found one extra support_llm call to locate a verbatim passage on the fetched page (still checked in code). Set False to reduce model calls and cost.",
+        "selection_relevant": true,
+        "infer_from": "strict cost/latency budget -> False; higher recall on quotes -> True"
+      },
+      {
+        "name": "support_config",
+        "type": "dict | None",
+        "default": null,
+        "effect": "Optional cheaper LLM config for quote grounding and writing the final document; defaults to config.",
+        "selection_relevant": false,
+        "infer_from": "cost-sensitive runs -> smaller model config for checking and writing"
+      },
+      {
+        "name": "max_chars_per_page",
+        "type": "int",
+        "default": 12000,
+        "effect": "Maximum page characters shown to the model per page during note-taking and grounding.",
+        "selection_relevant": false,
+        "infer_from": "long official guides -> raise if needed; default 12000 fits most pages"
+      },
+      {
+        "name": "max_quote_chars",
+        "type": "int",
+        "default": 300,
+        "effect": "Longest verified quote kept in the document.",
+        "selection_relevant": false,
+        "infer_from": "keep default 300"
+      },
+      {
+        "name": "timeout_seconds",
+        "type": "float",
+        "default": 300.0,
+        "effect": "Time budget in seconds for the searxng search loop.",
+        "selection_relevant": false,
+        "infer_from": "interactive requests -> lower timeout if needed; batch runs -> 300.0"
+      }
+    ],
+    "note": "ResearchRequest takes instructions, domains (required unless urls or allow_any_domain=True), urls, country (two-letter code), city, region, timezone, search_language, output_language, time_range ('day'|'week'|'month'|'year'), max_searches (5), max_sources (8), allow_any_domain (False). run() also accepts a free-text prompt string (parsed via parse_prompt()). Use WebScraper instead when you already know the site/URLs to crawl without searching."
+  },
   "SourceTracing": {
     "import": "from gaik.software_components.source_tracing import SourceTracing, transcript_used",
     "construct": "tracing = SourceTracing()",

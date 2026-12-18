@@ -1,0 +1,77 @@
+---
+title: Web Research
+description: Answers from the web with every quote checked against its page, with SearXNG, OpenAI or Claude web search
+---
+
+Web Research answers a research question from the web and returns a document in which every quote was found, by code, on the page it cites. Use it on its own, or add its result to a report as one more source file. This page covers the three search modes, setting up SearXNG, and using the result with the Report Writer.
+
+```bash
+pip install "gaik[web-research]"                 # searxng and openai modes
+pip install "gaik[web-research,llm-anthropic]"   # also claude mode
+```
+
+## Three ways to find pages, one way to check them
+
+| Mode | Who searches | Needs |
+| --- | --- | --- |
+| `searxng` | Any gaik model runs a search, read, finish loop | A SearXNG instance (`SEARXNG_URL`) and any gaik provider |
+| `openai` | OpenAI's native `web_search` (Responses API) | Provider `openai` (or `azure` where the tenant allows web search) |
+| `claude` | Claude's native `web_search` and `web_fetch` | Provider `anthropic` or `anthropic_foundry` |
+
+Whatever the mode, gaik then fetches each cited page itself (inside the request's domains, public addresses only, robots.txt obeyed, PDFs included), checks each quote against the page text in code, and writes the findings from verified quotes only. A quote shows that the page says it, not that the page is right, so the document keeps every source visible.
+
+```python
+from gaik.software_components.llm import get_llm_config
+from gaik.software_components.web_research import ResearchRequest, WebResearcher
+
+request = ResearchRequest(
+    instructions="Who can get Kela's general housing allowance, and how is it applied for?",
+    domains=["kela.fi"],
+    country="FI",
+)
+researcher = WebResearcher(
+    get_llm_config("anthropic"), mode="searxng", searxng_url="http://localhost:8888"
+)
+result = researcher.run(request)
+print(result.to_markdown())
+```
+
+The request also takes `urls` (pages to read in any case), `search_language`, `output_language`, `time_range` (`day` to `year`), `max_searches` (5) and `max_sources` (8). `allow_any_domain=True` searches the whole web.
+
+## Setting up SearXNG
+
+[SearXNG](https://github.com/searxng/searxng) is an open-source metasearch engine (AGPL-3.0) that you run yourself; gaik only calls its HTTP API. A ready Docker setup is in [`examples/software_components/web_research/searxng`](https://github.com/GAIK-project/gaik-toolkit/tree/main/implementation_layer/examples/software_components/web_research/searxng):
+
+```bash
+cd implementation_layer/examples/software_components/web_research/searxng
+echo "SEARXNG_SECRET=$(python -c 'import secrets; print(secrets.token_hex(32))')" > .env
+docker compose up -d
+curl "http://localhost:8888/search?q=kela&format=json"   # 200 and JSON
+export SEARXNG_URL=http://localhost:8888
+```
+
+If you run your own SearXNG, check three settings in its `settings.yml`:
+
+- **`search.formats` includes `json`.** Otherwise SearXNG answers 403 and gaik says so.
+- **`server.secret_key` is your own.** Recent images refuse to start with the template's `ultrasecretkey`, and the container restarts in a loop (`docker logs searxng` shows `server.secret_key is not changed`). Set it, or the `SEARXNG_SECRET` environment variable.
+- **`server.limiter`** can be off for an instance that only gaik uses on a private network; a public instance needs the limiter and Valkey. Never expose SearXNG to the internet without it.
+
+SearXNG reads most search engines' public result pages. Under load an engine may answer with a rate limit or a CAPTCHA and is suspended for a while; gaik lists these engines in the result's warnings. Some engines' terms do not allow this use, so choose the engines of a production deployment deliberately.
+
+## With the Report Writer
+
+```python
+from gaik.software_modules.report_writer import ReportSpec
+
+path = result.save_source_document("inputs/")   # one concise file of verified findings
+spec = ReportSpec.load("report_spec.json")
+spec.sources.setdefault("secondary", []).append(path)
+```
+
+The Knowledge Curator checks quotes against this file like any other source. In the demo's Report Writer v2, web search is an optional part of the normalize stage, off by default. Turn it on under Sources and give the domains, source class (`primary` or `secondary`) and what to look for; both report examples fill these in from their `web_research.json`. Normalize then searches the domains and saves the findings in `normalized/` as one more source (type `web`), next to the normalized files.
+
+## Cost
+
+A `searxng` run makes one model call per loop step and per page read, plus one to write; the native modes one or two search calls plus one to write. `grounding=True` (the default) adds one call per claim whose quote was not found, to look for a verbatim passage that supports it. In a live check on the Kela question each mode took 30 to 40 seconds and 4 to 5 model calls with small budgets and `grounding=False`. Native search calls are billed per search on top of tokens.
+
+The full reference is the component's [README](https://github.com/GAIK-project/gaik-toolkit/tree/main/implementation_layer/src/gaik/software_components/web_research).

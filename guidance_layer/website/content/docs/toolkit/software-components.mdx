@@ -906,6 +906,49 @@ flowchart LR
 
 ---
 
+### Web Research
+
+Web Research answers a question from the web and returns a document in which every quote was found, by code, on the page it cites. You say what to find and where to look (domains, country, language, time range, pages to read). One of three modes finds the pages: any gaik model running a search loop over a self-hosted [SearXNG](https://github.com/searxng/searxng), OpenAI's native web search, or Claude's native web search. Then gaik fetches each cited page itself, checks each quote against the page text and writes the findings from verified quotes only, so all three modes meet the same standard.
+
+<Mermaid chart={`
+flowchart LR
+    R("🔎 Request<br/>instructions · domains · country") --> M
+    subgraph M["Find pages: one mode"]
+        direction TB
+        S["searxng<br/>any model + SearXNG"]
+        O["openai<br/>native web_search"]
+        C["claude<br/>native web_search"]
+    end
+    M --> F["Fetch cited pages<br/>WebScraper · PDFs"]
+    F --> V["Check each quote<br/>in code"]
+    V --> W["Write findings<br/>verified quotes only"]
+    W --> D1("📝 Research document<br/>Markdown · Word · JSON")
+    W --> D2("📄 Source file<br/>for the Report Writer")
+
+    style R fill:#dbeafe,stroke:#3b82f6,color:#1e3a5f
+    style V fill:#fef3c7,stroke:#d97706,color:#78350f
+    style D1 fill:#dcfce7,stroke:#16a34a,color:#14532d
+    style D2 fill:#dcfce7,stroke:#16a34a,color:#14532d
+    style M fill:#f5f3ff,stroke:#7c3aed,color:#2e1065
+`} />
+
+**Key features:**
+- `WebResearcher(config, mode="searxng" | "openai" | "claude")`, then `run(ResearchRequest(...))`, or `run("a free-text prompt")`
+- Every finding carries verbatim quotes and numbered citations; claims whose quote is not on the page are listed as not verified and never reach a report
+- `to_source_document()` writes one concise Markdown file of the verified findings to add to a report's sources; `save_sources()` one file per page
+- Reads stay inside the request's domains, on public addresses, with robots.txt obeyed; cited PDFs are read too
+- Install: `pip install "gaik[web-research]"` (`claude` mode also `gaik[llm-anthropic]`); `searxng` mode needs a SearXNG that answers JSON, see [Web Research](/toolkit/web-research)
+
+**Potential applications:**
+- Background facts from official sites for a report, with each fact traceable to its page
+- A research assistant limited to a list of trusted sites
+- Checking what a set of public sources says about a question, and where they disagree
+
+- **Implementation code**: [software_components/web_research](https://github.com/GAIK-project/gaik-toolkit/tree/main/implementation_layer/src/gaik/software_components/web_research)
+- **Usage examples**: [examples/web_research](https://github.com/GAIK-project/gaik-toolkit/tree/main/implementation_layer/examples/software_components/web_research)
+
+---
+
 ### Knowledge Curator
 
 The Knowledge Curator collects the evidence for a fixed set of topics from normalized sources. For each topic, called a section, an LLM extracts fact units: a short summary paired with the exact words of the source, the file it came from and a locator such as a page or a sheet row. It also lists the required items that no source covers and the conflicts between sources. Whether a conflict is resolved is decided in code from `source_precedence`, the source classes ranked highest first; without it, or when the sides share a class or the preferred source is itself unsure, the conflict stays unresolved for a person to settle. Every quote is checked against its source. It is the second stage of the Report-Writer module. On its own it suits any task that needs traceable evidence for fixed questions, such as audits and due diligence.
