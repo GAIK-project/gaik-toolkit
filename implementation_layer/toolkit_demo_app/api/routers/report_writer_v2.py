@@ -63,13 +63,14 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 _EXAMPLES = Path("implementation_layer/examples/software_modules/report_writer")
-_STAGES = ("normalize", "curate", "synthesize", "rebuild")
+_STAGES = ("normalize", "curate", "synthesize", "proofread", "rebuild")
 _ARTIFACT = re.compile(
     r"normalized/[\w.-]+\.(md|json)|knowledge/[\w.-]+\.json|report/sections/[\w.-]+\.md"
-    r"|report/review_log\.json|report/report\.md|sample_report\.md",
+    r"|report/review_log\.json|report/proofread_log\.json|report/report\.md|sample_report\.md",
     re.ASCII,
 )
 _ARTIFACTS = TypeAdapter(dict[str, str])
+_MAX_PROOFREAD_INSTRUCTIONS = 5000
 
 
 def _errors(exc: ValidationError) -> str:
@@ -250,6 +251,7 @@ async def run_stage(
     files: list[UploadFile] = File([]),
     sample_report: UploadFile | None = File(None),
     web_research: str | None = Form(None),
+    proofread_instructions: str | None = Form(None),
 ):
     """Run one stage in a fresh workspace. Returns a Server-Sent Events stream.
 
@@ -257,6 +259,9 @@ async def run_stage(
     ``domains``, ``output_language``, ``search_language`` and ``source_class`` (``primary``
     or ``secondary``, the default). The stage then also searches those domains and adds the
     findings to ``normalized/`` as one more source of that class, a Markdown document.
+
+    ``proofread_instructions`` (proofread only, optional): custom proofreading instructions
+    replacing the default checks while keeping surgical-edit and heading guardrails.
 
     Events:
         ``progress``  {"message": str}  — one per progress message of the stage
@@ -300,6 +305,7 @@ async def run_stage(
     elif files or sample_report:
         raise HTTPException(400, f"Upload files only for normalize, not for {stage}")
     web = _web_request(web_research, stage)
+    proofread_text = _proofread_instructions_request(proofread_instructions, stage)
 
     config = get_api_config()
     tmp = Path(tempfile.mkdtemp(prefix="report_writer_v2_"))
@@ -349,6 +355,13 @@ async def run_stage(
             writer = writer_class(config)
             if stage == "rebuild":
                 result = writer.rebuild(report_spec, workspace)
+            elif stage == "proofread":
+                result = writer.proofread(
+                    report_spec,
+                    workspace,
+                    instructions=proofread_text,
+                    progress_callback=progress,
+                )
             else:
                 result = getattr(writer, stage)(report_spec, workspace, progress_callback=progress)
             if web is not None:
@@ -608,3 +621,23 @@ def _add_web_source(config, web: dict, workspace: Path, result, progress) -> Non
         f"Web search: {len(found.findings)} findings from {len(found.sources)} pages, "
         f"saved as {name}"
     )
+
+
+# ---------------------------------------------------------------------------
+# Full-report proofreading: optional Stage 4
+# ---------------------------------------------------------------------------
+
+
+def _proofread_instructions_request(raw: str | None, stage: str) -> str | None:
+    """Validate optional ``proofread_instructions``: allowed only on ``proofread``."""
+    if not isinstance(raw, str) or not raw.strip():
+        return None
+    if stage != "proofread":
+        raise HTTPException(400, f"Proofread instructions run with proofread, not with {stage}")
+    text = raw.strip()
+    if len(text) > _MAX_PROOFREAD_INSTRUCTIONS:
+        raise HTTPException(
+            400,
+            f"Proofread instructions must be at most {_MAX_PROOFREAD_INSTRUCTIONS} characters",
+        )
+    return text

@@ -3,6 +3,7 @@
 import { EmptyStateCard } from "@/components/demo/result-card";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { parseProofreadLog } from "@/lib/report-writer/proofread";
 import { reportOutOfDate, STAGES } from "@/lib/report-writer/workspace";
 import { FilePen } from "lucide-react";
 import { effectiveId } from "../../report-writer/components/section-editor";
@@ -48,6 +49,9 @@ export function ReportResults({
         sectionCount={sectionCount}
         stale={rw.stale}
         running={rw.running}
+        proofreadLog={parseProofreadLog(
+          rw.artifacts["report/proofread_log.json"],
+        )}
         onRebuild={() => rw.run(["rebuild"])}
         defaultPreview
       />

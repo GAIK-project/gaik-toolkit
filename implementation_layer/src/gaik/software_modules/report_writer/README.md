@@ -51,8 +51,9 @@ of each step.
 | `normalize(spec, workspace)` | the source files | `normalized/`, `sample_report.md` |
 | `curate(spec, workspace)` | `normalized/` | `knowledge/` |
 | `synthesize(spec, workspace)` | `knowledge/`, `sample_report.md` | `report/` |
+| `proofread(spec, workspace)` | `report/`, optional `sample_report.md` | `report/` (updated sections, `report.md`, `report.docx`, `proofread_log.json`) |
 | `rebuild(spec, workspace)` | `report/sections/` | `report/report.md`, `report/report.docx` |
-| `run(spec, workspace, mode="curact")` | the source files | all of the above |
+| `run(spec, workspace, mode="curact")` | the source files | all of the above (pass `proofread=True` to include `proofread`) |
 | `run(spec, workspace, mode="single_call")` | the source files | `normalized/`, `single_call/` |
 
 `workspace` is a `str` or `Path` and is created if needed. Every stage method takes an
@@ -162,7 +163,8 @@ workspace/
   sample_report.md     only when the spec has a sample_report        (normalize)
   knowledge/           <section_id>.json per non-derived section     (curate)
   report/              sections/NN_<id>.md, review_log.json,
-                       report.md, report.docx                        (synthesize, rebuild)
+                       proofread_log.json (after proofread),
+                       report.md, report.docx                        (synthesize, proofread, rebuild)
   single_call/         the same layout as report/, empty review log  (run mode="single_call")
 ```
 

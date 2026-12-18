@@ -165,6 +165,7 @@ describe("artifact paths", () => {
     expect(classifyArtifact("knowledge/background.json")).toEqual({ kind: "knowledge", editable: true });
     expect(classifyArtifact("report/sections/01_background.md")).toEqual({ kind: "section", editable: true });
     expect(classifyArtifact("report/review_log.json")).toEqual({ kind: "review_log", editable: false });
+    expect(classifyArtifact("report/proofread_log.json")).toEqual({ kind: "proofread_log", editable: false });
     expect(classifyArtifact("report/report.md")).toEqual({ kind: "report", editable: false });
   });
 
@@ -213,6 +214,15 @@ describe("artifact paths", () => {
     expect(stageReady("synthesize", { ...ws, "sample_report.md": "" }, true)).toBe(true);
     expect(stageReady("rebuild", ws, false)).toBe(false);
     expect(stageReady("rebuild", { "report/sections/01_a.md": "" }, false)).toBe(true);
+    expect(stageReady("proofread", ws, false)).toBe(false);
+    expect(stageReady("proofread", { "report/sections/01_a.md": "" }, false)).toBe(false);
+    expect(
+      stageReady(
+        "proofread",
+        { "report/sections/01_a.md": "", "report/report.md": "# R" },
+        false,
+      ),
+    ).toBe(true);
   });
 
   test("knowledgeJsonError reports parse failures only", () => {
@@ -332,8 +342,29 @@ describe("checkRunForm", () => {
 
   test("accepts a valid request for each stage", () => {
     expect(checkRunForm(form({ ...ok, stage: "normalize", ...uploads }), LIMITS)).toBeNull();
-    for (const stage of ["curate", "synthesize", "rebuild"])
+    for (const stage of ["curate", "synthesize", "proofread", "rebuild"])
       expect(checkRunForm(form({ ...ok, stage }), LIMITS)).toBeNull();
+  });
+
+  test("takes proofread_instructions with proofread only", () => {
+    expect(
+      checkRunForm(
+        form({ ...ok, stage: "proofread", proofread_instructions: "Fix typos." }),
+        LIMITS,
+      ),
+    ).toBeNull();
+    expect(
+      checkRunForm(
+        form({ ...ok, stage: "synthesize", proofread_instructions: "Fix typos." }),
+        LIMITS,
+      )?.error,
+    ).toMatch(/only with the proofread stage/);
+    expect(
+      checkRunForm(
+        form({ ...ok, stage: "proofread", proofread_instructions: "x".repeat(5001) }),
+        LIMITS,
+      )?.error,
+    ).toMatch(/at most 5000/);
   });
 
   test("takes a web search with normalize only", () => {

@@ -16,12 +16,14 @@ from types import SimpleNamespace
 import gaik.software_modules.report_writer.report_writer as rw
 import pypandoc
 import pytest
+from gaik.software_components.draft_reviewer.models import Edit, ReviewResult
 from gaik.software_components.knowledge_curator.models import SectionKnowledge
 from gaik.software_components.llm import ChatResponse
 from gaik.software_components.llm.base import UsageCounter
-from gaik.software_components.report_synthesizer.models import ReportSection
+from gaik.software_components.report_synthesizer.models import ReportSection, ReviewEntry
 from gaik.software_components.source_normalizer.models import NormalizedSource
 from gaik.software_modules.report_writer import (
+    DEFAULT_PROOFREAD_INSTRUCTIONS,
     KnowledgeBase,
     ModelSettings,
     NormalizedSources,
@@ -165,9 +167,33 @@ def rec(monkeypatch):
                 text=rec.answer, model="fake", provider="fake", usage={"total_tokens": 5}
             )
 
+    class FakeDraftReviewer:
+        def __init__(self, config, model=None, **kwargs):
+            log("DraftReviewer", config=config, model=model, **kwargs)
+            self.client = SimpleNamespace(usage=UsageCounter())
+
+        def review(self, draft, *, reference, instructions=""):
+            log("proofread_review", draft=draft, reference=reference, instructions=instructions)
+            self.client.usage.add({"total_tokens": 11})
+            if rec.proofread_result is not None:
+                return rec.proofread_result
+            return ReviewResult(
+                text=draft.replace("Body of roof.", "Polished body of roof."),
+                applied=[
+                    Edit(
+                        search="Body of roof.",
+                        replace="Polished body of roof.",
+                        reason="Fix phrasing.",
+                    )
+                ],
+                unresolved=[],
+            )
+
+    rec.proofread_result = None
     monkeypatch.setattr(rw, "SourceNormalizer", FakeNormalizer)
     monkeypatch.setattr(rw, "KnowledgeCurator", FakeCurator)
     monkeypatch.setattr(rw, "ReportSynthesizer", FakeSynthesizer)
+    monkeypatch.setattr(rw, "DraftReviewer", FakeDraftReviewer)
     monkeypatch.setattr(rw, "create_llm_client", FakeClient)
     monkeypatch.setattr(pypandoc, "convert_file", fake_pandoc)
     return rec
@@ -684,3 +710,212 @@ def test_the_docs_name_gaik_0_12_0_for_source_precedence():
 def test_run_settings_review_strictly_by_default():
     assert RunSettings().strict_review is True
     assert RunSettings(strict_review=False).strict_review is False
+
+
+# ---------------------------------------------------------------------------
+# Proofread (Stage 4)
+# ---------------------------------------------------------------------------
+
+
+def _seed_report(workspace: Path, *, sample: str | None = SAMPLE_TEXT) -> None:
+    report = Report(
+        title="Condition assessment",
+        sections=[
+            ReportSection(id="roof", title="Roof", text="Body of roof."),
+            ReportSection(id="summary", title="Summary", text="Body of summary."),
+        ],
+        review_log=[
+            ReviewEntry(
+                section_id="roof",
+                applied=[Edit(search="a", replace="b", reason="Stage 3 edit.")],
+                unresolved=[],
+            )
+        ],
+    )
+    report.save(workspace / "report")
+    if sample is not None:
+        (workspace / "sample_report.md").write_text(sample, encoding="utf-8")
+
+
+def test_proofread_updates_sections_report_docx_and_writes_log(tmp_path, rec):
+    spec = make_spec(tmp_path)
+    spec.settings = RunSettings(
+        review_attempts=3,
+        reviewer=StepOptions(reasoning_effort="low", temperature=0.1),
+    )
+    workspace = tmp_path / "workspace"
+    _seed_report(workspace)
+    messages: list[str] = []
+
+    updated = ReportWriter(CONFIG).proofread(spec, workspace, progress_callback=messages.append)
+
+    assert rec.args("DraftReviewer") == {
+        "config": CONFIG,
+        "model": "rev-m",
+        "max_attempts": 3,
+        "chat_options": {"reasoning_effort": "low", "temperature": 0.1},
+    }
+    review_args = rec.args("proofread_review")
+    assert "## Roof\n\nBody of roof." in review_args["draft"]
+    assert set(review_args["reference"]) == {"report_rules", "format_reference"}
+    assert SAMPLE_TEXT in review_args["reference"]["format_reference"]
+    assert DEFAULT_PROOFREAD_INSTRUCTIONS in review_args["instructions"]
+    assert "Surgical edits only" in review_args["instructions"]
+    assert "Document language: Finnish." in review_args["instructions"]
+    assert "proofreading and coherence check" not in review_args["instructions"]
+
+    assert [s.text for s in updated.sections] == ["Polished body of roof.", "Body of summary."]
+    assert updated.usage == {"total_tokens": 11}
+    assert "Polished body of roof." in (workspace / "report" / "report.md").read_text("utf-8")
+    assert "Polished body of roof." in (workspace / "report" / "sections" / "01_roof.md").read_text(
+        "utf-8"
+    )
+    assert (workspace / "report" / "report.docx").is_file()
+    # Stage 3 review_log stays intact; proofread writes its own proofread_log.json.
+    assert len(Report.load(workspace / "report").review_log) == 1
+    log_data = json.loads((workspace / "report" / "proofread_log.json").read_text("utf-8"))
+    assert log_data == {
+        "applied": [
+            {
+                "search": "Body of roof.",
+                "replace": "Polished body of roof.",
+                "reason": "Fix phrasing.",
+            }
+        ],
+        "unresolved": [],
+    }
+    assert messages == [
+        "Proofreading full report",
+        "Finished proofreading: 1 edits applied, 0 unresolved",
+    ]
+
+
+def test_proofread_uses_custom_instructions_and_respects_citations_off(tmp_path, rec):
+    spec = make_spec(tmp_path, sample_report=False)
+    spec.settings = RunSettings(citations=False)
+    workspace = tmp_path / "workspace"
+    _seed_report(workspace, sample=None)
+
+    ReportWriter(CONFIG).proofread(spec, workspace, instructions="Fix only punctuation and typos.")
+
+    review_args = rec.args("proofread_review")
+    assert set(review_args["reference"]) == {"report_rules"}
+    assert "Fix only punctuation and typos." in review_args["instructions"]
+    assert DEFAULT_PROOFREAD_INSTRUCTIONS not in review_args["instructions"]
+    assert "no inline source citations" in review_args["instructions"]
+    assert "Surgical edits only" in review_args["instructions"]
+
+
+def test_proofread_rejects_altered_top_level_headings_without_corrupting_files(tmp_path, rec):
+    spec = make_spec(tmp_path)
+    workspace = tmp_path / "workspace"
+    _seed_report(workspace)
+    rec.proofread_result = ReviewResult(
+        text="# Condition assessment\n\n## Renamed Roof\n\nBody.\n\n## Summary\n\nBody.\n",
+        applied=[],
+        unresolved=[],
+    )
+
+    with pytest.raises(RuntimeError, match="altered top-level report structure"):
+        ReportWriter(CONFIG).proofread(spec, workspace)
+
+    # Original files on disk remain untouched.
+    assert "Body of roof." in (workspace / "report" / "report.md").read_text("utf-8")
+    assert not (workspace / "report" / "proofread_log.json").exists()
+
+
+def test_proofread_missing_report_raises(tmp_path, rec):
+    with pytest.raises(FileNotFoundError):
+        ReportWriter(CONFIG).proofread(make_spec(tmp_path), tmp_path / "empty")
+
+
+def test_proofread_with_real_draft_reviewer_applies_surgical_edits(tmp_path, monkeypatch):
+    """Exercise the real DraftReviewer search-and-replace loop on a multi-section report."""
+    from gaik.software_components.draft_reviewer import draft_reviewer as dr_mod
+    from gaik.software_components.draft_reviewer.draft_reviewer import EditList
+
+    monkeypatch.setattr(pypandoc, "convert_file", fake_pandoc)
+
+    class FakeParsedClient:
+        def __init__(self, _config):
+            self.usage = UsageCounter()
+
+        def chat_parsed(self, messages, *, response_format, **kwargs):
+            self.usage.add({"prompt_tokens": 100, "completion_tokens": 20, "total_tokens": 120})
+            return EditList(
+                edits=[
+                    Edit(
+                        search="The roof has a typoo in 2012.",
+                        replace="The roof has a typo in 2012.",
+                        reason="Fix spelling error.",
+                    ),
+                    Edit(
+                        search="Summary mentions Roof-Section.",
+                        replace="Summary mentions Roof.",
+                        reason="Align section naming across the report.",
+                    ),
+                ]
+            )
+
+    monkeypatch.setattr(dr_mod, "create_llm_client", FakeParsedClient)
+    workspace = tmp_path / "workspace"
+    Report(
+        title="Condition assessment",
+        sections=[
+            ReportSection(id="roof", title="Roof", text="The roof has a typoo in 2012."),
+            ReportSection(id="summary", title="Summary", text="Summary mentions Roof-Section."),
+        ],
+        review_log=[],
+    ).save(workspace / "report")
+
+    updated = ReportWriter(CONFIG).proofread(make_spec(tmp_path, sample_report=False), workspace)
+
+    assert [s.text for s in updated.sections] == [
+        "The roof has a typo in 2012.",
+        "Summary mentions Roof.",
+    ]
+    assert updated.usage == {"prompt_tokens": 100, "completion_tokens": 20, "total_tokens": 120}
+    log_data = json.loads((workspace / "report" / "proofread_log.json").read_text("utf-8"))
+    assert len(log_data["applied"]) == 2
+    assert log_data["unresolved"] == []
+
+
+def test_synthesize_clears_stale_proofread_log(tmp_path, rec):
+    spec = make_spec(tmp_path)
+    workspace = tmp_path / "workspace"
+    writer = ReportWriter(CONFIG)
+    writer.normalize(spec, workspace)
+    writer.curate(spec, workspace)
+    writer.synthesize(spec, workspace)
+    writer.proofread(spec, workspace)
+    assert (workspace / "report" / "proofread_log.json").is_file()
+
+    writer.synthesize(spec, workspace)
+    assert not (workspace / "report" / "proofread_log.json").exists()
+
+
+def test_run_curact_with_proofread_flag(tmp_path, rec):
+    report = ReportWriter(CONFIG).run(make_spec(tmp_path), tmp_path / "workspace", proofread=True)
+
+    assert rec.names() == [
+        "SourceNormalizer",
+        "normalize",
+        "to_markdown",
+        "KnowledgeCurator",
+        "curate",
+        "ReportSynthesizer",
+        "synthesize",
+        "DraftReviewer",
+        "proofread_review",
+    ]
+    assert report.sections[0].text == "Polished body of roof."
+    assert report.usage == {"total_tokens": 18}
+
+
+@pytest.mark.parametrize("kwargs", [{"proofread": True}, {"proofread_instructions": "Fix typos."}])
+def test_run_single_call_refuses_proofread_options(tmp_path, rec, kwargs):
+    with pytest.raises(ValueError, match="mode='curact' only"):
+        ReportWriter(CONFIG).run(
+            make_spec(tmp_path), tmp_path / "workspace", mode="single_call", **kwargs
+        )
+    assert rec.names() == []  # refused before any stage ran

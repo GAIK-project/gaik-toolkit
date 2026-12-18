@@ -8,6 +8,7 @@ only the later stages.
 
 from __future__ import annotations
 
+import json
 import re
 import shutil
 from collections.abc import Callable
@@ -15,10 +16,12 @@ from pathlib import Path
 from typing import Literal
 
 from gaik.observability import component_scope, module_span
+from gaik.software_components.draft_reviewer import DraftReviewer
 from gaik.software_components.input_limits import InputLimits
 from gaik.software_components.knowledge_curator import KnowledgeCurator
 from gaik.software_components.knowledge_curator.models import KnowledgeBase
 from gaik.software_components.llm import create_llm_client
+from gaik.software_components.llm.base import add_usage
 from gaik.software_components.report_synthesizer import (
     Report,
     ReportSection,
@@ -30,7 +33,12 @@ from gaik.software_components.source_material import (
 )
 from gaik.software_components.source_normalizer import NormalizedSources, SourceNormalizer
 
-from .prompts import build_single_call_prompt, single_call_system_prompt
+from .prompts import (
+    build_proofread_instructions,
+    build_proofread_reference,
+    build_single_call_prompt,
+    single_call_system_prompt,
+)
 from .spec import ReportSpec
 
 Progress = Callable[[str], None] | None
@@ -57,25 +65,41 @@ def _sample_text(spec: ReportSpec, workspace: Path) -> str | None:
 
 def _split_sections(answer: str, spec: ReportSpec) -> list[ReportSection]:
     """Split a single-call answer into one section per spec section, in spec order."""
-    head, *blocks = re.split(r"^## ", answer.strip(), flags=re.MULTILINE)
-    expected = [s.title for s in spec.sections]
+    return _split_markdown_sections(
+        answer,
+        title=spec.title,
+        expected=[(s.id, s.title) for s in spec.sections],
+        label="single-call answer",
+    )
+
+
+def _split_markdown_sections(
+    markdown: str,
+    *,
+    title: str,
+    expected: list[tuple[str, str]],
+    label: str,
+) -> list[ReportSection]:
+    """Split assembled Markdown into one ``ReportSection`` per ``(id, title)`` pair."""
+    head, *blocks = re.split(r"^## ", markdown.strip(), flags=re.MULTILINE)
+    expected_titles = [section_title for _, section_title in expected]
     found = [block.partition("\n")[0].strip() for block in blocks]
-    if found != expected:
+    if found != expected_titles:
         raise ValueError(
-            "The single-call answer must have one '## <title>' heading per section, in "
-            f"spec order. Expected {expected}, found {found}"
+            f"The {label} must have one '## <title>' heading per section, in "
+            f"spec order. Expected {expected_titles}, found {found}"
         )
-    if head.strip() != f"# {spec.title}":
+    if head.strip() != f"# {title}":
         raise ValueError(
-            f"The single-call answer must start with '# {spec.title}' and have nothing "
+            f"The {label} must start with '# {title}' and have nothing "
             f"else before the first section, found {head.strip()!r}"
         )
     sections = []
-    for section, block in zip(spec.sections, blocks, strict=True):
+    for (section_id, section_title), block in zip(expected, blocks, strict=True):
         text = block.partition("\n")[2].strip()
         if not text:
-            raise ValueError(f"The single-call answer has an empty section {section.title!r}")
-        sections.append(ReportSection(id=section.id, title=section.title, text=text))
+            raise ValueError(f"The {label} has an empty section {section_title!r}")
+        sections.append(ReportSection(id=section_id, title=section_title, text=text))
     return sections
 
 
@@ -183,7 +207,90 @@ class ReportWriter:
             progress_callback=progress_callback,
         )
         report.save(workspace / "report", docx=settings.docx)
+        (workspace / "report" / "proofread_log.json").unlink(missing_ok=True)
         return report
+
+    @module_span("ReportWriter", "proofread")
+    def proofread(
+        self,
+        spec: ReportSpec,
+        workspace: str | Path,
+        *,
+        instructions: str | None = None,
+        strict: bool = False,
+        progress_callback: Progress = None,
+    ) -> Report:
+        """Stage 4 (optional): proofread and harmonize the assembled full report via surgical
+        search-and-replace edits, keeping ``report/sections/*.md``, ``report/report.md`` and
+        ``report/report.docx`` in sync and recording edits in ``report/proofread_log.json``.
+
+        Uses ``DraftReviewer`` with ``spec.models.reviewer``, ``spec.settings.reviewer`` and
+        ``spec.settings.review_attempts``. ``instructions`` overrides the default
+        proofreading checks while keeping the surgical-edit, factual-integrity and
+        top-level-heading guardrails.
+        """
+        workspace = _workspace(workspace)
+        folder = workspace / "report"
+        report = Report.load(folder)
+        sample_path = workspace / "sample_report.md"
+        sample = (
+            sample_path.read_text(encoding="utf-8-sig")
+            if spec.sample_report is not None and sample_path.is_file()
+            else None
+        )
+        if progress_callback:
+            progress_callback("Proofreading full report")
+        reviewer = DraftReviewer(
+            self.config,
+            spec.models.reviewer,
+            max_attempts=spec.settings.review_attempts,
+            chat_options=spec.settings.reviewer.chat_kwargs(),
+        )
+        result = reviewer.review(
+            report.markdown,
+            reference=build_proofread_reference(spec, sample),
+            instructions=build_proofread_instructions(spec, instructions),
+        )
+        if strict and result.unresolved:
+            raise RuntimeError(
+                f"Full-report proofread: {len(result.unresolved)} edit(s) could not be "
+                "applied (strict=True). Run again, or pass strict=False and inspect "
+                "report/proofread_log.json."
+            )
+        try:
+            sections = _split_markdown_sections(
+                result.text,
+                title=report.title,
+                expected=[(s.id, s.title) for s in report.sections],
+                label="proofread report",
+            )
+        except ValueError as exc:
+            raise RuntimeError(f"Proofread edit altered top-level report structure: {exc}") from exc
+
+        updated = Report(
+            title=report.title,
+            sections=sections,
+            review_log=report.review_log,
+            usage=reviewer.client.usage.snapshot(),
+        )
+        updated.save(folder, docx=spec.settings.docx)
+        (folder / "proofread_log.json").write_text(
+            json.dumps(
+                {
+                    "applied": [e.model_dump() for e in result.applied],
+                    "unresolved": [e.model_dump() for e in result.unresolved],
+                },
+                indent=2,
+                ensure_ascii=False,
+            ),
+            encoding="utf-8",
+        )
+        if progress_callback:
+            progress_callback(
+                f"Finished proofreading: {len(result.applied)} edits applied, "
+                f"{len(result.unresolved)} unresolved"
+            )
+        return updated
 
     def rebuild(self, spec: ReportSpec, workspace: str | Path) -> Report:
         """Rebuild ``report/report.md`` and, if the spec asks for it, ``report/report.docx``
@@ -203,9 +310,12 @@ class ReportWriter:
         workspace: str | Path,
         *,
         mode: Literal["curact", "single_call"] = "curact",
+        proofread: bool = False,
+        proofread_instructions: str | None = None,
         progress_callback: Progress = None,
     ) -> Report:
-        """Run every stage: ``normalize``, ``curate`` and ``synthesize``.
+        """Run every stage: ``normalize``, ``curate``, ``synthesize`` and optionally
+        ``proofread`` (when ``proofread=True`` in ``curact`` mode).
 
         ``mode="single_call"`` runs ``normalize`` and then writes the whole report in one
         writer call from every normalized source, into ``single_call/``. It is the
@@ -213,10 +323,22 @@ class ReportWriter:
         """
         if mode not in ("curact", "single_call"):
             raise ValueError(f"Unknown mode {mode!r}; use 'curact' or 'single_call'")
+        if mode == "single_call" and (proofread or proofread_instructions is not None):
+            raise ValueError("proofread and proofread_instructions apply to mode='curact' only")
         sources = self.normalize(spec, workspace, progress_callback=progress_callback)
         if mode == "curact":
             self.curate(spec, workspace, progress_callback=progress_callback)
-            return self.synthesize(spec, workspace, progress_callback=progress_callback)
+            report = self.synthesize(spec, workspace, progress_callback=progress_callback)
+            if proofread:
+                proofread_report = self.proofread(
+                    spec,
+                    workspace,
+                    instructions=proofread_instructions,
+                    progress_callback=progress_callback,
+                )
+                proofread_report.usage = add_usage(report.usage, proofread_report.usage)
+                return proofread_report
+            return report
 
         workspace = Path(workspace)
         if progress_callback:
