@@ -185,16 +185,8 @@ export function useReportWriter() {
         setExamples(data.examples);
         if (typeof data.supports?.source_precedence === "boolean")
           setTakesPrecedence(data.supports.source_precedence);
-        // ?example=<id> opens an example, e.g. from the Construction Report Writing use case.
-        const id = new URLSearchParams(window.location.search).get("example");
-        if (!id) return;
-        const ex = (data.examples as ExampleInfo[]).find((e) => e.id === id);
-        if (!ex) throw new Error(`Unknown example "${id}" in the URL.`);
-        setExampleId(id);
-        return loadExample(ex);
       })
       .catch((e) => toast.error(`Loading examples failed: ${message(e)}`));
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once on mount; the URL example loads once
   }, []);
 
   // -- Spec --
@@ -317,6 +309,7 @@ export function useReportWriter() {
       }))
     )
       return;
+    setExampleId(ex.id);
     setLoadingExample(true);
     try {
       const base = `${API}/examples/${encodeURIComponent(ex.id)}`;
@@ -541,7 +534,7 @@ export function useReportWriter() {
     toast.success(`Saved ${path}`);
   }
 
-  const busy = running !== null;
+  const busy = loadingExample || running !== null;
 
   return {
     // spec
