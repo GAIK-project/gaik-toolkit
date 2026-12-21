@@ -63,13 +63,14 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 _EXAMPLES = Path("implementation_layer/examples/software_modules/report_writer")
-_STAGES = ("normalize", "curate", "synthesize", "rebuild")
+_STAGES = ("normalize", "curate", "synthesize", "proofread", "rebuild")
 _ARTIFACT = re.compile(
     r"normalized/[\w.-]+\.(md|json)|knowledge/[\w.-]+\.json|report/sections/[\w.-]+\.md"
-    r"|report/review_log\.json|report/report\.md|sample_report\.md",
+    r"|report/review_log\.json|report/proofread_log\.json|report/report\.md|sample_report\.md",
     re.ASCII,
 )
 _ARTIFACTS = TypeAdapter(dict[str, str])
+_MAX_PROOFREAD_INSTRUCTIONS = 5000
 
 
 def _errors(exc: ValidationError) -> str:
@@ -92,6 +93,12 @@ def _takes_source_precedence(spec_class) -> bool:
     before it (0.11.1) refuses a spec with the key and has the curator resolve a
     conflict from the report instructions."""
     return "source_precedence" in getattr(spec_class, "model_fields", {})
+
+
+def _proofreads(writer_class) -> bool:
+    """Whether the installed gaik's ReportWriter has the optional ``proofread`` stage. The
+    image installs gaik from PyPI, and the releases before it (0.16.0 and older) lack it."""
+    return callable(getattr(writer_class, "proofread", None))
 
 
 def _examples_root() -> Path:
@@ -178,8 +185,9 @@ def _result(stage: str, workspace: Path, result) -> dict:
 
 @router.get("/examples")
 async def list_examples():
-    """Every example folder with a report_spec.json, with its files, and which spec keys
-    of newer gaik releases the installed one takes (``supports``)."""
+    """Every example folder with a report_spec.json, with its files, and which features
+    of newer gaik releases the installed one has (``supports``): the ``source_precedence``
+    spec key and the ``proofread`` stage."""
     examples = []
     for example_id in _example_ids():
         spec = _example(example_id)
@@ -200,9 +208,13 @@ async def list_examples():
                 "web_research": _example_web_research(example_id),
             }
         )
+    writer_class, spec_class = _gaik()
     return {
         "examples": examples,
-        "supports": {"source_precedence": _takes_source_precedence(_gaik()[1])},
+        "supports": {
+            "source_precedence": _takes_source_precedence(spec_class),
+            "proofread": _proofreads(writer_class),
+        },
     }
 
 
@@ -250,6 +262,7 @@ async def run_stage(
     files: list[UploadFile] = File([]),
     sample_report: UploadFile | None = File(None),
     web_research: str | None = Form(None),
+    proofread_instructions: str | None = Form(None),
 ):
     """Run one stage in a fresh workspace. Returns a Server-Sent Events stream.
 
@@ -257,6 +270,9 @@ async def run_stage(
     ``domains``, ``output_language``, ``search_language`` and ``source_class`` (``primary``
     or ``secondary``, the default). The stage then also searches those domains and adds the
     findings to ``normalized/`` as one more source of that class, a Markdown document.
+
+    ``proofread_instructions`` (proofread only, optional): custom proofreading instructions
+    replacing the default checks while keeping surgical-edit and heading guardrails.
 
     Events:
         ``progress``  {"message": str}  — one per progress message of the stage
@@ -266,6 +282,8 @@ async def run_stage(
     if stage not in _STAGES:
         raise HTTPException(400, f"Unknown stage {stage!r}; use one of {', '.join(_STAGES)}")
     writer_class, spec_class = _gaik()
+    if stage == "proofread" and not _proofreads(writer_class):
+        raise HTTPException(400, "The installed gaik has no proofread stage")
     try:
         parsed = spec_class.model_validate_json(spec)
     except ValidationError as exc:
@@ -300,6 +318,7 @@ async def run_stage(
     elif files or sample_report:
         raise HTTPException(400, f"Upload files only for normalize, not for {stage}")
     web = _web_request(web_research, stage)
+    proofread_text = _proofread_instructions_request(proofread_instructions, stage)
 
     config = get_api_config()
     tmp = Path(tempfile.mkdtemp(prefix="report_writer_v2_"))
@@ -349,6 +368,13 @@ async def run_stage(
             writer = writer_class(config)
             if stage == "rebuild":
                 result = writer.rebuild(report_spec, workspace)
+            elif stage == "proofread":
+                result = writer.proofread(
+                    report_spec,
+                    workspace,
+                    instructions=proofread_text,
+                    progress_callback=progress,
+                )
             else:
                 result = getattr(writer, stage)(report_spec, workspace, progress_callback=progress)
             if web is not None:
@@ -608,3 +634,23 @@ def _add_web_source(config, web: dict, workspace: Path, result, progress) -> Non
         f"Web search: {len(found.findings)} findings from {len(found.sources)} pages, "
         f"saved as {name}"
     )
+
+
+# ---------------------------------------------------------------------------
+# Full-report proofreading: optional Stage 4
+# ---------------------------------------------------------------------------
+
+
+def _proofread_instructions_request(raw: str | None, stage: str) -> str | None:
+    """Validate optional ``proofread_instructions``: allowed only on ``proofread``."""
+    if not isinstance(raw, str) or not raw.strip():
+        return None
+    if stage != "proofread":
+        raise HTTPException(400, f"Proofread instructions run with proofread, not with {stage}")
+    text = raw.strip()
+    if len(text) > _MAX_PROOFREAD_INSTRUCTIONS:
+        raise HTTPException(
+            400,
+            f"Proofread instructions must be at most {_MAX_PROOFREAD_INSTRUCTIONS} characters",
+        )
+    return text

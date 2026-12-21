@@ -139,3 +139,78 @@ def build_single_call_prompt(
         "for content."
     )
     return "\n\n".join(parts)
+
+
+# ---------------------------------------------------------------------------
+# Full-report proofreading pass
+# ---------------------------------------------------------------------------
+
+DEFAULT_PROOFREAD_INSTRUCTIONS = """\
+(a) Formatting and proofreading:
+- Fix typos, spelling, grammar, punctuation, broken words and clearly awkward phrasing.
+- Fix obvious Markdown defects: broken subheadings, malformed bullet or numbered lists, \
+broken tables, unbalanced bold/italic markers or code fences, stray template or prompt \
+artifacts, and any duplicated section heading inside a section body.
+
+(b) Whole-report coherence and section fit:
+- Harmonize terminology, entity naming, tense, voice, capitalization, units and list \
+formatting across sections so the report reads as one cohesive document.
+- Smooth obvious cross-section seams, awkward transitions or verbatim repetition where \
+one section repeats another unnecessarily, without dropping substantive findings.
+- Ensure summary and recommendation sections use consistent names and terms with the \
+technical sections they reference."""
+
+
+def build_proofread_instructions(spec: ReportSpec, instructions: str | None = None) -> str:
+    """Build the ``DraftReviewer`` check instructions for a full-report proofread.
+
+    User-supplied ``instructions`` replace :data:`DEFAULT_PROOFREAD_INSTRUCTIONS` while
+    the surgical-editing, factual-integrity and top-level-structure guardrails always stay
+    in place.
+    """
+    body = (instructions or "").strip() or DEFAULT_PROOFREAD_INSTRUCTIONS
+    citation_rule = (
+        "Keep existing source citations consistent with the report rules in report_rules."
+        if spec.settings.citations
+        else "Ensure no inline source citations, file names or page references remain."
+    )
+    return (
+        f"Document language: {spec.language}.\n\n"
+        f"{body}\n\n"
+        "Allowed and disallowed operations:\n"
+        "- Surgical edits only: never rewrite full sections or whole paragraphs; change "
+        "only the specific phrase, sentence or Markdown syntax needed.\n"
+        "- Do not invent, add or infer facts, numbers, dates, names or conclusions, and "
+        "do not alter verified figures, dates or source attributions.\n"
+        "- Preserve every (missing: <item>) marker and every Unresolved: conflict marker.\n"
+        f"- {citation_rule}\n"
+        "- Do not add, remove, rename or reorder the document title (`# ...`) or any "
+        "top-level section heading (`## ...`), and do not leave a section empty.\n"
+        "- Include enough surrounding words in each 'search' (typically 1-2 sentences or "
+        "the nearest heading) so it matches letter-for-letter exactly once in the document."
+    )
+
+
+def build_proofread_reference(spec: ReportSpec, sample_report: str | None = None) -> dict[str, str]:
+    """Return the reference blocks passed to ``DraftReviewer`` for a full-report proofread."""
+    section_lines = []
+    for i, section in enumerate(spec.sections, start=1):
+        line = f"{i}. ## {section.title} (id: {section.id})"
+        if section.instructions.strip():
+            line += f"\n   Instructions: {section.instructions.strip()}"
+        section_lines.append(line)
+
+    rules = [
+        f"Report title: {spec.title}",
+        f"Language: {spec.language}",
+        f"Citations enabled: {'yes' if spec.settings.citations else 'no'}",
+        f"Report instructions:\n{spec.instructions.strip() or '(none)'}",
+        "Sections (in exact order):\n" + "\n".join(section_lines),
+    ]
+    reference: dict[str, str] = {"report_rules": "\n\n".join(rules)}
+    if sample_report and sample_report.strip():
+        reference["format_reference"] = (
+            "Format, length and tone reference only — contributes ZERO content:\n\n"
+            + sample_report.strip()
+        )
+    return reference

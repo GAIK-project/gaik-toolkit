@@ -401,8 +401,20 @@ export function ReportWriterCreateSection({ rw }: { rw: ReportWriter }) {
               sections, not the writing order.
             </p>
 
+            {rw.proofreads && (
+              <p>
+                <strong>Stage 4: Proofread (optional).</strong> Enable it in the
+                stepper to run a final pass over the assembled report with
+                editable instructions. It checks Markdown formatting, typos and
+                cross-section coherence using surgical search-and-replace edits
+                only (never full rewrites), keeps section files and{" "}
+                <code>report.docx</code> in sync and records every edit in{" "}
+                <code>proofread_log.json</code>.
+              </p>
+            )}
+
             <p>
-              <strong>Running.</strong> <em>Run all</em> does the three stages
+              <strong>Running.</strong> <em>Run all</em> does the enabled stages
               in turn. You can also run one stage at a time once its inputs
               exist, and cancel a run. Progress and the token usage of each
               stage are shown as it goes.
@@ -492,6 +504,9 @@ export function ReportWriterCreateSection({ rw }: { rw: ReportWriter }) {
               ready={rw.ready}
               progress={rw.progress}
               error={rw.error}
+              proofread={rw.proofread}
+              proofreads={rw.proofreads}
+              onProofreadChange={rw.setProofread}
               onRun={rw.run}
               onStop={rw.stop}
               stacked

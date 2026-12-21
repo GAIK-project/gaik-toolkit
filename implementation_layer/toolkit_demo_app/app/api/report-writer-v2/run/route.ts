@@ -67,6 +67,10 @@ export async function POST(request: NextRequest) {
   // The optional web search, checked by checkRunForm: normalize only, one text field.
   const web = form.get("web_research");
   if (typeof web === "string") fwd.append("web_research", web);
+  // Optional custom proofreading instructions: proofread stage only.
+  const proofreadInstructions = form.get("proofread_instructions");
+  if (typeof proofreadInstructions === "string")
+    fwd.append("proofread_instructions", proofreadInstructions);
 
   return forwardReportRun("/report-writer-v2/run", fwd, staff, async (usage) => {
     if (!userId || !usage.sawResult) return;

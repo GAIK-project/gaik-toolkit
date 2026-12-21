@@ -78,3 +78,6 @@ To see the knowledge files at work, delete or change a fact unit in
 `output/<EXAMPLE>/knowledge/`, set `MODE = "resume"` and run again: only the report is
 rewritten. To change the report text without any model call, edit
 `report/sections/*.md` and call `ReportWriter(config).rebuild(spec, "output/<EXAMPLE>")`.
+To polish the finished report, call `ReportWriter(config).proofread(spec, "output/<EXAMPLE>")`: one
+reviewer pass over the whole report that makes surgical typo, Markdown and consistency edits and
+lists them in `report/proofread_log.json`.
