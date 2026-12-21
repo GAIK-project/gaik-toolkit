@@ -582,7 +582,7 @@ The wizard references existing GAIK evaluation frameworks by name:
 |-----------|---------|
 | `transcription_eval` | WER, CER, Spelling Error Rate for audio-to-text pipelines |
 | `extraction_eval` | Precision, recall, F1 for exact and semantic field matching |
-| `translation_eval` | BLEU, chrF, TER, Cosine Similarity for translation quality |
+| `translation_eval` | LLM-judge error points, BLEU, chrF and TER for translation quality |
 | `RAG_eval` | Token recall, MRR, rank-weighted coverage for retrieval quality |
 | `report_writing_eval` | LLM-as-judge with issue-based scoring for generated reports |
 

@@ -1,0 +1,17 @@
+that it’s becoming much more common in the field, even for things like root canal treatment, where you also need a 3D view of the area. And it’s really good to hear that you might even be able to get the dose down to that of a PTG image if you use a small field of view or one of those low-dose programs, which fortunately are widely available nowadays. When you hear that it’s a day’s worth of background radiation, it’s pretty easy to justify taking an image if you suspect something’s going on. So maybe it’s not something to be too afraid of, compared with, say, a whole-body CT scan.
+
+Yes, yes, exactly. If there’s a clear benefit from the image, then the dental X-ray is justified. The additional risk that a single image poses to an individual is very, very small.
+
+Then we could go through the radiation protection training requirements for clinicians and oral healthcare professionals. We won’t go into the requirements for physicians here. Let’s start with general dentists. What’s the current requirement?
+
+General dentists should complete twenty hours of continuing education in every five-year period. So basically, if you look back five years at any given point, there should be twenty hours.
+
+Right, and it doesn’t matter how it’s spread out over those five years. It can be one big block or—
+
+Yes, it can be one big block or spread out a bit more. Then there are dental hygienists and dental assistants, who often take the images under a dentist’s instructions or on a dentist’s order. The starting point, of course, is that they have the right basic training as well as training on the equipment, so they know, as we say, which buttons to press on that particular machine. On top of that, they have the same twenty-hour requirement. And then, looking at the specialists, the requirement for dental radiologists is forty hours, so it’s a bit more for them.
+
+What if the practice has a separate CBCT unit? Does that add any requirements for radiation safety training?
+
+Not under the law anymore, as such. In the past, there were specific courses that both the people operating the equipment and the clinician responsible for the procedures had to take. That’s the person responsible for the CBCT scans, for deciding whether they’re justified, and so on. Nowadays, the law no longer requires a specific course, but in practice, the regular continuing education in radiation safety does need to cover CBCT-related topics as well. And it’s up to the practice operator to make sure their staff are competent not only in using the equipment, but also in assessing the clinical need for a scan, interpreting the images, and so on.
+
+I’ll jump back a bit. We talked about radiation doses at the beginning, and I’ve been thinking about that,

@@ -1,279 +1,159 @@
 ---
 title: Translation Evaluation
-description: Translation quality assessment comparing AI models with BLEU, chrF, TER and cosine similarity against HY reference texts (authorship unconfirmed), and with blind LLM-judge error annotation (MQM) that does not depend on the reference.
+description: How well current OpenAI, Anthropic and Google models translate Finnish dental video transcripts into English, scored with AI-judge error points, BLEU, chrF and TER.
 ---
+This evaluation measures how well AI models translate domain-specific speech. The use case is Finnish dental education videos, which need to be translated into English and Swedish. Finnish is a resource-constrained language, and dental terminology makes accurate translation harder still. This evaluation covers **Finnish to English** only, as no Swedish data is available. It uses standard evaluation metrics to compare state-of-the-art models from OpenAI, Anthropic and Google.
 
-## The Problem
+**Result:** GPT-6.2 Astra and GPT-6.2 Sol translate best and are tied with each other. Both make clearly fewer errors than the Claude and Gemini models tested. The findings come from AI judges and have not yet been checked by a person.
 
-When AI systems transcribe and translate domain-specific spoken content — such as technical lectures, medical consultations, or training videos — the translation step introduces quality risks that are distinct from transcription errors. A translation can be fluent and grammatically correct while still using wrong terminology, losing key meaning, or rendering proper nouns incorrectly. Without systematic evaluation, these failures are hard to detect and even harder to compare across different translation approaches.
+## 1. What was tested
 
-Key challenges include:
-- **Domain terminology** — specialized fields (medical, legal, engineering) use precise vocabulary that general-purpose translation models frequently get wrong or approximate
-- **Proper noun accuracy** — speaker names, product brands, and institution names are often garbled by AI translation
-- **Structural divergence** — Finnish–English word-order differences can penalize exact-match metrics even when meaning is preserved
-- **Compound word handling** — morphologically complex languages form multi-part technical terms that AI models split or merge inconsistently
-- **Fluency vs accuracy trade-off** — a translation can read naturally in the target language while still departing from the reference wording in ways that matter for technical accuracy
+**Data.** 20 clips of Finnish dental education speech from the University of Helsinki, translated from corrected Finnish transcripts. This tests translation only, not speech recognition. Both sets are published in this folder and are always reported separately.
 
----
+| Set | Clips | English reference translation | Published here |
+|-----|------:|-------------------------------|----------------|
+| A | 10 | Annotated by people | Yes, in [`data/set_a/`](https://github.com/GAIK-project/gaik-toolkit/tree/main/evaluation_layer/eval_methods/translation_eval/data/set_a) |
+| B | 10 newer | Drafted by the Helsinki-NLP `opus-mt-tc-big-fi-en` model, then lightly edited by Finnish dental students | Yes, in [`data/set_b/`](https://github.com/GAIK-project/gaik-toolkit/tree/main/evaluation_layer/eval_methods/translation_eval/data/set_b) |
 
-## How We Evaluate
+**Models.** `gpt-6.2-astra`, `gpt-6.2-sol`, `claude-opus-5-5`, `claude-sonnet-5-5`, `gemini-4-argon` and `gemini-4-carbon`. Each translated every clip of both sets once, with the provider's default settings and the [same short prompt](https://github.com/GAIK-project/gaik-toolkit/blob/main/evaluation_layer/eval_methods/translation_eval/prompts/translate.system.txt). The prompt given to the Claude and Gemini models had two extra lines about output fields, which they ignored.
 
-Translation quality is measured two ways. Four reference-based metrics compare each AI-generated translation against HY's reference texts (authorship unconfirmed), and blind LLM judges annotate errors against the Finnish source without seeing the reference. The figure below shows the reference-based pipeline.
+## 2. Metrics
 
-```mermaid
-graph LR
-  A[/"Reference Text\nTranslation"/] --> C["Text Cleaning\n(spacy lemmatization)"]
-  B[/"AI Translation\nOutput"/] --> C
-  C --> D["BLEU\nn-gram overlap"]
-  C --> E["chrF\ncharacter n-gram F-score"]
-  C --> F["TER\nedit rate"]
-  B --> G["Cosine Similarity\nembedding-based\nsemantic match"]
-  A --> G
+The main metric is **error points**: AI judges read the Finnish source and mark the errors in a translation. BLEU, chrF and TER compare a translation with a reference translation and are reported as background (section 4).
 
-  style A fill:#dbeafe
-  style B fill:#dbeafe
-  style C fill:#fefce8
-  style D fill:#dcfce7
-  style E fill:#dcfce7
-  style F fill:#dcfce7
-  style G fill:#dcfce7
-```
+| Metric | Technical meaning | Business meaning | Better |
+|--------|-------------------|------------------|--------|
+| **Error points** | (10 × critical + 5 × major + 1 × minor errors) per 100 Finnish words | How much needs correcting, weighted by how serious it is | Lower |
+| **Major errors per clip** | Errors marked major or critical, per clip of about 400 Finnish words | Mistakes that could mislead a student | Lower |
+| **Terminology errors** | Errors in the terminology category, per 100 Finnish words | Wrong dental terms that a clinician would notice | Lower |
+| BLEU | Overlap of 1 to 4 word sequences with the reference, with a penalty for short output | How closely the wording follows the reference | Higher |
+| chrF | F-score of character sequences shared with the reference, weighting recall (β = 2) | The same, but more tolerant of word forms and spelling | Higher |
+| TER | Insertions, deletions, substitutions and shifts needed to reach the reference, divided by its length | Editing effort needed to match that particular reference | Lower |
 
-### Metrics Overview
+**Severity.** *Critical* misleads the reader or makes a passage unusable. *Major* changes the meaning or uses a clearly wrong term. *Minor* is a small inaccuracy or awkwardness that does not change the meaning.
 
-| Metric | Measures | Better when |
-|--------|----------|------------|
-| **BLEU** | N-gram phrase overlap between hypothesis and reference | Higher |
-| **chrF** | Character n-gram F-score — handles morphological variation | Higher |
-| **TER** | Edit operations needed to transform hypothesis to reference | Lower |
-| **Cosine Similarity** | Semantic closeness via transformer embeddings | Higher |
-| **MQM error points** | Errors per 100 source words found by two blind LLM judges, weighted by severity (critical 10, major 5, minor 1); no reference needed | Lower |
+**Judges.** GPT-6.2 Astra, Claude Opus 5.5 and Gemini 4 Argon. Each sees only the Finnish source and one English text, without the model's name. A judge never scores a model from its own provider, so each model has two judges. The [judge prompt](https://github.com/GAIK-project/gaik-toolkit/blob/main/evaluation_layer/eval_methods/translation_eval/prompts/README.md) is published.
 
-### Text Normalization
+**Making judges comparable.** The GPT judge marks far more errors than the other two. Each judge's strictness is estimated from the texts that judges share, and its rates are divided by that factor (2.6 to 2.7 for GPT, about 0.6 for Claude and Gemini). This applies to all three error metrics.
 
-Before computing BLEU, chrF, and TER, both the reference and hypothesis texts are lemmatized using spacy's English pipeline: alphabetic tokens only, reduced to their base form. This normalizes inflectional variation (e.g. "running" → "run") so that morphological differences between reference and hypothesis do not unfairly penalize semantically correct translations.
-
-Cosine Similarity is computed on the raw (non-lemmatized) texts to preserve semantic nuance in the embedding space.
-
-### Metric Interpretation
-
-**BLEU** rewards translations that use the same phrases as the reference. It is strict — paraphrases score lower even if correct. Smoothing is applied to handle short texts.
-
-**chrF** operates at the character level and is more forgiving of morphological variation and partial word matches. Particularly useful for morphologically rich source languages like Finnish.
-
-**TER** directly models post-editing effort: a TER of 50% means that 50% of the reference words need to be edited (inserted, deleted, substituted, or shifted). Lower TER means less correction work.
-
-**Cosine Similarity** captures meaning preservation independent of exact wording. A translation can score low on BLEU but high on Cosine Similarity if it correctly paraphrases the reference.
-
----
-
-## Benchmarking Results
-
-**GPT-6 Astra translates best.** Two blind LLM judges found the fewest errors in it on both clip sets, and HY’s references scored worse than every current model.
-
-![Best translation model: errors per 100 source words, sets A and B](/images/translation-best-model.svg)
-
-### Which model is best? A 20-clip evaluation with blind judges
-
-Eleven current models (three runs each) were tested against six outputs committed by the University of Helsinki (HY) team and HY’s reference text, on all 20 HY clips of Finnish dental-education speech. The clips form two sets that are never pooled: **set A** (10 historical clips with HY reference texts of unconfirmed authorship, used for the ranking) and **set B** (10 newer clips, used only to check that the order holds, because its reference resembles one machine-translation system's output). Every text was scored by two blind LLM judges (Claude Opus 5.5 and Gemini 3.1 Pro) that read only the Finnish source and one candidate, and by BLEU, chrF, TER and embedding cosine. The Finnish input is HY's corrected transcript, so this tests translation only.
-
-![MQM error points per 100 source words by model, sets A and B](/images/translation-mqm-by-model.svg)
-
-MQM points per 100 source words, lower is better, both judges on one scale:
-
-| Model | Set A | Set B |
-|-------|------:|------:|
-| **GPT-6 Astra** | **0.3** | **0.6** |
-| GPT-6 Sol | 0.8 | 1.4 |
-| Claude Opus 5.5 | 1.2 | 2.2 |
-| GPT-6 Luna | 1.5 | 1.9 |
-| GPT-5.5 | 2.0 | 2.9 |
-| Gemini 3.1 Pro | 2.2 | 2.1 |
-| Gemini 3.5 Flash | 3.0 | 2.1 |
-| GPT-4.1 | 2.2 | 3.1 |
-| GPT-5.4 mini | 4.8 | 5.2 |
-| GPT-4o | 4.5 | 7.4 |
-| **HY reference text** | **7.9** | **15.2** |
-| HY: OpusBig / Opus (Helsinki-NLP) | 23.5 / 26.4 | 26.5 / 33.7 |
-
-Claude and Gemini models were scored by the other vendor's judge only (a judge never scores its own vendor), then converted to the common scale with the ratio fitted on the 12 candidates both judges scored.
-
-![Rank by the judges versus chrF, BLEU and cosine, set A](/images/translation-metric-disagreement.svg)
-
-### The toolkit scripts on all 15 model folders
-
-The reference-based scores of `translation_evaluation.py` (means over the 10 set A clips), next to the judges' error rate, sorted by the judges' error rate:
-
-| Model | MQM points per 100 source words | BLEU ↑ | chrF ↑ | TER ↓ | Cosine ↑ |
-|-------|------:|------:|------:|------:|------:|
-| GPT-6 Astra | **0.3** | 30.4 | 69.3 | 60.9 | 93.1 |
-| GPT-6 Sol | **0.8** | 29.3 | 66.8 | 58.7 | 93.0 |
-| Claude-Opus-5.5 | **1.2** | 35.8 | 72.1 | 53.8 | 93.9 |
-| GPT-6 Luna | **1.5** | 29.9 | 68.0 | 59.0 | 92.8 |
-| GPT-5.5 | **2.0** | 33.6 | 72.2 | 57.2 | 93.7 |
-| GPT-4.1 | **2.2** | 39.6 | 73.4 | 50.4 | 95.3 |
-| Gemini-3.1-Pro | **2.2** | 35.9 | 73.4 | 56.8 | 94.6 |
-| Claude-Sonnet-5.5 | **2.8** | 36.5 | 72.0 | 53.9 | 94.3 |
-| Gemini-3.5-Flash | **3.0** | 36.8 | 73.0 | 53.0 | 94.9 |
-| GPT-4o | **4.5** | 38.6 | 69.8 | 46.1 | 93.7 |
-| GPT-5.4-mini | **4.8** | 34.8 | 72.4 | 56.3 | 94.4 |
-| QAdental app, older translation (folder `gpt-5.1`) | **8.0** | 33.4 | 68.8 | 53.9 | 93.8 |
-| OpusBig, Opus-MT big (older sample) | **23.1** | 28.0 | 66.5 | 62.8 | 92.6 |
-| Opus-MT (older sample) | **26.8** | 26.2 | 64.1 | 65.4 | 90.6 |
-| T5 (older sample) | **53.5** | 11.6 | 50.7 | 91.5 | 60.0 |
-
-The reference-based columns do not follow the judges' order. The QAdental app's older translation has about as many judged errors as HY's own reference text (7.9).
-
-### Key Findings
-
-- **GPT-6 Astra translated best on both sets and with both judges**, clearly ahead of every model run here; its lead over HY's committed GPT-5.6-sol file is borderline (0.3 points)
-- **Reference-based metrics ranked the models almost unrelated to the judges on set A and in reverse on set B** (Spearman agreement -0.16 to -0.27 and -0.55 to -0.70; 1 means the same order), so BLEU, chrF or cosine alone would have picked a different, worse model
-- **HY’s reference is not a verified gold standard** — the judges score it at 7.9 and 15.2 error points, above every current LLM; one set A reference is incomplete, and set B's reference is close to OpusBig's output, so OpusBig ranks first on set B by BLEU (68) while the judges rank it near the bottom
-- **The Helsinki-NLP models make more than ten times as many errors as the top four LLMs** (23-34 points against 0.3-1.4)
-- **Limits** — the judges are LLMs and no human has checked their annotations; differences of a few tenths of a point between the top models are within judge noise
-
-### How the judging works
-
-```mermaid
-flowchart LR
-  S["Finnish source text<br/>(HY's corrected transcript)"] --> T["11 models translate<br/>same prompt, 3 runs each"]
-  T --> J
-  H["HY's six tool outputs,<br/>older sample systems,<br/>HY's reference text"] --> J
-  S --> J["Blind LLM judge<br/>sees only the source and ONE text<br/>Claude Opus 5.5 or Gemini 3.1 Pro"]
-  J --> M["List of errors:<br/>category, severity, quoted spans"]
-  M --> P["Points per 100 source words<br/>10 critical, 5 major, 1 minor"]
-  P --> C["Common scale, 95 % interval over clips"]
-  C --> G["Charts drawn by a script<br/>from the result files"]
-```
-
-- **The judge is blind.** Each call gets the Finnish source and one text labelled only "Candidate translation": no model name, no vendor, and no hint that a human reference or other candidates exist. HY's reference text goes through the same call as any model.
-- **What the judge returns.** Every error with an MQM category (mistranslation, omission, addition, untranslated, terminology, names, grammar, unnatural phrasing, register), a severity, the exact words in the candidate and in the Finnish, and a suggested fix. Quoted target spans are checked against the candidate: 8,592 of 8,595 were found (99.97 %); the three missing spans remain flagged for review. Points are 10 for a critical, 5 for a major and 1 for a minor error, divided by the Finnish word count times 100.
-- **Two vendors, never their own.** Claude judges everything except Claude models and Gemini judges everything except Gemini models, so a model is never graded by its own vendor. The Gemini judge is about 1.2 times stricter, so scores are put on the Claude judge's scale with one ratio fitted on the 12 candidates both judges scored.
-- **Repeats and uncertainty.** Every fresh translation was run three times. Most candidates were judged on the first run; GPT-6 Astra, GPT-4o and the two Claude arms also have repeat-2/3 judgements. The unit is the clip. The 95 % intervals resample the clips 5,000 times with the fitted judge ratio held fixed; they do not measure judge correctness or uncertainty in the scale conversion.
-- **The charts are not AI-generated pictures.** A Python script writes plain SVG from the committed result files, so every bar is a number in a file and the pictures can be redrawn without an image model. The three charts are the best-model bar chart, the per-judge chart with intervals and the rank comparison against the reference-based metrics.
-- **Where the code is.** The full pipeline (translation runs, judge prompt, scoring, chart script and a checklist for a human to verify the judges' annotations) is in the project's private evaluation repository, folder `qadental-translation-multiclip`.
-
-### The exact judge prompt
-
-The [mqm-v1 prompt and worked example](https://github.com/GAIK-project/gaik-toolkit/blob/main/evaluation_layer/eval_methods/translation_eval/prompts/README.md) publish the exact
-[system rubric](https://github.com/GAIK-project/gaik-toolkit/blob/main/evaluation_layer/eval_methods/translation_eval/prompts/mqm-v1.system.txt), [user template](https://github.com/GAIK-project/gaik-toolkit/blob/main/evaluation_layer/eval_methods/translation_eval/prompts/mqm-v1.user.txt)
-and [JSON response schema](https://github.com/GAIK-project/gaik-toolkit/blob/main/evaluation_layer/eval_methods/translation_eval/prompts/mqm-v1.schema.json) used in this benchmark.
-The prompt asks for sentence-by-sentence error annotation, accepts faithful
-paraphrases and smoothing spoken fillers, and separates adequacy from fluency.
-The scorer computes the chart value from error severities; those two 0–100
-ratings do not set the ranking. A missing quoted span is flagged for review and
-still contributes to the saved score.
-
-The benchmark calls Claude and Gemini directly with this MQM contract. The
-toolkit's [LLMJudge](https://github.com/GAIK-project/gaik-toolkit/blob/main/guidance_layer/docs/software_components/llm_judge.md)
-validates structured extraction fields with a different rubric and output
-schema. Reproducing the translation scores needs this MQM prompt and scoring,
-with an adapter if using that component.
-
----
-
-## Error Classification
-
-### Domain Terminology Errors
-
-**Problem**: General-purpose translation models frequently mistranslate or approximate domain-specific terms. Finnish dental terminology is converted to phonetically similar but semantically wrong English words.
-
-**Impact**: Critical content errors that would mislead professional readers and require correction before any practical use.
-
-### Proper Noun Degradation
-
-**Problem**: Speaker names, product brands, and institution names are garbled or phonetically approximated rather than preserved.
-
-**Impact**: Attribution and traceability are broken; errors are especially noticeable to people who know the original source material.
-
-### Word-Order Divergence
-
-**Problem**: Finnish syntax differs structurally from English, causing translated output to reorder phrases in ways that differ from the reference even when meaning is preserved.
-
-**Impact**: Increases TER and reduces BLEU scores even for semantically correct translations — metrics may underestimate quality for structure-divergent language pairs.
-
-### Compound Word Inconsistency
-
-**Problem**: Finnish medical compounds (e.g. "periimplantiitti") are split, merged, or hyphenated inconsistently across different translation systems.
-
-**Impact**: BLEU and chrF penalties even when the underlying meaning is correct; inconsistency makes downstream NLP processing less reliable.
-
----
-
-## Real-World Applications
-
-Translation evaluation supports the following GAIK workflows:
-
-- **Domain-specific video transcription and translation** — quality assessment before publishing multilingual subtitles or transcripts for educational or professional content
-- **Dental and medical lecture localization** — evaluating Finnish-to-English (or other language pair) translation of specialist recordings as part of knowledge distribution workflows
-- **Translation model selection** — benchmarking general-purpose vs. domain-adapted models to choose the right tool for a given domain before production deployment
-
----
-
-## Quality Considerations
-
-**Use multiple metrics together, and do not let the reference-based ones decide alone** — no single metric tells the full story. In the 20-clip evaluation the reference-based metrics ranked the models almost unrelated to the judges on one set and in reverse on the other.
-
-**Model generation matters more than domain adaptation** — in the 20-clip evaluation the current LLMs made more than ten times fewer errors than the Helsinki-NLP translation models on dental speech, and the newest GPT-6 models led. Terminology injection can still help with names and specialist terms, but choose the model on judged quality, not on distance to a reference.
-
-**TER reflects real editing effort** — if post-editing by human translators is part of your workflow, TER is the most actionable metric: it directly estimates the number of corrections needed per document.
-
-**Cosine Similarity depends on the embedding model** — scores reflect semantic similarity as measured by the chosen transformer. For highly specialized domains, consider using a domain-adapted or multilingual embedding model for more reliable results.
-
-**Reference quality caps reference-based evaluation** — BLEU, chrF, TER and cosine assume the reference is the gold standard. In this data the judges scored the reference at 7.9 and 15.2 error points per 100 words, above every current LLM, one reference was incomplete, and another set's reference resembled one machine-translation system's output. Check each reference, and add reference-free judging before ranking models.
-
----
-
-## Getting Started
-
-The figure below shows the complete evaluation workflow from data preparation to results.
+### How a translation is scored
 
 ```mermaid
 graph TD
-  subgraph "Prepare Data"
-    A[/"Reference Text\nTranslations"/]
-    B[/"AI Translation\nOutputs"/]
-  end
-
-  subgraph "Evaluate"
-    C["evaluate_standalone.py\n(single file pair)"]
-    D["translation_evaluation.py\n(multiple models × files)"]
-  end
-
-  subgraph "Results"
-    E["Console Report\n(BLEU, chrF, TER, Cosine)"]
-    F[/"results.csv\nresults.txt"/]
-    G["generate_metrics_plot.py"]
-    H[/"translation_metrics_plot.png"/]
-  end
-
-  A --> C
-  B --> C
-  C --> E
-
-  A --> D
-  B --> D
-  D --> F
-  F --> G
-  G --> H
-
-  style A fill:#dbeafe
-  style B fill:#dbeafe
-  style C fill:#f5f3ff
-  style D fill:#f5f3ff
-  style E fill:#dcfce7
-  style F fill:#dcfce7
-  style G fill:#f5f3ff
-  style H fill:#dcfce7
+  S[/"Finnish transcript"/] --> M["Model translates"]
+  M --> T[/"English translation"/]
+  S --> J["Two AI judges mark errors"]
+  T --> J
+  J --> P["Error points, adjusted for judge strictness"]
+  T --> R["BLEU, chrF, TER"]
+  G[/"Reference translation"/] --> R
 ```
 
-To run the evaluation on the provided sample data:
+## 3. Results
 
-1. Navigate to `evaluation_layer/eval_methods/translation_eval/`
-2. Install dependencies: `pip install -r requirements.txt && python -m spacy download en_core_web_sm`
-3. Run `python src/evaluate_standalone.py` — evaluates all 10 sample file pairs of the legacy sample folder and prints a metrics report with averages
-4. To evaluate multiple models, place outputs under `data/translation_results/<model_name>/` and run `python src/translation_evaluation.py`
-5. After batch evaluation, run `python src/generate_metrics_plot.py` to generate the comparison chart
-6. Review results in `evaluation_results/results.csv` and `evaluation_results/translation_metrics_plot.png`
+### 3.1 Translation quality
 
-For technical details, scripts, and sample data, visit the [GAIK GitHub repository](https://github.com/GAIK-project/gaik-toolkit/tree/main/evaluation_layer/eval_methods/translation_eval).
+Error points with a 95 % interval over clips. Lower is better.
+
+| Model | Error points, set A | Error points, set B | Major errors per clip (A / B) | Terminology errors (A / B) |
+|-------|--------------------:|--------------------:|------------------------------:|---------------------------:|
+| **GPT-6.2 Astra** | **0.68** (0.26–1.13) | **0.58** (0.36–0.80) | 0.2 / 0.2 | 0.06 / 0.08 |
+| **GPT-6.2 Sol** | **0.65** (0.33–1.03) | **0.85** (0.46–1.31) | 0.2 / 0.3 | 0.07 / 0.23 |
+| Claude Opus 5.5 | 1.96 (1.42–2.60) | 1.86 (1.18–2.68) | 0.8 / 0.9 | 0.10 / 0.34 |
+| Gemini 4 Carbon | 2.02 (1.50–2.50) | 2.32 (1.73–2.92) | 0.6 / 0.8 | 0.18 / 0.32 |
+| Gemini 4 Argon | 2.57 (1.86–3.37) | 2.58 (1.88–3.32) | 0.5 / 0.9 | 0.21 / 0.39 |
+| Claude Sonnet 5.5 | 3.37 (2.21–4.84) | 4.59 (2.80–7.08) | 1.4 / 2.8 | 0.25 / 0.85 |
+| *Reference translation* | *8.27 (7.17–9.68)* | *19.09 (15.36–23.24)* | *3.7 / 12.2* | *0.56 / 2.60* |
+
+**What this means in practice.** For a clip of about 400 Finnish words, the GPT models' 0.6 to 0.9 points equal roughly two to four minor slips, and a major error turns up in about one clip out of four. Claude Sonnet 5.5 averages one to three major errors in every clip.
+
+- **The GPT models lead on both sets.** Each is clearly ahead of all four other models. The lead also shows when the same judge scores both.
+- **GPT-6.2 Astra and Sol are tied.** Astra has fewer points on set B, but the difference is within the uncertainty on both sets.
+- **Claude Opus 5.5 and the two Gemini models are close.** Opus and Gemini Carbon cannot be told apart.
+- **Claude Sonnet 5.5 has the most errors**, although on set A it is not clearly behind Gemini Argon.
+
+### 3.2 What goes wrong
+
+- **GPT models:** mostly occasional mistranslations.
+- **Claude and Gemini models:** mostly unnatural English, followed by wrong terms, grammar errors and mistranslations.
+- **Terminology example:** *skannausjatke* is a "scan body". Claude Sonnet 5.5 often wrote "scan extension".
+- **Spoken Finnish:** colloquial words are sometimes translated literally, such as a tooth number as "this six" instead of "this first molar".
+
+## 4. Closeness to the reference
+
+Computed with [sacrebleu](https://github.com/mjpost/sacrebleu) on the unchanged texts. **This table is not a quality ranking.**
+
+| Model | BLEU ↑ A | chrF ↑ A | TER ↓ A | BLEU ↑ B | chrF ↑ B | TER ↓ B |
+|-------|---------:|---------:|--------:|---------:|---------:|--------:|
+| GPT-6.2 Astra | 22.0 | 61.6 | 74.3 | 23.7 | 61.3 | 67.0 |
+| GPT-6.2 Sol | 21.7 | 60.7 | 72.2 | 22.3 | 59.6 | 67.4 |
+| Claude Opus 5.5 | 34.2 | 69.4 | 56.7 | 32.9 | 66.8 | 54.4 |
+| Gemini 4 Carbon | 33.7 | 69.8 | 59.5 | 35.8 | 68.7 | 53.2 |
+| Gemini 4 Argon | 35.7 | 71.4 | 56.9 | 39.6 | 70.5 | 48.6 |
+| Claude Sonnet 5.5 | 34.8 | 70.0 | 55.7 | 35.3 | 68.0 | 52.7 |
+| *Helsinki-NLP opus-mt-tc-big* | *26.7* | *64.2* | *67.4* | *68.2* | *81.8* | *26.2* |
+
+The two models with the fewest errors come last here. These metrics reward wording that matches the reference, and the references are weak:
+
+- **The judges find many errors in the references themselves** (8 points on set A, 19 on set B).
+- **Set B's references favour the model that drafted them.** The Helsinki-NLP model scores 68 BLEU on set B and 27 on set A. It was not judged here.
+- **The references often keep literal or spoken wording**, such as "spoon" for an impression tray (*lusikka*). A translation that uses the correct term is penalised.
+
+## 5. Limits
+
+- The judges are AI models. No person has checked their error annotations.
+- Each model was run once, and each translation judged once by each judge.
+- The strictness adjustment is an estimate. Treat small differences as ties.
+- The domain is narrow, so the ranking may not carry over to other subjects.
+- Swedish has not been evaluated.
+
+**Next steps:** have a Finnish-speaking dental expert check a sample of the annotations, correct the reference translations against an agreed glossary, and add Swedish data.
+
+## 6. How to run it
+
+```bash
+cd evaluation_layer/eval_methods/translation_eval
+pip install -r requirements.txt
+python src/score.py
+```
+
+`score.py` reproduces the set A and set B figures above from the saved judgements, without any API calls (except the Helsinki-NLP row, whose translations are not included). It prints one table per set. TER takes a few minutes on long texts.
+
+To translate and judge again, set the variables listed in [`src/llm_clients.py`](https://github.com/GAIK-project/gaik-toolkit/blob/main/evaluation_layer/eval_methods/translation_eval/src/llm_clients.py), then:
+
+```bash
+python src/translate.py GPT-6.2-Sol-run2=gpt-6.2-sol
+python src/mqm_judge.py --output results/new_judgements.jsonl
+python src/score.py --judgements results/new_judgements.jsonl
+```
+
+`translate.py` translates every set in `data/` and keeps existing files, so use a new folder name or remove the old one to translate again. `mqm_judge.py` judges every set too.
+
+**Your own data.** Add a folder `data/set_c/` (or any `set_<name>`) with the Finnish texts in `source_fi/`, reference translations in `ground_truth/` and one folder per model in `translation_results/`, with the same file names throughout. Each set is scored on its own. Start a folder name with `GPT`, `Claude` or `Gemini` so that a judge skips its own provider; other folders are scored by all three judges.
+
+| Path | Content |
+|------|---------|
+| `src/translate.py` | Translates the Finnish texts |
+| `src/mqm_judge.py` | Runs the blind judges |
+| `src/score.py` | Calculates all metrics |
+| `prompts/` | Translation and judge prompts |
+| `data/set_a/`, `data/set_b/` | Finnish sources, references and the six models' translations, one folder per set |
+| `results/judgements.jsonl` | Every error the judges marked, on both sets (the `set` field says which) |
+
+## Appendix: scores by judge
+
+Error points before the strictness adjustment (set A / set B). A dash means the judge and model share a provider.
+
+| Model | GPT judge | Claude judge | Gemini judge |
+|-------|----------:|-------------:|-------------:|
+| GPT-6.2 Astra | – | 0.45 / 0.44 | 0.38 / 0.27 |
+| GPT-6.2 Sol | – | 0.43 / 0.51 | 0.38 / 0.53 |
+| Claude Opus 5.5 | 4.92 / 5.68 | – | 1.34 / 0.98 |
+| Claude Sonnet 5.5 | 7.78 / 10.17 | – | 2.47 / 3.29 |
+| Gemini 4 Argon | 7.02 / 8.36 | 1.40 / 1.26 | – |
+| Gemini 4 Carbon | 6.80 / 7.77 | 0.81 / 1.08 | – |
+| *Reference translation* | *16.19 / 33.30* | *5.24 / 14.24* | *6.35 / 13.12* |
+
+---
+
+Scripts, prompts and data: [translation_eval on GitHub](https://github.com/GAIK-project/gaik-toolkit/tree/main/evaluation_layer/eval_methods/translation_eval).
