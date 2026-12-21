@@ -56,7 +56,7 @@ client = create_openai_client(config)
 }
 ```
 
-Models chosen explicitly (`gpt-5.4`, `gpt-4o` …) keep working; only the default moved.
+Models chosen explicitly (`gpt-5.4`, `gpt-6-sol` …) keep working; only the default moved.
 
 ---
 
