@@ -39,6 +39,7 @@ export function ReportWriterExampleSection({
         progress={rw.progress}
         error={rw.error}
         proofread={rw.proofread}
+        proofreads={rw.proofreads}
         onProofreadChange={rw.setProofread}
         onRun={rw.run}
         onStop={rw.stop}

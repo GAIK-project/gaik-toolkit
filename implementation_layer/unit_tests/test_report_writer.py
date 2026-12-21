@@ -829,6 +829,21 @@ def test_proofread_missing_report_raises(tmp_path, rec):
         ReportWriter(CONFIG).proofread(make_spec(tmp_path), tmp_path / "empty")
 
 
+def test_proofread_refuses_a_level_2_line_in_section_text_before_the_model_call(tmp_path, rec):
+    """The edited report is split back on its '## ' lines, so a section text with its own
+    one would fail only after a paid call, under a misleading 'altered structure' error."""
+    workspace = tmp_path / "workspace"
+    _seed_report(workspace)
+    section = workspace / "report" / "sections" / "01_roof.md"
+    section.write_text("## Roof\n\nBody of roof.\n\n## Findings\n\nA crack.\n", encoding="utf-8")
+
+    with pytest.raises(ValueError, match=r"Section 'roof' \('Roof'\).*'### ' subheading"):
+        ReportWriter(CONFIG).proofread(make_spec(tmp_path), workspace)
+
+    assert "proofread_review" not in rec.names()
+    assert not (workspace / "report" / "proofread_log.json").exists()
+
+
 def test_proofread_with_real_draft_reviewer_applies_surgical_edits(tmp_path, monkeypatch):
     """Exercise the real DraftReviewer search-and-replace loop on a multi-section report."""
     from gaik.software_components.draft_reviewer import draft_reviewer as dr_mod

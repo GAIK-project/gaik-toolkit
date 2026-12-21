@@ -78,6 +78,7 @@ export function StageStepper({
   progress,
   error,
   proofread,
+  proofreads,
   onProofreadChange,
   onRun,
   onStop,
@@ -92,6 +93,8 @@ export function StageStepper({
   progress: string[];
   error: string | null;
   proofread: ProofreadForm;
+  /** Whether the API's gaik has the proofread stage; Stage 4 is hidden without it. */
+  proofreads: boolean;
   onProofreadChange: (next: ProofreadForm) => void;
   onRun: (stages: Stage[]) => void;
   onStop: () => void;
@@ -115,7 +118,9 @@ export function StageStepper({
     return "done" as const;
   };
 
-  const proofreadLog = parseProofreadLog(artifacts["report/proofread_log.json"]);
+  const proofreadLog = parseProofreadLog(
+    artifacts["report/proofread_log.json"],
+  );
   const proofreadError = proofreadProblem(proofread.instructions);
   const proofreadState =
     running === "proofread"
@@ -125,10 +130,12 @@ export function StageStepper({
         : stale.report || stale.assembled
           ? ("stale" as const)
           : ("done" as const);
-  const allStages: Stage[] = proofread.on
+  const proofreadOn = proofreads && proofread.on;
+  const allStages: Stage[] = proofreadOn
     ? ["normalize", "curate", "synthesize", "proofread"]
     : ["normalize", "curate", "synthesize"];
-  const canRunAll = ready.normalize && (!proofread.on || proofreadError === null);
+  const canRunAll =
+    ready.normalize && (!proofreadOn || proofreadError === null);
   const instructionsEdited =
     proofread.instructions.trim() !== DEFAULT_PROOFREAD_INSTRUCTIONS.trim();
 
@@ -150,7 +157,7 @@ export function StageStepper({
             size="lg"
             disabled={!canRunAll}
           >
-            {proofread.on ? "Run all four stages" : "Run all three stages"}
+            {proofreadOn ? "Run all four stages" : "Run all three stages"}
           </RunButton>
         </div>
       </CardHeader>
@@ -238,136 +245,139 @@ export function StageStepper({
           })}
         </ol>
 
-        {/* Optional Stage 4: full-report proofreading with surgical search-and-replace edits */}
-        <div
-          className={cn(
-            "bg-card space-y-3 rounded-xl border p-4",
-            proofreadState === "running" &&
-              "border-primary ring-primary/20 ring-2",
-            proofreadState === "done" && "border-green-600/50",
-            proofreadState === "stale" && "border-amber-500/60",
-          )}
-        >
-          <div className="flex flex-wrap items-center gap-2">
-            <span
-              className={cn(
-                "flex size-8 shrink-0 items-center justify-center rounded-full",
-                proofreadState === "done"
-                  ? "bg-green-600 text-white"
-                  : proofreadState === "running"
-                    ? "bg-primary text-primary-foreground"
-                    : "bg-primary/10 text-primary",
-              )}
-            >
-              {proofreadState === "done" ? (
-                <Check className="size-4" />
-              ) : proofreadState === "running" ? (
-                <Loader2 className="size-4 animate-spin" />
-              ) : (
-                <CheckCheck className="size-4" />
-              )}
-            </span>
-            <Label
-              htmlFor="rw2-proofread-on"
-              className="flex cursor-pointer items-center gap-2 text-sm font-semibold"
-            >
-              4. Proofread
-              <span className="text-muted-foreground font-normal">
-                (optional)
-              </span>
-            </Label>
-            {proofreadState === "running" && <Badge>Running…</Badge>}
-            {proofreadState === "done" && proofreadLog && (
-              <Badge className="bg-green-600 text-white hover:bg-green-600">
-                Done · {proofreadLog.applied.length}{" "}
-                {proofreadLog.applied.length === 1 ? "edit" : "edits"}
-              </Badge>
+        {/* Optional Stage 4: full-report proofreading with surgical search-and-replace
+            edits, shown once the API's gaik has it (the image installs gaik from PyPI). */}
+        {proofreads && (
+          <div
+            className={cn(
+              "bg-card space-y-3 rounded-xl border p-4",
+              proofreadState === "running" &&
+                "border-primary ring-primary/20 ring-2",
+              proofreadState === "done" && "border-green-600/50",
+              proofreadState === "stale" && "border-amber-500/60",
             )}
-            {proofreadState === "stale" && (
-              <Badge
-                variant="outline"
-                className="border-amber-500 text-amber-700"
-              >
-                Out of date
-              </Badge>
-            )}
-            <Switch
-              id="rw2-proofread-on"
-              className="ml-auto"
-              checked={proofread.on}
-              onCheckedChange={(on) =>
-                onProofreadChange({ ...proofread, on })
-              }
-              disabled={busy}
-            />
-          </div>
-
-          <p className="text-muted-foreground text-sm leading-5">
-            Final check of the full assembled report for typos, Markdown
-            formatting and cross-section coherence. Applies surgical
-            search-and-replace edits only — never rewrites full sections.
-          </p>
-
-          {proofread.on && (
-            <div className="space-y-2.5 border-t pt-3">
-              <div className="flex items-center justify-between gap-2">
-                <Label
-                  htmlFor="rw2-proofread-instructions"
-                  className="text-xs font-medium"
-                >
-                  Proofreading instructions
-                </Label>
-                {instructionsEdited && (
-                  <Button
-                    type="button"
-                    size="xs"
-                    variant="ghost"
-                    disabled={busy}
-                    onClick={() =>
-                      onProofreadChange({
-                        ...proofread,
-                        instructions: DEFAULT_PROOFREAD_INSTRUCTIONS,
-                      })
-                    }
-                  >
-                    <RotateCcw className="mr-1 size-3" />
-                    Reset to default
-                  </Button>
+          >
+            <div className="flex flex-wrap items-center gap-2">
+              <span
+                className={cn(
+                  "flex size-8 shrink-0 items-center justify-center rounded-full",
+                  proofreadState === "done"
+                    ? "bg-green-600 text-white"
+                    : proofreadState === "running"
+                      ? "bg-primary text-primary-foreground"
+                      : "bg-primary/10 text-primary",
                 )}
-              </div>
-              <Textarea
-                id="rw2-proofread-instructions"
-                value={proofread.instructions}
-                onChange={(e) =>
-                  onProofreadChange({
-                    ...proofread,
-                    instructions: e.target.value,
-                  })
-                }
-                maxLength={MAX_PROOFREAD_INSTRUCTIONS}
-                disabled={busy}
-                className="min-h-[140px] resize-y text-xs leading-relaxed"
-              />
-              {proofreadError && (
-                <p className="text-destructive text-xs">{proofreadError}</p>
+              >
+                {proofreadState === "done" ? (
+                  <Check className="size-4" />
+                ) : proofreadState === "running" ? (
+                  <Loader2 className="size-4 animate-spin" />
+                ) : (
+                  <CheckCheck className="size-4" />
+                )}
+              </span>
+              <Label
+                htmlFor="rw2-proofread-on"
+                className="flex cursor-pointer items-center gap-2 text-sm font-semibold"
+              >
+                4. Proofread
+                <span className="text-muted-foreground font-normal">
+                  (optional)
+                </span>
+              </Label>
+              {proofreadState === "running" && <Badge>Running…</Badge>}
+              {proofreadState === "done" && proofreadLog && (
+                <Badge className="bg-green-600 text-white hover:bg-green-600">
+                  Done · {proofreadLog.applied.length}{" "}
+                  {proofreadLog.applied.length === 1 ? "edit" : "edits"}
+                </Badge>
               )}
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-muted-foreground text-xs">
-                  Included in Run all, or run on its own once a report draft
-                  exists.
-                </p>
-                <Button
-                  size="xs"
+              {proofreadState === "stale" && (
+                <Badge
                   variant="outline"
-                  onClick={() => onRun(["proofread"])}
-                  disabled={busy || !ready.proofread}
+                  className="border-amber-500 text-amber-700"
                 >
-                  {proofreadState === "todo" ? "Run" : "Run again"}
-                </Button>
-              </div>
+                  Out of date
+                </Badge>
+              )}
+              <Switch
+                id="rw2-proofread-on"
+                className="ml-auto"
+                checked={proofread.on}
+                onCheckedChange={(on) =>
+                  onProofreadChange({ ...proofread, on })
+                }
+                disabled={busy}
+              />
             </div>
-          )}
-        </div>
+
+            <p className="text-muted-foreground text-sm leading-5">
+              Final check of the full assembled report for typos, Markdown
+              formatting and cross-section coherence. Applies surgical
+              search-and-replace edits only — never rewrites full sections.
+            </p>
+
+            {proofread.on && (
+              <div className="space-y-2.5 border-t pt-3">
+                <div className="flex items-center justify-between gap-2">
+                  <Label
+                    htmlFor="rw2-proofread-instructions"
+                    className="text-xs font-medium"
+                  >
+                    Proofreading instructions
+                  </Label>
+                  {instructionsEdited && (
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant="ghost"
+                      disabled={busy}
+                      onClick={() =>
+                        onProofreadChange({
+                          ...proofread,
+                          instructions: DEFAULT_PROOFREAD_INSTRUCTIONS,
+                        })
+                      }
+                    >
+                      <RotateCcw className="mr-1 size-3" />
+                      Reset to default
+                    </Button>
+                  )}
+                </div>
+                <Textarea
+                  id="rw2-proofread-instructions"
+                  value={proofread.instructions}
+                  onChange={(e) =>
+                    onProofreadChange({
+                      ...proofread,
+                      instructions: e.target.value,
+                    })
+                  }
+                  maxLength={MAX_PROOFREAD_INSTRUCTIONS}
+                  disabled={busy}
+                  className="min-h-[140px] resize-y text-xs leading-relaxed"
+                />
+                {proofreadError && (
+                  <p className="text-destructive text-xs">{proofreadError}</p>
+                )}
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-muted-foreground text-xs">
+                    Included in Run all, or run on its own once a report draft
+                    exists.
+                  </p>
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    onClick={() => onRun(["proofread"])}
+                    disabled={busy || !ready.proofread}
+                  >
+                    {proofreadState === "todo" ? "Run" : "Run again"}
+                  </Button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
 
         {stale.assembled && !busy && "report/report.md" in artifacts && (
           <div className="flex flex-wrap items-center gap-2 text-sm text-amber-700">

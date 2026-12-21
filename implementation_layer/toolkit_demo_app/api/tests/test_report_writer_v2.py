@@ -197,8 +197,35 @@ def test_examples_lists_each_folder_with_a_spec(client, examples):
                 "web_research": None,
             }
         ],
-        "supports": {"source_precedence": True},
+        "supports": {"source_precedence": True, "proofread": True},
     }
+
+
+class WriterWithoutProofread(FakeWriter):
+    """ReportWriter as gaik 0.16.0 and older have it: no proofread stage."""
+
+    proofread = None
+
+
+def test_examples_say_whether_the_installed_gaik_proofreads(client, examples, monkeypatch):
+    """The page hides Stage 4 while the API's gaik (installed from PyPI) lacks it."""
+    monkeypatch.setattr(route, "_gaik", lambda: (WriterWithoutProofread, ReportSpec))
+
+    response = client.get("/report-writer-v2/examples")
+
+    assert response.status_code == 200, response.text
+    assert response.json()["supports"]["proofread"] is False
+
+
+def test_run_refuses_proofread_when_the_installed_gaik_lacks_it(client, monkeypatch):
+    monkeypatch.setattr(route, "_gaik", lambda: (WriterWithoutProofread, ReportSpec))
+    artifacts = {"report/sections/01_summary.md": "## Summary\n\nDone.\n"}
+
+    response = _run(client, "proofread", artifacts=artifacts, files=[], sample=None)
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == "The installed gaik has no proofread stage"
+    assert RUNS == []
 
 
 def test_examples_say_whether_the_installed_gaik_takes_source_precedence(
@@ -219,7 +246,7 @@ def test_examples_say_whether_the_installed_gaik_takes_source_precedence(
     response = client.get("/report-writer-v2/examples")
 
     assert response.status_code == 200, response.text
-    assert response.json()["supports"] == {"source_precedence": False}
+    assert response.json()["supports"]["source_precedence"] is False
 
 
 def test_example_spec_names_files_only(client, examples):

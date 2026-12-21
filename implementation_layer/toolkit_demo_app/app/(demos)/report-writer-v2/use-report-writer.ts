@@ -160,6 +160,8 @@ export function useReportWriter() {
   const [proofread, setProofread] = useState<ProofreadForm>(
     DEFAULT_PROOFREAD_FORM,
   );
+  /** Whether the API's gaik has the proofread stage; false until the API says. */
+  const [proofreads, setProofreads] = useState(false);
   const specInputRef = useRef<HTMLInputElement>(null);
 
   // Workspace
@@ -194,6 +196,7 @@ export function useReportWriter() {
         setExamples(data.examples);
         if (typeof data.supports?.source_precedence === "boolean")
           setTakesPrecedence(data.supports.source_precedence);
+        setProofreads(data.supports?.proofread === true);
         // ?example=<id> opens an example, e.g. from the Construction Report Writing use case.
         const id = new URLSearchParams(window.location.search).get("example");
         if (!id) return;
@@ -417,6 +420,7 @@ export function useReportWriter() {
     curate: stageReady("curate", artifacts, hasSample),
     synthesize: stageReady("synthesize", artifacts, hasSample),
     proofread:
+      proofreads &&
       stageReady("proofread", artifacts, hasSample) &&
       proofreadProblem(proofread.instructions) === null,
     rebuild: stageReady("rebuild", artifacts, hasSample),
@@ -598,6 +602,8 @@ export function useReportWriter() {
     webSettings,
     proofread,
     setProofread,
+    /** The API's gaik has the proofread stage (Stage 4 is hidden without it). */
+    proofreads,
     specInputRef,
     // workspace
     artifacts,

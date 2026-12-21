@@ -95,6 +95,12 @@ def _takes_source_precedence(spec_class) -> bool:
     return "source_precedence" in getattr(spec_class, "model_fields", {})
 
 
+def _proofreads(writer_class) -> bool:
+    """Whether the installed gaik's ReportWriter has the optional ``proofread`` stage. The
+    image installs gaik from PyPI, and the releases before it (0.16.0 and older) lack it."""
+    return callable(getattr(writer_class, "proofread", None))
+
+
 def _examples_root() -> Path:
     """The repository's report_writer examples; the image copies them to the same path."""
     here = Path(__file__).resolve()
@@ -179,8 +185,9 @@ def _result(stage: str, workspace: Path, result) -> dict:
 
 @router.get("/examples")
 async def list_examples():
-    """Every example folder with a report_spec.json, with its files, and which spec keys
-    of newer gaik releases the installed one takes (``supports``)."""
+    """Every example folder with a report_spec.json, with its files, and which features
+    of newer gaik releases the installed one has (``supports``): the ``source_precedence``
+    spec key and the ``proofread`` stage."""
     examples = []
     for example_id in _example_ids():
         spec = _example(example_id)
@@ -201,9 +208,13 @@ async def list_examples():
                 "web_research": _example_web_research(example_id),
             }
         )
+    writer_class, spec_class = _gaik()
     return {
         "examples": examples,
-        "supports": {"source_precedence": _takes_source_precedence(_gaik()[1])},
+        "supports": {
+            "source_precedence": _takes_source_precedence(spec_class),
+            "proofread": _proofreads(writer_class),
+        },
     }
 
 
@@ -271,6 +282,8 @@ async def run_stage(
     if stage not in _STAGES:
         raise HTTPException(400, f"Unknown stage {stage!r}; use one of {', '.join(_STAGES)}")
     writer_class, spec_class = _gaik()
+    if stage == "proofread" and not _proofreads(writer_class):
+        raise HTTPException(400, "The installed gaik has no proofread stage")
     try:
         parsed = spec_class.model_validate_json(spec)
     except ValidationError as exc:

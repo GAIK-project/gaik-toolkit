@@ -232,6 +232,16 @@ class ReportWriter:
         workspace = _workspace(workspace)
         folder = workspace / "report"
         report = Report.load(folder)
+        expected = [(s.id, s.title) for s in report.sections]
+        # The edited report is split back into its sections on its '## ' lines, so a
+        # section whose own text has one cannot be proofread; say so before the model call.
+        for section in report.sections:
+            if re.search(r"^## ", section.text, flags=re.MULTILINE):
+                raise ValueError(
+                    f"Section {section.id!r} ({section.title!r}) has a line starting with "
+                    "'## ' in its text, which only section headings may have. Make it a "
+                    "'### ' subheading in report/sections/ and run proofread again."
+                )
         sample_path = workspace / "sample_report.md"
         sample = (
             sample_path.read_text(encoding="utf-8-sig")
@@ -261,7 +271,7 @@ class ReportWriter:
             sections = _split_markdown_sections(
                 result.text,
                 title=report.title,
-                expected=[(s.id, s.title) for s in report.sections],
+                expected=expected,
                 label="proofread report",
             )
         except ValueError as exc:
