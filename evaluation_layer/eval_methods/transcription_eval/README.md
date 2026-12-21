@@ -258,6 +258,33 @@ Enhancement method compared:
 - Deletion errors are harder to fix post hoc than substitution and spelling errors
 - Very weak base models still benefit from enhancement, but enhancement alone does not compensate for severe transcription failures
 
+### 3.4 Evaluation on new data
+
+The earlier enhancement results (sections 3.2 and 3.3) were measured on the same data that the error analysis was done on, so the enhancement rules had been informed by the very transcripts they were scored against. This round tests the same rules on new data that played no part in that analysis, which shows how well they carry over to unseen recordings.
+
+A second round used 10 new Finnish dental lecture recordings (3.5-5 minutes each, about 40 minutes in total). The reference transcripts were first drafted with a Finnish Whisper model (`Finnish-NLP/whisper-large-finnish-v3-ct2`) and then corrected by dental students. The scores below come from the scripts in this folder.
+
+**Raw transcription**
+
+| Model | WER | CER | Spelling | Substitution | Deletion | Insertion |
+|------|-----|-----|----------|--------------|----------|-----------|
+| whisper_local (`whisper-large-finnish-v3-ct2`) | 14.39% | 5.22% | 4.54% | 8.23% | 2.25% | 3.91% |
+| gpt-4o-transcribe | 21.61% | 7.96% | 6.36% | 12.73% | 4.00% | 4.89% |
+| whisper (cloud) | 22.50% | 8.35% | 6.55% | 13.40% | 4.33% | 4.77% |
+
+**Enhancement of the `whisper_local` transcripts** (the two prompts in `enhance_transcript.py`, run with `gpt-6.2-sol`)
+
+| Model | Original WER | Enhanced WER | Original Spelling | Enhanced Spelling | Original Substitution | Enhanced Substitution | Original Deletion | Enhanced Deletion | Original Insertion | Enhanced Insertion |
+|------|------|------|------|------|------|------|------|------|------|------|
+| whisper_local | 14.39% | 13.66% | 4.54% | 4.02% | 8.23% | 7.81% | 2.25% | 2.48% | 3.91% | 3.37% |
+
+**Additional observations**
+
+- **Reference bias:** the references were drafted with the same model as `whisper_local`, so its lead over the cloud models on this data is probably overstated.
+- **Smaller enhancement gain on unseen data:** the same rules still helped, but WER fell by only 0.73 percentage points (CER from 5.22% to 5.00%). Six files improved, two stayed the same and two got worse. One visible cause in the worse files is that the enhancer joined words that the reference keeps apart.
+- **Spoken forms:** the references keep colloquial forms such as *ootte* and *haluutte*, while all three models wrote the standard *olette* and *haluatte*. These count as errors, and enhancement did not restore them.
+- **Domain terms:** brand names and file formats remain weak points. For example, the cloud `whisper` model missed *STL-muodossa*, and enhancement corrected *Nobel Bioker* to *Nobel Biocare*. A domain glossary given to the transcription and enhancement prompts is worth testing.
+
 ---
 
 ## 4. Performance issues (errors)
