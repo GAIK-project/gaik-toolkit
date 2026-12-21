@@ -193,7 +193,9 @@ commit `lib/no-code/catalog.generated.json` and `public/downloads/skills/`;
   video-search index. A video's playback and thumbnail links go to signed-in users
   only (`handsOutStorageLink`, checked again in `api/routers/video_search.py`).
   A generated result (PDF, subtitles, tabular session) belongs to the user whose run
-  made it: the proxy sends the signed-in user in `X-GAIK-User`, and the API serves the
+  made it: the proxy sends the signed-in user in `X-GAIK-User`, and the API refuses a
+  state-changing request from outside its pod that names none (`api/utils/caller.py`;
+  the route handlers that call the API themselves send it too). The API serves the
   result by id only to that user (`api/utils/result_owner.py`). A RAG collection belongs
   to the user who indexed it the same way; the shared example collections serve everyone.
   Each run, and each result download, leaves one `gaik.audit` log line with the user id,

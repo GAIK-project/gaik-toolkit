@@ -10,7 +10,9 @@ pytest.importorskip("langchain_core")
 
 from gaik.software_components.RAG.vector_store.vector_store import (  # noqa: E402
     OWNER_KEY,
+    REQUIRE_OWNER_ENV,
     VectorStore,
+    check_owner,
 )
 from langchain_core.documents import Document  # noqa: E402
 
@@ -234,3 +236,63 @@ def test_pg_owner_turns_on_iterative_scans_unless_told_otherwise():
         "off"
     )
     assert PgVectorStore(dsn).hnsw_iterative_scan is None
+
+
+@pytest.fixture
+def owner_required(monkeypatch):
+    monkeypatch.setenv(REQUIRE_OWNER_ENV, "1")
+
+
+def test_a_store_without_an_owner_is_shared_by_default(monkeypatch):
+    monkeypatch.delenv(REQUIRE_OWNER_ENV, raising=False)
+
+    assert VectorStore().owner is None
+
+
+def test_a_store_without_an_owner_is_refused_when_the_deployment_requires_one(owner_required):
+    with pytest.raises(ValueError, match=REQUIRE_OWNER_ENV):
+        VectorStore()
+
+
+def test_a_persistent_store_without_an_owner_opens_no_folder_when_one_is_required(
+    owner_required, tmp_path
+):
+    folder = tmp_path / "chroma"
+
+    with pytest.raises(ValueError, match="owner is required"):
+        VectorStore(persist=True, persist_path=str(folder))
+
+    assert not folder.exists()
+
+
+def test_a_store_with_an_owner_works_when_one_is_required(owner_required):
+    store = VectorStore(owner="alice")
+    store.add([_doc("alice's fact")], [E])
+
+    assert store.count() == 1
+
+
+@pytest.mark.parametrize("value", ["1", "true", "TRUE", " yes "])
+def test_the_setting_reads_the_usual_words_for_on(monkeypatch, value):
+    monkeypatch.setenv(REQUIRE_OWNER_ENV, value)
+
+    with pytest.raises(ValueError):
+        check_owner(None)
+
+
+@pytest.mark.parametrize("value", ["", "0", "false", "no", "off"])
+def test_any_other_value_leaves_the_owner_optional(monkeypatch, value):
+    monkeypatch.setenv(REQUIRE_OWNER_ENV, value)
+
+    assert check_owner(None) is None
+
+
+def test_a_blank_owner_is_refused_whatever_the_setting(owner_required):
+    with pytest.raises(ValueError, match="non-blank"):
+        check_owner("  ")
+
+
+def test_the_postgres_store_holds_the_same_rule():
+    pg = pytest.importorskip("gaik.software_components.RAG.pg_vector_store.pg_vector_store")
+
+    assert pg.check_owner is check_owner
