@@ -1,5 +1,78 @@
 # GAIK Solution Configuration Wizard Evaluation
 
+The wizard has been evaluated twice, with different use cases, criteria and metrics. The results of the two evaluations are not comparable.
+
+| Evaluation | Wizard version | Method |
+|---|---|---|
+| [December 2026](#december-2026-evaluation-nine-use-cases-across-models) | Runs of 20–22 December 2026 | Nine use cases, several models, 94 acceptance checks and 10 common criteria, scored by an AI judge |
+| [August 2026](#august-2026-evaluation-first-version-of-the-poc) | First version of the PoC | Two runs per use case, four evaluation questions (EQ1–EQ4), human Yes/No judgments |
+
+## December 2026 Evaluation: Nine Use Cases Across Models
+
+This evaluation tests how well the wizard designs, builds and runs business-process automation solutions, and how the choice of the wizard's model affects quality.
+
+### Use Cases
+
+| # | Use case | Brief description |
+|---|---|---|
+| 1 | Invoice intake and review | Extract invoice details, identify missing information, allow accountant review and corrections, and generate accounting exports and CRM records |
+| 2 | Answers from HR policies | Answer employee questions using HR policy documents, provide supporting references, request clarifications, and identify missing or conflicting guidance |
+| 3 | Equipment installation handover report | Convert technicians' voice recordings into structured installation reports, allow corrections, and generate PDF reports |
+| 4 | Support email review and routing | Analyze customer support emails, summarize requests, classify issues, recommend responsible teams, and support human review before routing |
+| 5 | Monthly customer service report | Combine service records, performance targets and customer feedback into monthly reports, highlighting missing information and inconsistencies |
+| 6 | Purchase invoice approval | Extract invoice information, apply approval rules based on a €5,000 threshold, manage approval and correction workflows, and generate approval reports |
+| 7 | Equipment fault report for maintenance | Analyze voice recordings and equipment photos, identify faults and inconsistencies, support human verification, and generate maintenance requests |
+| 8 | Reviewing customer service requests | Analyze customer enquiries and attachments, match requests against available services, identify missing information, and support quotation decisions |
+| 9 | Customer email to sales order | Convert customer emails into sales orders, validate products, quantities, prices and delivery details, resolve discrepancies, and generate confirmed orders |
+
+### Results by Model
+
+| Model (reasoning level) | Agent runtime | Checks passed (of 94) |
+|---|---|---|
+| Claude Sonnet 5.6 (medium) | Claude Code | **93 (99%)** |
+| Claude Sonnet 5.5 (high) | Claude Code | 91 (97%) |
+| Claude Opus 5.5 (medium) | Claude Code | 91 (97%) |
+| Gemini 4 Hydrogen | Opencode | 68 (72%) |
+
+**Key findings:**
+
+- **Claude Sonnet gave the highest scores.** Sonnet 5.6 came first, but its lead over Sonnet 5.5 is small enough to be chance.
+- **Opus 5.5 did not score higher than Sonnet.**
+- **Gemini 4 Hydrogen was clearly less reliable.** 14 of its 26 missed checks came from one use case (monthly service report), where no working PoC was produced.
+- **Choosing GAIK components was the strongest area.** The Claude setups above selected the right components in all nine use cases.
+
+### Common Criteria: Claude Sonnet 5.6
+
+Besides its use-case-specific acceptance checks, each use case was assessed against 10 common end-to-end criteria. The table shows in how many of the nine use cases Claude Sonnet 5.6 fully met each one; the others were partly met.
+
+| Criterion | What it assesses | Fully met |
+|---|---|---|
+| GAIK component selection | Selection of appropriate existing components | 9/9 |
+| BPMN structural quality | Correct workflow structure without deadlocks or invalid paths | 9/9 |
+| PoC completeness | Completeness of the generated solution package | 9/9 |
+| Output accuracy | Correctness of generated results against expected outputs | 9/9 |
+| Requirements and scope | Identification of actors, decisions, inputs, outputs and assumptions | 8/9 |
+| Business rules | Correct implementation of approvals, conditions and workflow logic | 8/9 |
+| Other extensions | Identification and implementation of additional functionality | 6/9 |
+| Component settings | Correct configuration of inputs, models, schemas and outputs | 6/9 |
+| Successful execution | Whether the PoC runs successfully, including necessary refinements | 6/9 |
+| BPMN business quality | Accurate representation of business processes, decisions and exceptions | 3/9 |
+
+**BPMN business quality is the main area to improve.** Roles were usually clear in the diagrams, but branches such as "information missing" were often left out. For successful execution, many "partly" answers mean that the PoC worked but needed more than three test runs or extra fixes.
+
+### How It Was Tested
+
+- An agent played the business user with the same case texts, test files and prepared answers for every model. Reviewer decisions were simulated.
+- An AI judge scored the outputs against expected results written before the runs (9 to 14 checks per use case).
+
+**Limitations:** each setup was run once per use case, so differences of a few percent can be chance. The wizard received small updates between the runs. BPMN canvas editing, BPMN–JSON synchronization and generated application alignment were not tested.
+
+---
+
+## August 2026 Evaluation: First Version of the PoC
+
+The sections below describe the method of this evaluation. The use cases, run artifacts and scores are in the [use cases](use%20cases/) folder.
+
 ## Purpose
 
 The package in the folder `wizard evaluation template` is a reusable skeleton for evaluating the GAIK Solution Configuration Wizard on one use case. It supports two independent wizard runs, four scored evaluation questions, human Yes/No judgments, original-PoC execution, and a separate recovery diagnostic with a maximum of three refinement attempts.

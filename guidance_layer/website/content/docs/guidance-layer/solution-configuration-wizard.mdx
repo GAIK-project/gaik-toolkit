@@ -127,11 +127,11 @@ The centrepiece of V2 is a **dedicated Solution Wizard web UI**: a purpose-built
 
 ## Workflow overview
 
-The diagram below shows the complete wizard workflow across both releases. 
+The diagram below shows how the wizard turns a plain-language use case into a validated solution package around one blueprint, and the five principles behind it.
 
-![GAIK Solution Configuration Wizard — full workflow (V1 and V2)](/images/solution_wizard_v2_workflow.png)
+![GAIK Solution Configuration Wizard: blueprint-centered configuration workflow](/images/solution_wizard_blueprint_workflow.png)
 
-[↓ Download diagram](/images/solution_wizard_v2_workflow.png)
+[↓ Download diagram](/images/solution_wizard_blueprint_workflow.png)
 
 ---
 
@@ -144,6 +144,40 @@ The wizard is built on three core principles:
 **Agent produces meaning, Python enforces correctness**: the LLM interprets requirements, classifies patterns, selects components, and authors the blueprint. Deterministic Python scripts validate the blueprint, generate diagrams, scaffold the PoC, and build documentation. The two layers do not overlap.
 
 **Blueprint-first changes**: the BPMN is a derived view. Changing a swimlane, a hand-off, or an exception path means editing the JSON blueprint and regenerating.
+
+---
+
+## Evaluation
+
+The wizard has been evaluated twice, with different use cases, criteria and metrics, so the results of the two evaluations are not comparable.
+
+### December 2026: nine use cases across models
+
+The wizard designed, built and ran nine business-process automation solutions, such as invoice intake, answers from HR policies, equipment fault reports and customer emails to sales orders. An AI judge scored the outputs against 94 acceptance checks written before the runs.
+
+| Model (reasoning level) | Checks passed (of 94) |
+|---|---|
+| Claude Sonnet 5.6 (medium) | **93 (99%)** |
+| Claude Sonnet 5.5 (high) | 91 (97%) |
+| Claude Opus 5.5 (medium) | 91 (97%) |
+| Gemini 4 Hydrogen (Opencode) | 68 (72%) |
+
+The Claude models ran on Claude Code.
+
+**Key findings:**
+
+- **Claude Sonnet scored highest.** Sonnet 5.6's lead over Sonnet 5.5 is small enough to be chance.
+- **Gemini 4 Hydrogen was clearly less reliable.**
+- **Component selection was the strongest area.** The Claude setups above selected the right GAIK components in all nine use cases.
+- **Business accuracy of the BPMN diagrams is the main area to improve.** Claude Sonnet 5.6 fully met this criterion in 3 of 9 use cases.
+
+Each setup was run once per use case, so differences of a few percent can be chance.
+
+### August 2026: first version of the PoC
+
+An earlier evaluation of the first version used two runs per use case, four evaluation questions (requirement capture, configuration constraints, package validity and PoC execution) and human Yes/No judgments.
+
+Criteria, use cases and results of both evaluations are in the [Solution Wizard evaluation folder](https://github.com/GAIK-project/gaik-toolkit/tree/main/evaluation_layer/eval_methods/Solution%20wizard%20evaluation).
 
 ---
 
