@@ -340,6 +340,9 @@ QUOTED_CALLS = [
         ("vision_model", "transcription_model", "language"),
     ),
     ("gaik.software_components.source_normalizer", "SourceNormalizer.to_markdown", ()),
+    # evaluate-reports (its scripts, scripts/prepare.py and scripts/judge.py)
+    ("gaik.software_components.llm", "get_llm_config", ("provider",)),
+    ("gaik.software_components.llm", "create_llm_client", ()),
 ]
 
 

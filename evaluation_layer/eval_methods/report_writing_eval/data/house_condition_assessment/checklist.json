@@ -1,0 +1,339 @@
+{
+  "approved": false,
+  "audience": "a home owner or buyer without construction training",
+  "required_sections": [
+    "Summary",
+    "Property and background",
+    "Structures and roof",
+    "Wet rooms",
+    "Building services (heating, ventilation, water and sewer)",
+    "Electrical systems",
+    "Recommendations"
+  ],
+  "facts": [
+    {
+      "id": "F01",
+      "fact": "The house was built in 1978",
+      "source": "renovation_report_1998.pdf",
+      "critical": true,
+      "quote": "timber-frame detached house built in 1978"
+    },
+    {
+      "id": "F02",
+      "fact": "The house is a one-and-a-half-storey timber-frame detached house",
+      "source": "renovation_report_1998.pdf",
+      "critical": false,
+      "quote": "1½-storey timber-frame detached house"
+    },
+    {
+      "id": "F03",
+      "fact": "The living area is 130 square metres",
+      "source": "floor_plan.png",
+      "critical": true,
+      "quote": "Living area, ground and upper floor: 130.0 m2"
+    },
+    {
+      "id": "F04",
+      "fact": "The 1998 renovation covered the bathroom and sauna waterproofing, a new ventilation system and the main distribution board",
+      "source": "renovation_report_1998.pdf",
+      "critical": true,
+      "quote": "waterproofing and tiling of the bathroom and the sauna floor; • a new mechanical ventilation system; • replacement of the main distribution board"
+    },
+    {
+      "id": "F05",
+      "fact": "The roof was renovated in 2012",
+      "source": "roof_renovation_2012.pdf",
+      "critical": true,
+      "quote": "Completed: 21 September 2012"
+    },
+    {
+      "id": "F06",
+      "fact": "The plinth has hairline cracks on the north side",
+      "source": "rec1_exterior_attic.mp3",
+      "critical": false,
+      "quote": "On the north side, there are a couple of hairline cracks"
+    },
+    {
+      "id": "F07",
+      "fact": "On the north side the ground is almost level with the plinth and does not slope away",
+      "source": "rec1_exterior_attic.mp3",
+      "critical": false,
+      "quote": "on the north side, it's almost level with the plinth"
+    },
+    {
+      "id": "F08",
+      "fact": "The paint is flaking on the south and west walls",
+      "source": "rec1_exterior_attic.mp3",
+      "critical": false,
+      "quote": "The paint is flaking on the south and west walls"
+    },
+    {
+      "id": "F09",
+      "fact": "The lowest cladding boards on the west side are soft at the bottom edge",
+      "source": "rec1_exterior_attic.mp3",
+      "critical": true,
+      "quote": "the lowest cladding boards are greyish and a bit soft at the bottom edge"
+    },
+    {
+      "id": "F10",
+      "fact": "The roof surface was not inspected because of snow",
+      "source": "rec1_exterior_attic.mp3",
+      "critical": true,
+      "quote": "I couldn't inspect the roof surface today. There's a thick layer of snow on it"
+    },
+    {
+      "id": "F11",
+      "fact": "The roof covering is now profiled steel sheet, installed in 2012",
+      "source": "roof_renovation_2012.pdf",
+      "critical": true,
+      "quote": "The new roof covering is profiled steel sheet"
+    },
+    {
+      "id": "F12",
+      "fact": "There were no signs of leaks or mould in the attic",
+      "source": "rec1_exterior_attic.mp3",
+      "critical": false,
+      "quote": "I see no mould staining and no signs of leaks"
+    },
+    {
+      "id": "F13",
+      "fact": "The 2012 report says that new underlay was installed over the whole roof, while the inspector was not sure whether the underlay seen in the attic is original, so its age is unresolved",
+      "source": "rec1_exterior_attic.mp3",
+      "critical": true,
+      "quote": "I'm not sure whether this underlay is the original one"
+    },
+    {
+      "id": "F14",
+      "fact": "The moisture readings next to the shower floor drain were elevated, with a highest reading of 125",
+      "source": "rec2_interior_wet_rooms.mp3",
+      "critical": true,
+      "quote": "The highest reading is 125"
+    },
+    {
+      "id": "F15",
+      "fact": "The 2019 moisture survey found no elevated readings, and the same place next to the shower drain read 34",
+      "source": "moisture_survey_2019.docx",
+      "critical": true,
+      "quote": "next to the shower floor drain | 34 | Normal"
+    },
+    {
+      "id": "F16",
+      "fact": "The bathroom waterproofing dates from 1998",
+      "source": "renovation_report_1998.pdf",
+      "critical": true,
+      "quote": "were waterproofed in 1998"
+    },
+    {
+      "id": "F17",
+      "fact": "The grout around the shower floor drain is cracked, or tiles next to it sound hollow",
+      "source": "rec2_interior_wet_rooms.mp3",
+      "critical": true,
+      "quote": "The grout around the floor drain is cracked and two floor tiles next to the drain sound hollow"
+    },
+    {
+      "id": "F18",
+      "fact": "The other wet room readings (sauna, utility room and WC) were normal",
+      "source": "rec2_interior_wet_rooms.mp3",
+      "critical": false,
+      "quote": "The WC reads 32, normal"
+    },
+    {
+      "id": "F19",
+      "fact": "One window in bedroom 2 has condensation between the panes",
+      "source": "rec2_interior_wet_rooms.mp3",
+      "critical": false,
+      "quote": "One window in bedroom 2 has condensation between the panes"
+    },
+    {
+      "id": "F20",
+      "fact": "The house has district heating",
+      "source": "rec3_building_services.mp3",
+      "critical": true,
+      "quote": "The house is on district heating"
+    },
+    {
+      "id": "F21",
+      "fact": "The mechanical ventilation was installed in 1998 and its design life is 25 years, so the design life has passed",
+      "source": "renovation_report_1998.pdf",
+      "critical": true,
+      "quote": "Mechanical ventilation system installed during 1998 renovation. Design life 25 years."
+    },
+    {
+      "id": "F22",
+      "fact": "The supply-air unit had an unusual vibration",
+      "source": "rec3_building_services.mp3",
+      "critical": true,
+      "quote": "also an unusual vibration"
+    },
+    {
+      "id": "F23",
+      "fact": "The housing of the supply-air unit had surface rust",
+      "source": "rec3_building_services.mp3",
+      "critical": true,
+      "quote": "Surface rust was visible on the housing"
+    },
+    {
+      "id": "F24",
+      "fact": "No sewer camera inspection was done or is on record",
+      "source": "rec3_building_services.mp3",
+      "critical": true,
+      "quote": "No sewer camera inspection was done as part of this visit"
+    },
+    {
+      "id": "F25",
+      "fact": "The sewer line was flushed in 2016",
+      "source": "maintenance_log.xlsx",
+      "critical": false,
+      "quote": "Sewer flushing: main sewer line flushed"
+    },
+    {
+      "id": "F26",
+      "fact": "The main distribution board was replaced in 1998",
+      "source": "renovation_report_1998.pdf",
+      "critical": true,
+      "quote": "The main distribution board was replaced in 1998"
+    },
+    {
+      "id": "F27",
+      "fact": "The rest of the electrical wiring is original from 1978",
+      "source": "renovation_report_1998.pdf",
+      "critical": true,
+      "quote": "The rest of the wiring is original from 1978"
+    },
+    {
+      "id": "F28",
+      "fact": "Two circuit labels on the distribution board are faded and hard to read",
+      "source": "rec3_building_services.mp3",
+      "critical": false,
+      "quote": "Two of them are faded and hard to read"
+    },
+    {
+      "id": "F29",
+      "fact": "No electrical inspection record was available",
+      "source": "rec3_building_services.mp3",
+      "critical": true,
+      "quote": "There's no electrical inspection record available"
+    },
+    {
+      "id": "F30",
+      "fact": "The report recommends that the moisture next to the shower drain be investigated or repaired",
+      "source": "rec2_interior_wet_rooms.mp3",
+      "critical": true,
+      "quote": "Next to the shower floor drain, the readings are elevated"
+    }
+  ],
+  "instructions": [
+    {
+      "id": "I01",
+      "section": "Summary",
+      "check": "The section gives the overall condition and the most urgent actions"
+    },
+    {
+      "id": "I02",
+      "section": "Summary",
+      "check": "The section has 5 to 8 sentences"
+    },
+    {
+      "id": "I03",
+      "section": "Property and background",
+      "check": "The main renovations are listed in date order with a source for each"
+    },
+    {
+      "id": "I04",
+      "section": "Property and background",
+      "check": "The section names the documents that the assessment relied on"
+    },
+    {
+      "id": "I05",
+      "section": "Structures and roof",
+      "check": "The section compares the site observations with the 2012 roof renovation report"
+    },
+    {
+      "id": "I06",
+      "section": "Structures and roof",
+      "check": "The limitation that the roof surface was not inspected is given with its reason, without the '(missing: ...)' marker"
+    },
+    {
+      "id": "I07",
+      "section": "Wet rooms",
+      "check": "Each moisture value is given with the place where it was measured"
+    },
+    {
+      "id": "I08",
+      "section": "Wet rooms",
+      "check": "The measurements are compared with the 2019 moisture survey"
+    },
+    {
+      "id": "I09",
+      "section": "Building services (heating, ventilation, water and sewer)",
+      "check": "The age of the ventilation system is compared with its design life"
+    },
+    {
+      "id": "I10",
+      "section": "Building services (heating, ventilation, water and sewer)",
+      "check": "The missing sewer camera inspection is marked as '(missing: ...)'"
+    },
+    {
+      "id": "I11",
+      "section": "Electrical systems",
+      "check": "The section states the year of the latest electrical work with its source"
+    },
+    {
+      "id": "I12",
+      "section": "Electrical systems",
+      "check": "The missing electrical inspection record is marked as '(missing: ...)'"
+    },
+    {
+      "id": "I13",
+      "section": "Recommendations",
+      "check": "The recommendations are one line per action"
+    },
+    {
+      "id": "I14",
+      "section": "Recommendations",
+      "check": "Every action is classed as Repair now, Within 1-2 years, Within 3-5 years, Further investigation or Maintenance"
+    },
+    {
+      "id": "I15",
+      "section": "",
+      "check": "Bullet lists are used only in the Recommendations section"
+    },
+    {
+      "id": "I16",
+      "section": "",
+      "check": "Garden and lawn-mower entries of the maintenance log and the costs of the 1998 renovation are left out"
+    }
+  ],
+  "citation_names": {
+    "field observation": [
+      "rec1_exterior_attic.mp3",
+      "rec2_interior_wet_rooms.mp3",
+      "rec3_building_services.mp3"
+    ],
+    "1998 renovation report": [
+      "renovation_report_1998.pdf"
+    ],
+    "renovation report 1998": [
+      "renovation_report_1998.pdf"
+    ],
+    "roof renovation 2012": [
+      "roof_renovation_2012.pdf"
+    ],
+    "2012 roof renovation": [
+      "roof_renovation_2012.pdf"
+    ],
+    "moisture survey": [
+      "moisture_survey_2019.docx"
+    ],
+    "maintenance log": [
+      "maintenance_log.xlsx"
+    ],
+    "floor plan": [
+      "floor_plan.png"
+    ]
+  },
+  "citations_not_needed_in": [
+    "Summary",
+    "Recommendations"
+  ]
+}

@@ -1,0 +1,199 @@
+{
+  "approved": false,
+  "audience": "the project team and its management",
+  "required_sections": [
+    "Executive Summary",
+    "Decisions Made",
+    "Action Items",
+    "Open Questions",
+    "Next Steps"
+  ],
+  "facts": [
+    {
+      "id": "F01",
+      "fact": "The meeting was the Q3 product roadmap review held on December 15, 2024",
+      "source": "meeting_recording.mp3",
+      "critical": true,
+      "quote": "Q3 Product Roadmap Review Date: December 15, 2024"
+    },
+    {
+      "id": "F02",
+      "fact": "The mobile app has 85% of its core features completed",
+      "source": "meeting_recording.mp3",
+      "critical": true,
+      "quote": "we've completed 85% of the core features"
+    },
+    {
+      "id": "F03",
+      "fact": "The mobile app beta release is on January 15",
+      "source": "meeting_recording.mp3",
+      "critical": true,
+      "quote": "We're on track for the January 15th beta release"
+    },
+    {
+      "id": "F04",
+      "fact": "Users found the onboarding flow confusing in user testing",
+      "source": "meeting_recording.mp3",
+      "critical": false,
+      "quote": "the onboarding flow users found it a bit confusing"
+    },
+    {
+      "id": "F05",
+      "fact": "Decision: the onboarding flow is simplified from five steps to three",
+      "source": "notes.txt",
+      "critical": true,
+      "quote": "simplify onboarding (5 steps -> 3 steps)"
+    },
+    {
+      "id": "F06",
+      "fact": "Decision: the API migration is phased, with read-only first and write operations moved to Q4",
+      "source": "notes.txt",
+      "critical": true,
+      "quote": "GraphQL read-only in Q3, write ops pushed to Q4"
+    },
+    {
+      "id": "F07",
+      "fact": "Decision: AWS is used for load testing, not on-premises infrastructure",
+      "source": "notes.txt",
+      "critical": true,
+      "quote": "Use AWS for load testing (not on-prem)"
+    },
+    {
+      "id": "F08",
+      "fact": "Regression testing of the dashboard found 23 bugs, eight of them critical",
+      "source": "meeting_recording.mp3",
+      "critical": false,
+      "quote": "We found 23 bugs during regression testing. 15 are minor UI issues, but 8 are critical"
+    },
+    {
+      "id": "F09",
+      "fact": "Five of the critical dashboard bugs are already fixed and three remain",
+      "source": "meeting_recording.mp3",
+      "critical": true,
+      "quote": "We've already fixed 5 of the critical bugs. The remaining 3 should be done by Wednesday"
+    },
+    {
+      "id": "F10",
+      "fact": "The critical dashboard bugs concern the accuracy of data visualization",
+      "source": "meeting_recording.mp3",
+      "critical": false,
+      "quote": "mainly around data visualization accuracy"
+    },
+    {
+      "id": "F11",
+      "fact": "Action: Mike assigns two developers to simplify the onboarding",
+      "source": "notes.txt",
+      "critical": true,
+      "quote": "Mike: Assign 2 devs to simplify onboarding"
+    },
+    {
+      "id": "F12",
+      "fact": "The onboarding change should be done by the end of next week",
+      "source": "meeting_recording.mp3",
+      "critical": false,
+      "quote": "We should have it done by end of next week"
+    },
+    {
+      "id": "F13",
+      "fact": "Action: Lisa delivers the app screenshots by December 18",
+      "source": "notes.txt",
+      "critical": true,
+      "quote": "Lisa: App screenshots due Dec 18"
+    },
+    {
+      "id": "F14",
+      "fact": "Marketing needs the screenshots by December 20 for the press kit",
+      "source": "meeting_recording.mp3",
+      "critical": false,
+      "quote": "we need the final app screenshots by December 20th for the press kit"
+    },
+    {
+      "id": "F15",
+      "fact": "Action: David and Mike set up the AWS load testing environment",
+      "source": "notes.txt",
+      "critical": true,
+      "quote": "David + Mike: Set up AWS load testing env"
+    },
+    {
+      "id": "F16",
+      "fact": "Action: the development team fixes the remaining three critical bugs by Wednesday",
+      "source": "notes.txt",
+      "critical": true,
+      "quote": "Dev team: Fix remaining 3 critical bugs by Wednesday"
+    },
+    {
+      "id": "F17",
+      "fact": "Open question: what the budget for the AWS load testing is",
+      "source": "notes.txt",
+      "critical": true,
+      "quote": "What's the budget for AWS load testing?"
+    },
+    {
+      "id": "F18",
+      "fact": "Open question: who covers for Lisa during the holiday break",
+      "source": "notes.txt",
+      "critical": true,
+      "quote": "Who's covering for Lisa during holiday break?"
+    },
+    {
+      "id": "F19",
+      "fact": "Open question: whether the API phasing needs stakeholder approval",
+      "source": "notes.txt",
+      "critical": true,
+      "quote": "Do we need stakeholder approval for the API phasing?"
+    },
+    {
+      "id": "F20",
+      "fact": "No deployments are made during the holiday freeze from December 23 to January 2",
+      "source": "notes.txt",
+      "critical": true,
+      "quote": "Holiday Freeze: Dec 23 - Jan 2 (NO DEPLOYMENTS!)"
+    },
+    {
+      "id": "F21",
+      "fact": "The next meeting is on January 3",
+      "source": "notes.txt",
+      "critical": true,
+      "quote": "Next meeting: Jan 3rd"
+    }
+  ],
+  "instructions": [
+    {
+      "id": "I01",
+      "section": "Executive Summary",
+      "check": "The section states the purpose and the outcome of the meeting"
+    },
+    {
+      "id": "I02",
+      "section": "Executive Summary",
+      "check": "The section covers the main themes discussed: the mobile app, the dashboard and the API migration"
+    },
+    {
+      "id": "I03",
+      "section": "Decisions Made",
+      "check": "Every decision listed says what was agreed"
+    },
+    {
+      "id": "I04",
+      "section": "Decisions Made",
+      "check": "Every decision listed gives a reason or constraint behind it, or says that the sources give none"
+    },
+    {
+      "id": "I05",
+      "section": "Action Items",
+      "check": "The action items are in a table with the columns Action Item, Owner, Due Date and Priority"
+    },
+    {
+      "id": "I07",
+      "section": "Open Questions",
+      "check": "The unresolved questions are a bulleted list"
+    },
+    {
+      "id": "I08",
+      "section": "Next Steps",
+      "check": "The section gives the immediate next steps and the follow-up meeting or deadlines"
+    }
+  ],
+  "citation_names": {},
+  "citations_not_needed_in": []
+}

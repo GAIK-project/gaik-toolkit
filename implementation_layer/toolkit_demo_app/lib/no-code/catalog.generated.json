@@ -1,7 +1,7 @@
 {
   "plugin": {
     "name": "gaik-toolkit",
-    "version": "0.6.48",
+    "version": "0.6.49",
     "marketplace": "GAIK-project/gaik-toolkit",
     "githubUrl": "https://github.com/GAIK-project/gaik-toolkit/tree/main/implementation_layer/no-code-assets/agent-skills"
   },
@@ -117,7 +117,7 @@
       ],
       "kit": {
         "zip": "/downloads/skills/report-writing-setup-kit.zip",
-        "zipBytes": 104125
+        "zipBytes": 104126
       },
       "tryPrompt": "Use the report-writing skill (https://github.com/GAIK-project/gaik-toolkit/tree/main/implementation_layer/no-code-assets/agent-skills/skills/report-writing) to write a report from the materials I am about to attach. Infer the sections from the content.",
       "files": [
@@ -332,6 +332,37 @@
       "zip": "/downloads/skills/generate-structured-reports.zip",
       "zipBytes": 187135,
       "githubUrl": "https://github.com/GAIK-project/gaik-toolkit/tree/main/implementation_layer/no-code-assets/agent-skills/skills/generate-structured-reports",
+      "guideUrl": null
+    },
+    {
+      "id": "evaluate-reports",
+      "group": "developer",
+      "title": "Evaluating reports",
+      "tagline": "Score a finished report against its sources on six criteria, with every finding listed.",
+      "description": "Scores a finished report against its source material on six criteria, each from 0 to 10: faithfulness, coverage, template adherence, instructions, citations and clarity. Scripts check the structure, ask a judge model small fixed questions, verify every quote against the text and compute the scores, so the same report gives the same result. Also reports pass or needs correction, and lists each unsupported statement, missing fact, broken template rule and wrong citation. Use when a report written by AI or by a person must be checked before it is used, when two report writers, prompts or models are compared on the same sources, or when someone asks how good, complete or accurate a report is. Works on reports in Markdown, text, Word or PDF. Not for writing or correcting a report: use generate-structured-reports for that.",
+      "input": "The report, its source files and the writing instructions; optional template",
+      "output": "Scores and findings (Markdown and JSON)",
+      "needs": [
+        "gaik[report-writer]",
+        "API key for a judge model"
+      ],
+      "setup": [],
+      "kit": null,
+      "tryPrompt": "Use the evaluate-reports skill (https://github.com/GAIK-project/gaik-toolkit/tree/main/implementation_layer/no-code-assets/agent-skills/skills/evaluate-reports) to check my report against its sources. I will give you the report, the source files and, if I have one, the template.",
+      "files": [
+        "README.md",
+        "SKILL.md",
+        "references/checklist-guide.md",
+        "references/criteria.md",
+        "scripts/check_rules.py",
+        "scripts/common.py",
+        "scripts/judge.py",
+        "scripts/prepare.py",
+        "scripts/score.py"
+      ],
+      "zip": "/downloads/skills/evaluate-reports.zip",
+      "zipBytes": 67751,
+      "githubUrl": "https://github.com/GAIK-project/gaik-toolkit/tree/main/implementation_layer/no-code-assets/agent-skills/skills/evaluate-reports",
       "guideUrl": null
     }
   ],

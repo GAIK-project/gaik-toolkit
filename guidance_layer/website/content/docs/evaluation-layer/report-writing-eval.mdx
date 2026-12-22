@@ -1,95 +1,158 @@
 ---
 title: Report Writing Evaluation
-description: Assessing AI-generated report quality using an LLM-as-judge approach with issue-based scoring across factual accuracy, completeness, and clarity.
+description: Checking a finished report against its sources on six criteria, from faithfulness to clarity, each scored from 0 to 10.
 ---
 
 ## The Problem
 
-Automatically generated reports synthesize information from multiple sources — voice recordings, field notes, documents, images — into professional documents that must be accurate, complete, and clear enough for business use. A report that omits a required section, contains a factual error, or uses unclear language can mislead decision-makers, fail compliance checks, or require costly manual correction.
+A generated report combines recordings, documents, spreadsheets and images into one
+text that people act on. It can read well and still leave out a key date, state a wrong
+value or cite the wrong document. Reading every source again to check it takes away
+much of the time the report saved.
 
 Key challenges include:
-- **Factual accuracy** — the report must reflect only what is present in the source material; hallucinated or paraphrased values can invalidate the document
-- **Structural completeness** — different report types have different required sections; a missing section may render the report unusable
-- **Element completeness** — even when all sections are present, mandatory content elements (dates, names, action items) can be missing within them
-- **Clarity** — reports that are technically correct but poorly written or ambiguous create interpretation errors and slow review cycles
-- **Source diversity** — reports generated from speech transcripts, scanned documents, and field notes each introduce different quality risks upstream
+
+- **Unsupported statements** - a wrong or invented detail looks the same as a correct one
+- **Omissions** - a missing fact is harder to notice than a wrong one
+- **Required format** - some reports must follow a template, others have none
+- **Citations** - a citation helps only if the cited source supports the statement
+- **Consistent scoring** - a model asked to grade a whole report can give a different
+  number each time
 
 ---
 
 ## How We Evaluate
 
-Report quality is assessed using an **LLM-as-judge** approach. The generated report and its source material are passed to an LLM judge, which reviews the report against four criteria and returns a structured list of identified issues. Each issue includes the criterion type, severity level, the affected section, and a brief description. A final quality score from 0 to 10 is computed from the issues and their severities.
+The evaluation is an agent skill,
+[`evaluate-reports`](https://github.com/GAIK-project/gaik-toolkit/tree/main/implementation_layer/no-code-assets/agent-skills/skills/evaluate-reports).
+It works on reports written by AI or by people.
 
-### Evaluation Criteria
+1. **Checklist** - the agent drafts a list of facts from the sources, and a person approves it
+2. **Rules** - code checks required sections and, if there is a template, its rules
+3. **Judge** - a model answers small fixed questions, three times each, and the majority counts
+4. **Score** - code computes the scores and lists every finding
+
+### Understanding the Metrics
+
+Each criterion is scored from 0 to 10 as the share of checks passed. For example, 38 of
+40 supported statements gives 9.5.
 
 | Criterion | What it measures |
-|-----------|-----------------|
-| **Factual Error** | Information that is incorrect or inconsistent with the source material |
-| **Missing Section** | A structurally required section of the report is entirely absent |
-| **Required Elements Missing** | Specific mandatory content elements are absent within an existing section |
-| **Clarity Issues** | Language that is ambiguous, poorly structured, or difficult to understand |
+|-----------|------------------|
+| **Faithfulness** | Statements supported by the sources |
+| **Coverage** | Checklist facts included in the report |
+| **Template adherence** (optional) | Required sections, order, length and format |
+| **Instructions** | The writer's instructions followed |
+| **Citations** (optional) | Statements with a citation that supports them |
+| **Clarity** | Ten fixed yes/no questions about the text |
 
-### Severity Levels
+The **overall score** is the plain average of the criteria that apply. Without a template,
+that criterion is left out, so the report can still reach 10.
 
-Each identified issue is classified at one of three severity levels:
+Beside the score, a report gets **pass** or **needs correction**. It needs correction if it
+contradicts a critical fact or lacks a required section, however high the average is.
 
-| Severity | Meaning |
-|----------|---------|
-| **High** | Significantly affects report usability or correctness — must be corrected before use |
-| **Medium** | Reduces quality but does not invalidate core content — should be corrected |
-| **Low** | Minor imperfection with minimal practical impact — acceptable for most use cases |
+### Keeping Results Consistent
 
-### Scoring
-
-Reports receive a score from 0 to 10, starting at 10 with deductions applied per issue:
-
-| Severity | Deduction |
-|----------|----------:|
-| High | 2.0 points |
-| Medium | 1.0 point |
-| Low | 0.5 points |
-
-| Score | Assessment |
-|-------|-----------|
-| **9–10** | Excellent — meets all requirements with only minor issues |
-| **7–8** | Good — usable, with a few medium-severity corrections needed |
-| **5–6** | Fair — requires revision before use |
-| **3–4** | Poor — significant issues affect correctness or completeness |
-| **0–2** | Unacceptable — must be regenerated |
+- The judge never gives a score, only answers such as *supported*, *contradicted* or *not found*
+- A supporting or contradicting answer needs a quote that code finds word for word in the text
+- Answers are saved, so the same report gives the same result
+- The judge comes from another provider than the model that wrote the report
 
 ---
 
 ## Benchmarking Results
 
-_N/A — to be completed._
+Measured in December 2026 on two reports written with the GAIK report writer from synthetic
+source material. GPT-6.1 Terra prepared the sources and wrote the reports, GPT-6.1 Sol
+reviewed them, and Claude Sonnet 5.6 was the judge. GPT-6 Luna selected the facts for each
+section.
+
+<Callout type="info">
+The checklists were drafted from the sources and have not yet been approved by a person.
+The results test the method; they are not a benchmark of the report writer.
+</Callout>
+
+### Scores
+
+| Criterion | House condition assessment | Project meeting | Project meeting with a template |
+|-----------|---------------------------:|----------------:|--------------------------------:|
+| Faithfulness | 10.0 | 9.7 | 9.7 |
+| Coverage | 9.7 | 7.1 | 7.1 |
+| Template adherence | N/A | N/A | 10.0 |
+| Instructions | 8.8 | 10.0 | 10.0 |
+| Citations | 9.8 | 9.7 | 9.7 |
+| Clarity | 8.0 | 9.0 | 9.0 |
+| **Overall** | **9.2** | **9.1** | **9.2** |
+| Result | Pass | Pass | Pass |
+
+### Planted Mistakes
+
+Twenty mistakes were planted in copies of the two reports to see whether the evaluation
+finds them.
+
+| Type of mistake | Planted | Found |
+|-----------------|--------:|------:|
+| Changed fact | 12 | 12 |
+| Invented fact | 2 | 2 |
+| Wrong or removed citation | 2 | 2 |
+| Instruction no longer followed | 2 | 2 |
+| Required section removed | 2 | 2 |
+
+### Repeatability
+
+Each report was judged five times from the start. The overall score stayed between 9.1 and
+9.4 for the house report, and between 8.9 and 9.3 for the meeting report.
+
+A second judge, Gemini 4 Hydrogen, gave 9.4 to the house report and 8.8 to the meeting
+report, and marked the same statement as contradicted.
+
+### Key Findings
+
+- **Omissions are easy to miss**: The meeting report reads well and scores 9.7 for
+  Faithfulness, but it leaves out the date of the beta release. Only the checklist shows this
+- **One average is not enough**: With the planted mistakes, the scores were still 7.2 and 6.8,
+  while the result changed to needs correction
+- **Facts are judged more steadily than style**: Faithfulness and Coverage were the same in all
+  five runs. Clarity moved by up to two points
+- **Compare only scores from the same judge**: The two judges were close overall, but differed by
+  up to 1.4 points on a single criterion
+- **Small differences mean little**: An overall difference under about 0.4 points can come from
+  the judge alone
 
 ---
 
 ## Error Classification
 
-### Factual Errors
+### Omitted Facts
 
-**Problem**: The report contains values, dates, names, or descriptions that do not match the source material — either because the LLM hallucinated content or misread the input.
+**Problem**: Something important in the sources is not in the report. The meeting report does
+not mention the release date or the progress of the mobile app.
 
-**Impact**: Incorrect facts in safety reports, construction diaries, or compliance documents can lead to wrong decisions, regulatory violations, or liability issues. High-severity factual errors may invalidate the report entirely.
+**Impact**: The reader does not know that anything is missing, because the text itself is correct.
 
-### Missing Sections
+### Contradicted and Unsupported Statements
 
-**Problem**: A structurally required section of the report is entirely absent — not empty, but not generated at all.
+**Problem**: The report says something else than its source, or something that no source covers.
+The meeting report says that there will be no deployments during the holiday freeze, although the
+policy allows emergency ones.
 
-**Impact**: Reports with missing sections cannot be submitted to receiving systems or used for compliance purposes without manual addition of the missing content, increasing review time and risk of errors.
+**Impact**: Wrong facts lead to wrong decisions, and one visible error lowers trust in the rest.
 
-### Required Elements Missing
+### Missing or Wrong Citations
 
-**Problem**: A section exists in the report but one or more mandatory content elements within it are absent — for example, an incident header that is missing the date or observer name, or an actions section that lists no responsible party.
+**Problem**: A statement has no citation, or the cited source supports only part of it. The house
+report cites a 1998 document for the age of the ventilation system in 2026.
 
-**Impact**: Incomplete elements create gaps in the knowledge record that make it difficult to act on, follow up, or audit the report.
+**Impact**: The reader cannot check the statement and may trust a source that says something else.
 
-### Clarity Issues
+### Unclear or Inconsistent Text
 
-**Problem**: The report uses language that is ambiguous, inconsistent, overly complex, or difficult to understand for the intended audience — even when the underlying information is factually correct.
+**Problem**: Long sentences, unexplained terms, or different names for the same thing. The
+house report uses terms such as *residual current device* without explaining them, and calls the
+same machine both the ventilation unit and the supply air unit.
 
-**Impact**: Unclear reports slow review cycles, increase the likelihood of misinterpretation, and reduce confidence in the AI-generated output among end users.
+**Impact**: Reviewers have to go back to the sources to find out what is meant.
 
 ---
 
@@ -97,23 +160,27 @@ _N/A — to be completed._
 
 Report writing evaluation supports the following GAIK workflows:
 
-- **Incident reporting** — Evaluating AI-generated safety observation reports produced from employee voice recordings, ensuring factual accuracy and required field completeness before submission to the company's incident management system
-- **Construction site diary creation** — Assessing daily diary entries synthesized from field notes and voice memos, checking that all required progress, weather, and activity elements are present
-- **Construction site report generation** — Evaluating multi-source inspection and progress reports combining documents, images, and transcripts, where factual consistency across sources is particularly critical
+- **[Report writing](/use-cases/report-writing)** - checking inspection, assessment and meeting
+  reports before they are signed or sent
+- **Comparing writers, prompts and models** - scoring different versions against one checklist
+- **Reports with a fixed format** - confirming that the required sections and limits were followed
 
 ---
 
 ## Quality Considerations
 
-**Prompt design is the primary quality lever** — the most direct way to reduce missing sections, missing elements, and clarity issues is to provide the report generation prompt with an explicit structure template, required element list, and style guidelines.
+**The checklist decides what Coverage means.** Have someone who knows the subject approve it, and
+reuse it for every version of the report.
 
-**Threshold for human review** — define a minimum acceptable score for your use case before deployment. For safety-critical or compliance reporting, consider requiring a score of 8 or above before the report is delivered to the user.
+**Read the findings before the score.** Start with contradicted facts and missing critical facts.
 
-**Severity calibration** — the default deduction weights (High: 2.0, Medium: 1.0, Low: 0.5) may need adjustment depending on the use case. For legal or compliance contexts, High issues may warrant larger deductions or automatic rejection.
+**A sample is not a template.** Score template adherence only when the format is binding.
 
-**Source quality bounds output quality** — factual errors and missing elements often originate upstream in transcription or extraction, not in the report generation step. Evaluate the full pipeline, not just the final report.
+**The judge can be too strict or miss something.** A person should confirm the findings before a
+report is accepted or rejected. Subtle changes of meaning have not been tested.
 
-**LLM judge consistency** — LLM judges can vary between runs. Use a fixed judge model, temperature 0, and a structured output schema to maximize reproducibility across evaluations.
+**The report and its sources are sent to the judge's provider.** Choose one that is allowed to
+process the material.
 
 ---
 
@@ -121,11 +188,10 @@ Report writing evaluation supports the following GAIK workflows:
 
 To evaluate report quality in your own context:
 
-1. Define the required sections and mandatory elements for your report type
-2. Generate a set of sample reports using your GAIK workflow
-3. Collect the corresponding source materials for each report
-4. Run the LLM-as-judge evaluation, passing each report and its source material to the judge with a prompt that references the required structure
-5. Review the issue list and score for each report; use field-level findings to identify which prompt or upstream step to improve
-6. Set a minimum acceptable score for your use case and monitor it as the workflow evolves
+1. Collect the report, its sources, the writing instructions and, if there is one, the template
+2. Install the [`evaluate-reports`](/toolkit/agent-plugin) skill and set the API key of a judge model
+3. Ask the agent to evaluate the report, and approve the checklist it drafts
+4. Read the findings, correct the report and evaluate it again
+5. Keep the checklist, and use it to compare later versions, prompts or models
 
 For technical implementation details, visit the [GAIK GitHub repository](https://github.com/GAIK-project/gaik-toolkit/tree/main/evaluation_layer/eval_methods/report_writing_eval).

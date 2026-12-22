@@ -1,0 +1,34 @@
+{
+  "ordered": true,
+  "allow_extra_sections": false,
+  "sections": [
+    {
+      "title": "Executive Summary",
+      "min_words": 50,
+      "max_words": 150
+    },
+    {
+      "title": "Decisions Made",
+      "format": "bullets"
+    },
+    {
+      "title": "Action Items",
+      "format": "table",
+      "columns": [
+        "Action Item",
+        "Owner",
+        "Due Date",
+        "Priority"
+      ]
+    },
+    {
+      "title": "Open Questions",
+      "format": "bullets"
+    },
+    {
+      "title": "Next Steps",
+      "format": "numbered",
+      "max_words": 200
+    }
+  ]
+}

@@ -584,7 +584,7 @@ The wizard references existing GAIK evaluation frameworks by name:
 | `extraction_eval` | Precision, recall, F1 for exact and semantic field matching |
 | `translation_eval` | LLM-judge error points, BLEU, chrF and TER for translation quality |
 | `RAG_eval` | Token recall, MRR, rank-weighted coverage for retrieval quality |
-| `report_writing_eval` | LLM-as-judge with issue-based scoring for generated reports |
+| `report_writing_eval` | Six criteria scored 0–10 against the sources, for generated reports |
 
 Additional evaluation approaches may include: exact field match, semantic field match, hallucination rate, completeness score, RAG faithfulness, answer relevance, context precision and recall, human acceptance rate.
 

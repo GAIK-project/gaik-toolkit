@@ -1,0 +1,58 @@
+[
+  {
+    "id": "01_rec1_exterior_attic",
+    "file": "rec1_exterior_attic.mp3",
+    "source_class": "primary",
+    "source_type": "audio",
+    "tool": "Transcriber"
+  },
+  {
+    "id": "02_rec2_interior_wet_rooms",
+    "file": "rec2_interior_wet_rooms.mp3",
+    "source_class": "primary",
+    "source_type": "audio",
+    "tool": "Transcriber"
+  },
+  {
+    "id": "03_rec3_building_services",
+    "file": "rec3_building_services.mp3",
+    "source_class": "primary",
+    "source_type": "audio",
+    "tool": "Transcriber"
+  },
+  {
+    "id": "04_renovation_report_1998",
+    "file": "renovation_report_1998.pdf",
+    "source_class": "secondary",
+    "source_type": "pdf",
+    "tool": "PyMuPDFParser"
+  },
+  {
+    "id": "05_roof_renovation_2012",
+    "file": "roof_renovation_2012.pdf",
+    "source_class": "secondary",
+    "source_type": "pdf",
+    "tool": "PyMuPDFParser"
+  },
+  {
+    "id": "06_moisture_survey_2019",
+    "file": "moisture_survey_2019.docx",
+    "source_class": "secondary",
+    "source_type": "docx",
+    "tool": "DocxParser"
+  },
+  {
+    "id": "07_maintenance_log",
+    "file": "maintenance_log.xlsx",
+    "source_class": "secondary",
+    "source_type": "spreadsheet",
+    "tool": "SpreadsheetParser"
+  },
+  {
+    "id": "08_floor_plan",
+    "file": "floor_plan.png",
+    "source_class": "secondary",
+    "source_type": "image",
+    "tool": "VisionParser"
+  }
+]
