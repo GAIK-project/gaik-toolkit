@@ -103,7 +103,7 @@ PROVIDER_MODELS: dict[str, tuple[str, ...]] = {
     "openai": _OPENAI_MODELS,
     "azure": _OPENAI_MODELS,
     "claude": tuple(
-        os.getenv("DEMO_CLAUDE_MODELS", "claude-sonnet-5-5,claude-haiku-5-5").split(",")
+        os.getenv("DEMO_CLAUDE_MODELS", "claude-sonnet-5-6,claude-haiku-5-5").split(",")
     ),
     # Gemini 4 Argon and Carbon are team-only (utils/model_settings.py). Of the
     # Gemini 4 models, Neon and Hydrogen left line prices empty on test receipts

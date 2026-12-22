@@ -172,7 +172,7 @@ _OPENAI_MODELS = {"curator": "gpt-6-luna", "writer": "gpt-6-luna", "reviewer": "
 _ANTHROPIC_MODELS = {
     "curator": "claude-sonnet-5",
     "writer": "claude-sonnet-5",
-    "reviewer": "claude-sonnet-5-5",
+    "reviewer": "claude-sonnet-5-6",
 }
 _GOOGLE_MODELS = {
     "curator": "gemini-3.6-flash",

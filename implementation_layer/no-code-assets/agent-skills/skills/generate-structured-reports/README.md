@@ -193,7 +193,7 @@ and are used when nothing else names a model:
 | `LLM_PROVIDER` | Curator (`GAIK_REPORT_CURATOR_MODEL`) | Writer (`GAIK_REPORT_WRITER_MODEL`) | Reviewer (`GAIK_REPORT_REVIEWER_MODEL`) |
 |---|---|---|---|
 | `openai`, `azure` | `gpt-6-luna` | `gpt-6-luna` | `gpt-6.1-sol` |
-| `anthropic`, `anthropic_foundry` | `claude-sonnet-5` | `claude-sonnet-5` | `claude-sonnet-5-5` |
+| `anthropic`, `anthropic_foundry` | `claude-sonnet-5` | `claude-sonnet-5` | `claude-sonnet-5-6` |
 | `google`, `vertex` | `gemini-3.6-flash` | `gemini-3.6-flash` | `gemini-3.8-flash` |
 | `openai_compatible`, `aitta`, `litellm` | the provider's configured model | the same | the same |
 

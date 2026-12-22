@@ -182,7 +182,7 @@ REQUIRED_FOUNDRY_VARS = [
     "ANTHROPIC_FOUNDRY_API_KEY",
     "ANTHROPIC_FOUNDRY_RESOURCE",
 ]
-DEFAULT_MODEL = "claude-sonnet-5-5"
+DEFAULT_MODEL = "claude-sonnet-5-6"
 SESSION_IDLE_SECONDS = 30 * 60  # reap sessions idle longer than this
 CLEANUP_INTERVAL_SECONDS = 60  # how often the idle sessions are looked for
 # Download archives, named <session_id>-<random>.zip so a session's own can be found.

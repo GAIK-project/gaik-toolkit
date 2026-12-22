@@ -127,8 +127,8 @@ _DEFAULT_MODELS = (
     ("gpt", "gpt-6.2-sol"),
     ("gpt", "gpt-6.2-astra"),
     ("claude", "claude-haiku-5-5"),
-    ("claude", "claude-sonnet-5-5"),
-    ("claude", "claude-opus-5-5"),
+    ("claude", "claude-sonnet-5-6"),
+    ("claude", "claude-opus-5-6"),
     # Gemini runs in Vertex AI's `eu` multi-region only: the data stays in the EU, and
     # no single EU region serves these models. Gemini 3.8 Flash is left out: there it
     # answered nearly every call with 429 RESOURCE_EXHAUSTED on 2026-12-02
