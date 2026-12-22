@@ -68,7 +68,9 @@ _NO_FORCED_TOOL_MODELS = (
     "claude-sonnet-5-5",
     "claude-sonnet-5-6",
     "claude-fable-5-1",
+    "claude-fable-5-2",
     "claude-mythos-5-1",
+    "claude-mythos-5-2",
 )
 
 # Models that take `strict: true` on a tool. Others get the plain forced tool.
