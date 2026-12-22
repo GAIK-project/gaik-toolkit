@@ -24,6 +24,29 @@ pip install gaik[rag-workflow-text]   # parser="text": the text layer only, no D
 
 ---
 
+## Choosing the reranker
+
+`retriever_rerank=True` fetches four times `top_k` chunks and lets a cross-encoder choose
+the best `top_k` of them. It is off by default, needs `sentence-transformers`
+(`pip install gaik[retriever]`), downloads the model on first use and makes each question
+slower.
+
+The default model is trained on English. For questions in other languages, choose a
+multilingual one:
+
+```python
+workflow = RAGWorkflow(
+    retriever_rerank=True,
+    retriever_rerank_model="cross-encoder/mmarco-mMiniLMv2-L12-H384-v1",
+)
+```
+
+In the [RAG evaluation](../../../../../evaluation_layer/eval_methods/RAG_eval/README.md), a small test with documents in English, the
+default model lost the right passage for 4 of 5 Finnish questions, while the multilingual
+model found it for all of them. Test a reranker on your own questions before using it.
+
+---
+
 ## Quick Start
 
 ```python
@@ -43,7 +66,8 @@ print(result.answer)
 - **Vision Parsing** - Extracts text and image descriptions (default)
 - **Text Parsing** - `parser="text"` reads the text layer without Docling or a vision model
 - **Persistent Vector Store** - Chroma-backed storage
-- **Re-ranked Retrieval** - Optional cross-encoder reranking
+- **Re-ranked Retrieval** - Optional cross-encoder reranking, with a model you choose
+  (see [Choosing the reranker](#choosing-the-reranker))
 - **Citations** - Optional; numbered references are resolved to the retrieved chunks,
   and `RAGWorkflowResult.citations` holds only retrieved chunks. A source written in
   another form is left as written (see the
@@ -76,6 +100,7 @@ workflow = RAGWorkflow(
     retriever_threshold: float | None = None,
     retriever_hybrid: bool = False,
     retriever_rerank: bool = False,
+    retriever_rerank_model: str | None = None,
     citations: bool = True,
     stream: bool = True,
     conversation_history: bool = True,

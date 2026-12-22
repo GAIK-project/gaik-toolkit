@@ -224,6 +224,7 @@ flowchart TD
 - Two parsers: `parser="vision"` (default) uses Docling layout and a vision model for scans, figures and diagrams; `parser="text"` reads the text layer of PDFs, Word, text and Markdown files with no Docling or vision model (`pip install "gaik[rag-workflow-text]"`)
 - Persistent vector store — indexed data reused across sessions
 - Configurable retrieval: top-k, score threshold, hybrid search, reranking
+- Choice of reranker (`retriever_rerank_model`): the default is trained on English, so choose a multilingual one for other languages ([test results](/evaluation-layer/rag-eval#passages-found))
 - Citation support — every answer references source documents and pages
 - Optional conversation history for multi-turn dialogue
 - Streaming response support for real-time UX

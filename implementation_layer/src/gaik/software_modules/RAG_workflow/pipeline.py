@@ -90,6 +90,7 @@ class RAGWorkflow:
         retriever_threshold: float | None = None,
         retriever_hybrid: bool = False,
         retriever_rerank: bool = False,
+        retriever_rerank_model: str | None = None,
         citations: bool = True,
         stream: bool = True,
         conversation_history: bool = True,
@@ -125,7 +126,12 @@ class RAGWorkflow:
             retriever_top_k: Number of chunks to retrieve.
             retriever_threshold: Optional score threshold.
             retriever_hybrid: Enable hybrid (BM25 + vector) scoring.
-            retriever_rerank: Enable reranker for final ordering.
+            retriever_rerank: Enable reranker for final ordering. Needs
+                ``sentence-transformers``, which ``rag-workflow-text`` does not install.
+            retriever_rerank_model: Cross-encoder model name for ``retriever_rerank``.
+                ``None`` (default) keeps the Retriever's own default, which is trained
+                on English and can lose the right chunks for questions in other
+                languages: choose a multilingual model for those.
             citations: Include citations in generated answers.
             stream: Stream responses by default.
             conversation_history: Maintain last n Q/A pairs. The history is kept on
@@ -175,6 +181,10 @@ class RAGWorkflow:
             collection_name=collection_name,
             owner=owner,
         )
+        # Only a set model is passed, so the default stays in one place, the Retriever.
+        rerank_kwargs = (
+            {} if retriever_rerank_model is None else {"rerank_model": retriever_rerank_model}
+        )
         self.retriever = Retriever(
             embedder=self.embedder,
             vector_store=self.vector_store,
@@ -182,6 +192,7 @@ class RAGWorkflow:
             re_rank=retriever_rerank,
             top_k=retriever_top_k,
             score_threshold=retriever_threshold,
+            **rerank_kwargs,
         )
         self.answer_generator = AnswerGenerator(
             config=self.answer_config,
