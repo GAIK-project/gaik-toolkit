@@ -64,6 +64,8 @@ ANTHROPIC_PRICING_PER_M: dict[str, tuple[float, float]] = {
     "claude-fable-5": (10.00, 50.00),
     "claude-mythos-5-2": (8.00, 40.00),
     "claude-mythos-5": (10.00, 50.00),
+    # Opus 5.6 and Sonnet 5.6 (priced by "claude-sonnet-5") verified 2026-12-22.
+    "claude-opus-5-6": (4.00, 20.00),
     "claude-opus-5-5": (4.00, 20.00),
     "claude-opus-5": (5.00, 25.00),
     # Without these rows Opus 4.7 / 4.8 match "claude-opus-4" at 15 / 75.
@@ -97,7 +99,9 @@ ANTHROPIC_CACHE_READ_MULTIPLIER: dict[str, float] = {
     "claude-mythos-5-1": 0.025,
     "claude-mythos-5-2": 0.025,
     "claude-opus-5-5": 0.05,
+    "claude-opus-5-6": 0.05,
     "claude-sonnet-5-5": 0.05,
+    "claude-sonnet-5-6": 0.05,
 }
 
 GEMINI_PRICING_PER_M: dict[str, tuple[float, float]] = {

@@ -64,7 +64,9 @@ _SAMPLING_KEYS = ("temperature", "top_p", "top_k")
 # Models that answer 400 to a forced tool_choice (`tool` or `any`).
 _NO_FORCED_TOOL_MODELS = (
     "claude-opus-5-5",
+    "claude-opus-5-6",
     "claude-sonnet-5-5",
+    "claude-sonnet-5-6",
     "claude-fable-5-1",
     "claude-mythos-5-1",
 )

@@ -51,7 +51,7 @@ request = ResearchRequest(
 researcher = WebResearcher(
     get_llm_config("anthropic"),
     mode="searxng",
-    model="claude-sonnet-5-5",
+    model="claude-sonnet-5-6",
     searxng_url="http://localhost:8888",
 )
 # Or a provider's own web search:
