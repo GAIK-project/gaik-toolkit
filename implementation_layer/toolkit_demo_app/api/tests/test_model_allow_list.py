@@ -88,12 +88,12 @@ def test_a_team_only_model_needs_the_team_tier(server_env):
 
 def test_a_team_only_model_stays_so_without_its_providers_credentials(server_env, monkeypatch):
     monkeypatch.delenv("ANTHROPIC_FOUNDRY_API_KEY")
-    assert allow.is_team_only("claude-opus-5-5")
-    assert allow.is_team_only("claude-sonnet-5-5")  # only GPT-6 Luna and Haiku are open
+    assert allow.is_team_only("claude-opus-5-6")
+    assert allow.is_team_only("claude-sonnet-5-6")  # only GPT-6 Luna and Haiku are open
     assert not allow.is_team_only("claude-haiku-5-5")
     assert allow.is_team_only("gpt-5.6-terra")  # not in any list: for the team too
     monkeypatch.setenv("DEMO_SERVER_MODELS", "azure:gpt-6-sol,azure:gpt-6.2-astra")
-    assert allow.is_team_only("claude-opus-5-5")  # not listed: not open
+    assert allow.is_team_only("claude-opus-5-6")  # not listed: not open
     assert not allow.is_team_only("gpt-6.2-astra")  # listed without :staff
     assert not allow.is_team_only("gpt-6-luna")  # the server's own model
 
@@ -190,7 +190,7 @@ async def test_the_vision_catalogue_lists_team_only_models_for_the_team(server_e
     # Outside the team: GPT-6 Luna and Claude Haiku only.
     assert everyone["openai"] == ["gpt-6-luna"]
     assert everyone["claude"] == ["claude-haiku-5-5"]
-    assert "claude-sonnet-5-5" in team["claude"]
+    assert "claude-sonnet-5-6" in team["claude"]
     assert {"gpt-6-sol", "gpt-6.2-sol"} <= set(team["openai"])
 
 
@@ -398,7 +398,7 @@ def test_a_claude_judge_runs_through_foundry(server_env, monkeypatch):
     llm_judge._make_judge("anthropic", "claude-haiku-5-5")
     assert built == [("anthropic_foundry", "claude-haiku-5-5")]
     with pytest.raises(HTTPException) as refused:
-        llm_judge._make_judge("anthropic", "claude-sonnet-5-5")
+        llm_judge._make_judge("anthropic", "claude-sonnet-5-6")
     assert refused.value.status_code == 403
 
 

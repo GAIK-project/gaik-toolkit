@@ -92,7 +92,7 @@ async def test_auto_and_an_invalid_value_keep_the_model_default(model, auto):
 @pytest.mark.parametrize(
     "provider,model",
     [
-        ("anthropic_foundry", "claude-sonnet-5-5"),
+        ("anthropic_foundry", "claude-sonnet-5-6"),
         ("vertex", "gemini-3.8-flash"),
         ("aitta", "openai/gpt-oss-120b"),
     ],

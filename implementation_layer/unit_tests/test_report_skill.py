@@ -1323,7 +1323,7 @@ def test_a_variable_beats_the_default_and_the_spec_beats_the_variable(clean_mode
     [
         (
             ("anthropic", "anthropic_foundry"),
-            ("claude-sonnet-5", "claude-sonnet-5", "claude-sonnet-5-5"),
+            ("claude-sonnet-5", "claude-sonnet-5", "claude-sonnet-5-6"),
         ),
         (("google", "vertex"), ("gemini-3.6-flash", "gemini-3.6-flash", "gemini-3.8-flash")),
     ],

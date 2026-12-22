@@ -77,7 +77,7 @@ writer or reviewer default. `null` leaves the step to the provider's configured 
 | Provider | vision | transcription | curator | writer | reviewer |
 |---|---|---|---|---|---|
 | `openai`, `azure` | null | `gpt-4o-transcribe` | `gpt-6-luna` | `gpt-6-luna` | `gpt-6.1-sol` |
-| `anthropic`, `anthropic_foundry` | null | null (cannot transcribe) | `claude-sonnet-5` | `claude-sonnet-5` | `claude-sonnet-5-5` |
+| `anthropic`, `anthropic_foundry` | null | null (cannot transcribe) | `claude-sonnet-5` | `claude-sonnet-5` | `claude-sonnet-5-6` |
 | `google`, `vertex` | null | null (cannot transcribe) | `gemini-3.6-flash` | `gemini-3.6-flash` | `gemini-3.8-flash` |
 | others | null | null | null | null | null |
 

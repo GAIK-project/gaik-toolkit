@@ -130,7 +130,7 @@ can switch among the server's own models without a key. `GET /api/model-settings
 lists them, and the API checks the `x-gaik-server-model` header against that list.
 Everyone signed in may run the open models: GPT-6 Luna, Claude Haiku 5.5 and the CSC Aitta
 models (Gemma 4 31B, gpt-oss 120B), which CSC hosts at no cost. Every other model (GPT-6 Sol,
-GPT-6.2 Sol, GPT-6.2 Astra, Claude Sonnet 5.5 and Opus 5.5, the Gemini models) is
+GPT-6.2 Sol, GPT-6.2 Astra, Claude Sonnet 5.6 and Opus 5.6, the Gemini models) is
 for the GAIK team only: the admin, and among approved accounts the `DEMO_USER_NAME`
 account, `haaga-helia.fi` addresses and anyone in `MODEL_STAFF_EMAILS`. Sign-up does not
 confirm the address, so an account waiting for approval gets the open models whatever its

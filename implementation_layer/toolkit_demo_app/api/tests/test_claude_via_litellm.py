@@ -34,10 +34,10 @@ def claude_env(monkeypatch):
 
 
 def test_a_foundry_model_keeps_its_name_and_the_deployments_resource():
-    config = litellm_config("anthropic_foundry", "claude-sonnet-5-5")
+    config = litellm_config("anthropic_foundry", "claude-sonnet-5-6")
 
     assert config["provider"] == "litellm"
-    assert config["model"] == "claude-sonnet-5-5"
+    assert config["model"] == "claude-sonnet-5-6"
     assert config["litellm_provider"] == "azure_ai"
     assert config["menu_provider"] == "anthropic_foundry"
     assert config["base_url"] == "https://gaik-res.services.ai.azure.com"
@@ -58,13 +58,13 @@ def test_a_resource_that_names_another_host_is_refused(monkeypatch):
     monkeypatch.setenv("ANTHROPIC_FOUNDRY_RESOURCE", "evil.example.com/x")
 
     with pytest.raises(EndpointNotAllowedError):
-        litellm_config("anthropic_foundry", "claude-sonnet-5-5")
+        litellm_config("anthropic_foundry", "claude-sonnet-5-6")
 
 
 def test_the_anthropic_api_gets_its_own_address_named(monkeypatch):
     monkeypatch.setenv("ANTHROPIC_API_KEY", "a-key")
 
-    config = litellm_config("anthropic", "claude-opus-5-5")
+    config = litellm_config("anthropic", "claude-opus-5-6")
 
     assert config["litellm_provider"] == "anthropic"
     assert config["api_key"] == "a-key"
@@ -76,7 +76,7 @@ def test_an_anthropic_base_url_the_deployment_sets_is_passed_on_to_be_checked(mo
     monkeypatch.setenv("ANTHROPIC_API_KEY", "a-key")
     monkeypatch.setenv("ANTHROPIC_BASE_URL", "https://proxy.example.org")
 
-    assert litellm_config("anthropic", "claude-opus-5-5")["base_url"] == (
+    assert litellm_config("anthropic", "claude-opus-5-6")["base_url"] == (
         "https://proxy.example.org"
     )
 
@@ -86,7 +86,7 @@ def test_a_litellm_key_endpoint_or_embedding_of_the_deployment_is_never_inherite
     monkeypatch.setenv("LITELLM_BASE_URL", "https://other.example.org")
     monkeypatch.setenv("LITELLM_EMBEDDING_MODEL", "azure/text-embedding-3-small")
 
-    config = litellm_config("anthropic_foundry", "claude-sonnet-5-5")
+    config = litellm_config("anthropic_foundry", "claude-sonnet-5-6")
 
     assert config["api_key"] == "foundry-key"
     assert config["base_url"] == "https://gaik-res.services.ai.azure.com"
@@ -99,24 +99,24 @@ def test_an_older_gaik_keeps_the_claude_connector(monkeypatch):
     monkeypatch.setattr(model_settings, "_litellm_sends_claude", SENDS_CLAUDE)
     monkeypatch.delattr(providers, "LITELLM_CLAUDE", raising=False)
 
-    assert litellm_config("anthropic_foundry", "claude-sonnet-5-5") is None
+    assert litellm_config("anthropic_foundry", "claude-sonnet-5-6") is None
 
 
 def test_a_gaik_without_plain_models_keeps_the_claude_connector(monkeypatch):
     monkeypatch.setattr(model_settings, "_litellm_sends_claude", SENDS_CLAUDE)
     monkeypatch.setattr(model_settings, "_litellm_takes_plain_models", lambda: False)
 
-    assert litellm_config("anthropic_foundry", "claude-sonnet-5-5") is None
+    assert litellm_config("anthropic_foundry", "claude-sonnet-5-6") is None
 
 
 def test_the_config_builds_gaiks_litellm_client():
     pytest.importorskip("litellm")
     from gaik.software_components.llm.factory import create_llm_client
 
-    client = create_llm_client(litellm_config("anthropic_foundry", "claude-sonnet-5-5"))
+    client = create_llm_client(litellm_config("anthropic_foundry", "claude-sonnet-5-6"))
 
     assert client.provider == "litellm"
-    assert client.model == "claude-sonnet-5-5"
+    assert client.model == "claude-sonnet-5-6"
 
 
 def test_a_menu_pick_of_claude_runs_through_litellm(monkeypatch):
@@ -151,14 +151,14 @@ def test_the_foundry_claude_judge_runs_through_litellm(monkeypatch):
     monkeypatch.setattr(llm_judge, "get_request_api_config", lambda: None)
     monkeypatch.setattr(llm_judge, "_server_default", lambda provider: None)
     monkeypatch.setattr(llm_judge, "request_is_staff", lambda: True)
-    monkeypatch.setattr(llm_judge, "_offered_models", lambda provider: ["claude-sonnet-5-5"])
+    monkeypatch.setattr(llm_judge, "_offered_models", lambda provider: ["claude-sonnet-5-6"])
     monkeypatch.setattr(llm_judge, "check_model", lambda model, offered: None)
 
-    llm_judge._make_judge("anthropic", "claude-sonnet-5-5")
+    llm_judge._make_judge("anthropic", "claude-sonnet-5-6")
 
     assert seen["config"]["provider"] == "litellm"
     assert seen["config"]["litellm_provider"] == "azure_ai"
-    assert seen["model"] == "claude-sonnet-5-5"
+    assert seen["model"] == "claude-sonnet-5-6"
 
 
 def test_the_anthropic_base_url_host_is_trusted_as_the_claude_connector_trusts_it(monkeypatch):
@@ -169,15 +169,15 @@ def test_the_anthropic_base_url_host_is_trusted_as_the_claude_connector_trusts_i
     monkeypatch.setenv("ANTHROPIC_API_KEY", "a-key")
     monkeypatch.setenv("ANTHROPIC_BASE_URL", "https://proxy.example.org")
 
-    client = create_llm_client(litellm_config("anthropic", "claude-opus-5-5"))
+    client = create_llm_client(litellm_config("anthropic", "claude-opus-5-6"))
 
-    assert client.model == "claude-opus-5-5"
+    assert client.model == "claude-opus-5-6"
 
 
 def test_without_anthropic_base_url_no_other_host_is_allowed(monkeypatch):
     monkeypatch.setenv("ANTHROPIC_API_KEY", "a-key")
 
-    assert litellm_config("anthropic", "claude-opus-5-5")["allowed_endpoint_hosts"] is None
+    assert litellm_config("anthropic", "claude-opus-5-6")["allowed_endpoint_hosts"] is None
 
 
 @pytest.mark.parametrize("model", ["sonnet-prod", "gaik-claude-sonnet"])
