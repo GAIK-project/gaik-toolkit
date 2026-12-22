@@ -3,7 +3,7 @@ name = "session-scores"
 version = "0.1.0"
 description = "Outcome scores for wizard sessions, computed from their traces in MLflow (WP5)"
 requires-python = ">=3.11"
-dependencies = ["mlflow-skinny==3.17.*"]
+dependencies = ["mlflow-skinny>=3.17,<3.19"]
 
 [project.optional-dependencies]
 dev = ["pytest>=8.0"]
