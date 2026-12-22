@@ -1,7 +1,8 @@
 """Anthropic Claude adapter (direct API and Foundry).
 
 Pydantic structured output is implemented with Anthropic's tool-use mechanism:
-the schema is offered as a single forced, strict tool, and the tool input is
+the schema is offered as a single strict tool, forced on the models that accept
+that and asked for in the system prompt on the others, and the tool input is
 validated back through Pydantic.
 """
 

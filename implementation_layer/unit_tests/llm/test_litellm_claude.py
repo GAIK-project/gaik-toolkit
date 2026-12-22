@@ -315,6 +315,41 @@ def test_the_request_litellm_sends_claude(monkeypatch, service, url, model):
     assert "maxLength" not in tool["input_schema"]["properties"]["reasoning"]
 
 
+def test_an_answer_that_never_matched_the_schema_is_an_error(monkeypatch):
+    """Claude 5.6's own stop reason, through LiteLLM's real response mapping. Every
+    field here is optional, so Pydantic alone would accept the unfinished input."""
+    from litellm.llms.custom_httpx.http_handler import HTTPHandler
+    from pydantic import BaseModel
+
+    class Notes(BaseModel):
+        summary: str | None = None
+        items: list[str] = []
+
+    def answer(stop_reason):
+        body = {
+            "id": "m",
+            "type": "message",
+            "role": "assistant",
+            "model": "claude-sonnet-5-6",
+            "content": [{"type": "tool_use", "id": "t1", "name": "Notes", "input": {}}],
+            "stop_reason": stop_reason,
+            "usage": {"input_tokens": 3, "output_tokens": 2},
+        }
+        return lambda self, url, **kwargs: httpx.Response(
+            200, json=body, request=httpx.Request("POST", url)
+        )
+
+    monkeypatch.setenv("LITELLM_LOCAL_MODEL_COST_MAP", "True")
+    provider = claude("claude-sonnet-5-6", api_key="k", max_retries=0)
+
+    monkeypatch.setattr(HTTPHandler, "post", answer("tool_use"))
+    assert provider.chat_parsed(USER, response_format=Notes) == Notes()
+
+    monkeypatch.setattr(HTTPHandler, "post", answer("schema_enforcement_failed"))
+    with pytest.raises(ValueError, match="could not produce output matching the schema"):
+        provider.chat_parsed(USER, response_format=Notes)
+
+
 # --- Images -------------------------------------------------------------------
 
 
