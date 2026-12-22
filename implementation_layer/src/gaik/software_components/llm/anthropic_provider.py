@@ -287,6 +287,12 @@ class AnthropicProvider:
                 f"Anthropic response for '{tool_name}' was cut off at "
                 f"max_tokens={params['max_tokens']}; raise max_tokens or ANTHROPIC_MAX_TOKENS."
             )
+        if getattr(response, "stop_reason", None) == "schema_enforcement_failed":
+            # Claude 5.6 and later: a 200 whose tool input is missing or unfinished.
+            raise ValueError(
+                f"Claude could not produce output matching the schema of '{tool_name}'; "
+                "allow null for values the source may lack, or raise max_tokens."
+            )
         for block in response.content:
             if getattr(block, "type", None) == "tool_use" and block.name == tool_name:
                 try:

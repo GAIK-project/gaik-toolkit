@@ -246,6 +246,7 @@ def test_another_bad_request_is_not_retried(monkeypatch):
     assert len(seen) == 1
 
 
+@pytest.mark.parametrize("model", ["claude-opus-5-5", "claude-opus-5-6", "claude-sonnet-5-6"])
 @pytest.mark.parametrize(
     ("service", "url"),
     [
@@ -253,7 +254,7 @@ def test_another_bad_request_is_not_retried(monkeypatch):
         ("azure_ai", "https://res1.services.ai.azure.com/anthropic/v1/messages"),
     ],
 )
-def test_the_request_litellm_sends_claude(monkeypatch, service, url):
+def test_the_request_litellm_sends_claude(monkeypatch, service, url, model):
     """Through LiteLLM's own request building, with the HTTP call stubbed."""
     from litellm.llms.custom_httpx.http_handler import HTTPHandler
 
@@ -289,19 +290,19 @@ def test_the_request_litellm_sends_claude(monkeypatch, service, url):
     base = {"base_url": "https://res1.services.ai.azure.com"} if service == "azure_ai" else {}
     system = [{"role": "system", "content": "Be brief."}, *USER]
 
-    result = claude(service=service, api_key="k", max_retries=0, **base).chat_parsed(
+    result = claude(model, service, api_key="k", max_retries=0, **base).chat_parsed(
         system, response_format=Verdict, reasoning_effort="low", temperature=0
     )
 
     assert result.label == "y"
     assert sent["url"] == url
     body = sent["body"]
-    assert body["model"] == "claude-opus-5-5"
+    assert body["model"] == model
     assert body["max_tokens"] == 16000
     assert body["output_config"] == {"effort": "low"}
     assert "thinking" not in body and "temperature" not in body
     assert "output_format" not in body
-    # Opus 5.5 refuses a forced tool: it is offered and asked for in the system prompt.
+    # These models refuse a forced tool: it is offered and asked for in the system prompt.
     assert body["tool_choice"] == {"type": "auto"}
     assert [part["text"] for part in body["system"]] == [
         "Be brief.",

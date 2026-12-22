@@ -333,7 +333,7 @@ extractor = VisionExtractor(
 ```python
 extractor = VisionExtractor(
     model_provider="claude",
-    model="claude-sonnet-5-5",
+    model="claude-sonnet-5-6",
     use_azure=False,
     reasoning_effort="high",
 )
