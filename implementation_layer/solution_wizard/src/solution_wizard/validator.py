@@ -22,6 +22,10 @@ from .registry import Registry, get_registry
 # Components whose job is to check an extracted result against its source (Rule 14).
 _VALIDATOR_COMPONENTS = {"LLMJudge", "LLMJudgePanel"}
 
+# GAIK components that send search queries, written from the case's question, to a
+# public search service in every mode, whatever provider runs their model (Rule 15).
+_WEB_SEARCH_COMPONENTS = {"WebResearcher"}
+
 # The record a judge checks (Rule 14). Every other input type the registry lets a
 # judge take is a source it checks against: a text for LLMJudge.detect_hallucinations,
 # the pages of a PDF or image for validate(source_pages=...).
@@ -513,7 +517,9 @@ def validate(blueprint: Blueprint, registry: Optional[Registry] = None) -> Valid
     # Rule 15: external services (technical_spec.external_services). The model
     # has already refused a package or a variable name that is not plain; this
     # rule checks what the user and the governance flags said about each one.
+    # A GAIK component that searches the web sends data out the same way.
     _check_external_services(blueprint, errors, warnings)
+    _check_web_search(blueprint, errors, warnings)
 
     # ------------------------------------------------------------------
     # Rule 16: a step's performed_by names a business_process participant, so
@@ -588,5 +594,45 @@ def _check_external_services(blueprint: Blueprint, errors: list, warnings: list)
                     15,
                     f"{where}: the user cannot provide it yet, so the PoC runs without it "
                     f"({service.fallback}). Record it as an open item in assumptions.",
+                )
+            )
+
+
+def _check_web_search(blueprint: Blueprint, errors: list, warnings: list) -> None:
+    handling = blueprint.governance.data_handling
+    if handling.external_model_api_allowed and not handling.local_processing_required:
+        return
+    places: list[tuple[str, Optional[str]]] = [
+        (f"step '{step.id}' ({step.component})", step.id)
+        for step in blueprint.workflow.steps
+        if step.component in _WEB_SEARCH_COMPONENTS
+    ]
+    if not places:
+        # Selected, but not yet placed in a step.
+        chosen = {*blueprint.components.selected_building_blocks}
+        chosen.update(module.name for module in blueprint.components.selected_modules)
+        places = [
+            (f"the selected component {name}", None)
+            for name in sorted(chosen & _WEB_SEARCH_COMPONENTS)
+        ]
+    for where, step_id in places:
+        sends = "sends search queries written from its instructions to a public search service"
+        if handling.local_processing_required:
+            errors.append(
+                Issue(
+                    15,
+                    f"governance.data_handling.local_processing_required is true, but {where} "
+                    f"{sends}, also with a local model. Leave the web search out, or change "
+                    "the governance flag with the data owner.",
+                    step_id=step_id,
+                )
+            )
+        else:
+            warnings.append(
+                Issue(
+                    15,
+                    f"governance.data_handling.external_model_api_allowed is false and {where} "
+                    f"{sends}. Confirm with the data owner that this may leave the organisation.",
+                    step_id=step_id,
                 )
             )
