@@ -246,7 +246,9 @@ def test_another_bad_request_is_not_retried(monkeypatch):
     assert len(seen) == 1
 
 
-@pytest.mark.parametrize("model", ["claude-opus-5-5", "claude-opus-5-6", "claude-sonnet-5-6"])
+@pytest.mark.parametrize(
+    "model", ["claude-opus-5-5", "claude-opus-5-6", "claude-sonnet-5-6", "claude-fable-5-2"]
+)
 @pytest.mark.parametrize(
     ("service", "url"),
     [

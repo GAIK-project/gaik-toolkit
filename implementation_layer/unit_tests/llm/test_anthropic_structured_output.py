@@ -170,7 +170,15 @@ def test_other_bad_request_is_not_retried():
 
 
 @pytest.mark.parametrize(
-    "model", ["claude-sonnet-5-5", "claude-opus-5-5", "claude-sonnet-5-6", "claude-opus-5-6"]
+    "model",
+    [
+        "claude-sonnet-5-5",
+        "claude-opus-5-5",
+        "claude-sonnet-5-6",
+        "claude-opus-5-6",
+        "claude-fable-5-2",
+        "claude-mythos-5-2",
+    ],
 )
 def test_models_that_reject_forced_tools_get_auto(model):
     bodies = []
