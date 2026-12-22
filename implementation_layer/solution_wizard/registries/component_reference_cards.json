@@ -1739,9 +1739,9 @@
         "name": "retriever_rerank",
         "type": "bool",
         "default": false,
-        "effect": "Enables cross-encoder re-ranking of retrieved chunks for higher retrieval precision. Adds one extra inference pass per query.",
+        "effect": "Enables cross-encoder re-ranking of retrieved chunks for higher retrieval precision. Adds one extra inference pass per query. The default model is trained on English: with questions or documents in other languages it can lose the right chunks and do worse than no re-ranking (in the RAG evaluation it lost them for 4 of 5 Finnish questions).",
         "selection_relevant": true,
-        "infer_from": "retrieval precision is critical OR accuracy_critical == yes"
+        "infer_from": "(retrieval precision is critical OR accuracy_critical == yes) AND both the documents and the users' questions are in English -> true; any other language, or language unknown -> leave false"
       },
       {
         "name": "conversation_history",
