@@ -520,7 +520,7 @@ dev = [
 
 # Solution Configuration Wizard runner (run_wizard_interactive.py / scripts/run_wizard.py)
 wizard = [
-    "claude-agent-sdk>=0.2.182",
+    "claude-agent-sdk>=0.2.202",
     "python-dotenv>=1.0.0",
 ]
 
