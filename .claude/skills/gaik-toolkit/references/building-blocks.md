@@ -112,7 +112,7 @@ passed without environment variables. A missing required field raises `ValueErro
 | Method | Purpose |
 |--------|---------|
 | `chat(messages, **kwargs)` | Single chat completion. Returns `ChatResponse(text, model, provider, raw, usage)`. |
-| `chat_parsed(messages, response_format, **kwargs)` | Pydantic structured output. OpenAI uses `beta.chat.completions.parse()`, Anthropic uses forced tool_use, Google uses `response_json_schema`. |
+| `chat_parsed(messages, response_format, **kwargs)` | Pydantic structured output. OpenAI uses `beta.chat.completions.parse()`, Anthropic uses one tool (forced, or asked for in the system prompt on the models that refuse a forced tool, Claude 5.5 and 5.6 among them), Google uses `response_json_schema`. |
 | `chat_stream(messages, **kwargs)` | `Iterator[str]` of text deltas, normalized across providers. |
 | `embed(texts, **kwargs)` | Batch embeddings. Anthropic raises `NotImplementedError` (Voyage AI is recommended). |
 
