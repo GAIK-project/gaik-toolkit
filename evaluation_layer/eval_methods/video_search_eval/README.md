@@ -2,8 +2,8 @@
 
 Retrieval-quality evaluation for semantic video search — does the right moment in
 the right lecture come back near the top when a user asks a natural-language
-question? Measured repeatably in Finnish, English, and Swedish against an
-LLM-built, human-triaged answer key.
+question? Measured in Finnish against an answer key of long questions and short
+terms (September 2026).
 
 > The full evaluation harness, dataset, and run history live in a separate,
 > internal **gaik-evals** repository (`projects/qadental-video-search`). This page
@@ -21,9 +21,12 @@ information-retrieval metrics:
 
 - Hit@K (K = 1, 5, 10)
 - MRR (Mean Reciprocal Rank)
-- NDCG@K (Normalized Discounted Cumulative Gain)
 - Recall@K
-- segment-NDCG@K (boundary-precision via Intersection-over-Union)
+- Video Hit@1
+
+The runner also reports NDCG@K and segment-NDCG@K. They are not published here:
+NDCG counts every hit that overlaps an expected passage, while the ideal ranking
+counts each passage once, so values can exceed 1.
 
 ### 1.2 Metric Descriptions
 
@@ -43,7 +46,7 @@ Hit@K = (queries with ≥1 relevant hit in top K) / (total queries)
   - `Hit@1` = how often the very first result is already right.
   - `Hit@10` = how often the right moment is anywhere on the first page.
   - `Hit@10` ≥ `Hit@5` ≥ `Hit@1` always; a large `Hit@10`/`Hit@1` gap means the right lecture moment is found but not ranked first.
-- Reference values: No universal thresholds; higher is better. Coverage (`Hit@10`) saturating near ~0.85 with a lower `Hit@1` points to a ranking-position problem, not a coverage problem.
+- Reference values: No universal thresholds; higher is better.
 
 #### MRR (Mean Reciprocal Rank)
 
@@ -57,24 +60,6 @@ MRR = mean( 1 / rank_of_first_relevant_hit )
 
 - Business interpretation:
   - Rewards putting a relevant result early. `1.0` = always rank 1, `0.5` ≈ typically rank 2, `0.33` ≈ rank 3. Only cares about the first relevant hit.
-- Reference values: No universal thresholds; higher is better.
-
-#### NDCG@K
-
-- Definition:
-  - Quality-of-ordering metric — rewards placing more-relevant items higher, with a logarithmic position discount, normalized against the ideal ranking.
-- Formula:
-
-```text
-DCG  = Σ  relᵢ / log₂(i + 2)         (i = 0-based rank)
-IDCG = same sum for the ideal ordering
-NDCG = DCG / IDCG
-```
-
-- Components:
-  - Uses the graded relevance scale (`2` fully / `1` partially / `0` not relevant) directly.
-- Business interpretation:
-  - `1.0` = perfect ordering; lower = relevant items buried under irrelevant ones. The most complete single-number quality signal because it accounts for every hit's position.
 - Reference values: No universal thresholds; higher is better.
 
 #### Recall@K
@@ -91,20 +76,12 @@ Recall@K = found_relevant_segments / total_relevant_expected
   - Completeness/coverage. High `Hit@K` but low `Recall@K` means "we find *a* good moment but miss the *other* good moments."
 - Reference values: No universal thresholds; higher is better.
 
-#### segment-NDCG@K
+#### Video Hit@1
 
 - Definition:
-  - The strict temporal-precision metric. Grades each hit by the Intersection-over-Union (IoU) of its time window against the exact evidence window, then feeds that fraction into the NDCG formula.
-- Formula:
-
-```text
-IoU = seconds_of_overlap / seconds_of_combined_span        (0.0 … 1.0)
-segment_NDCG = NDCG computed with per-hit IoU as the gain
-```
-
+  - Fraction of queries where the first video in the results is a relevant one.
 - Business interpretation:
-  - Temporal precision of localization. A high `Hit@10` with a low `segment-NDCG@10` (~0.13 in the current baseline) means "we reliably surface the right region of the right lecture, but the returned clip's start/end don't tightly hug the exact evidence span." A stretch goal, not a pass/fail gate.
-  - Note: unlike the others, this metric ignores the ±2 s tolerance — it measures raw boundary alignment.
+  - Whether the user is shown the right lecture first.
 - Reference values: No universal thresholds; higher is better.
 
 ---
@@ -117,8 +94,10 @@ The runnable scripts live in the internal **gaik-evals** repo
 (`projects/qadental-video-search/scripts/`):
 
 - **`run_search_eval.py`**
-  - Search API client + scorer. Fans out over query × language, POSTs to the live `/api/search`, matches returned hits to the answer key, and computes Hit@K / MRR / NDCG@K / Recall@K / segment-NDCG.
+  - Search API client + scorer. Fans out over query × language, POSTs to the live `/api/search`, matches returned hits to the answer key, and computes Hit@K / MRR / Recall@K / Video Hit@1.
   - Input: `ground-truth/queries.json` + live API → Output: `results/latest.md` + `results/_summary.json`.
+- **`compare_search_modes.py`**, **`rerank_bench.py`**, **`chunk_size_bench.py`**, **`finnish_morphology_bench.py`**, **`run_seek_eval.py`**
+  - The studies behind section 3: search modes, rerankers, passage length, Finnish word forms and playback start.
 - **`bench_embeddings.py`**
   - In-memory embedding-model comparator — scores candidate embedding models against the same answer key without reindexing the production database.
 - **`generate_ground_truth.py`**
@@ -137,9 +116,10 @@ Azure OpenAI access via the OpenAI Agents SDK + LiteLLM.
 ### 2.3 Reproducibility Inputs
 
 Committed in the gaik-evals project:
-- `ground-truth/queries.json` — the golden set (237 annotated + 18 customer seed queries).
-- `ground-truth/srt/` — committed SRT fixtures the labels are generated from.
-- `results/latest.md` — the latest committed numbers (overwritten on every run).
+- `ground-truth/queries.json` - 70 annotated long questions (and 18 unannotated customer queries).
+- `ground-truth/short-queries.json` - 15 annotated short terms (and 5 smoke tests).
+- `ground-truth/srt/` - subtitle fixtures the labels are made from.
+- `results/` - one folder per study, with per-query scores.
 
 ---
 
@@ -147,36 +127,54 @@ Committed in the gaik-evals project:
 
 ### 3.1 Evaluation Setup / Context
 
-Evaluation context:
-- Domain: QAdental — transcribed Finnish dental-lecture videos (webinars, procedures, case discussions, vodcasts).
-- Language: Finnish corpus; queries scored in Finnish, English, and Swedish.
-- Content: 51 lecture videos, ~1,989 transcript segments; 237 annotated queries carrying 513 expected segments, every pair judged by `gpt-5.4`.
-- Goal: measure whether the live hybrid search returns the right lecture moment near the top of the results.
+- Domain: QAdental, transcribed Finnish dental lectures.
+- Content: 54 videos (39 hours), 48 of them with subtitles, about 2,000 passages of roughly one minute.
+- Long set: 70 questions; 67 proposed from the subtitles by a model and accepted by a judge model (`gpt-5.1`), 3 labelled by hand from customer reports.
+- Short set: 15 clinical and brand terms; relevant videos judged by hand, passages matched by text (which favours keyword matching at passage level).
+- Matching: same video and overlapping time span, tolerance ±2 s; a passage counts when its relevance is 2.
+- Pipeline: semantic search (`text-embedding-3-large`, pgvector) and Postgres keyword search, fused with Reciprocal Rank Fusion.
 
-Pipeline under test (the deployed app): non-FI → FI query translation → semantic
-(pgvector HNSW, `halfvec(3072)`, `text-embedding-3-large`) + keyword (Postgres
-FTS) → RRF fusion (`k = 60`) → trigram fallback.
+### 3.2 Search Modes
 
-### 3.2 Performance Comparison Table
+Live API, build 165, reranker off, `k = 10`, 28 September 2026. Best value per query set in **bold**.
 
-Live API, `searchMode = hybrid`, `k = 10`, time tolerance ±2.0 s, mean latency
-~1,434 ms. Best value per column in **bold**.
+| Query set | Search mode | Video Hit@1 | Hit@1 | Hit@5 | MRR | Recall@10 |
+|-----------|-------------|-------------|-------|-------|-----|-----------|
+| Long (70) | Hybrid | 0.743 | **0.529** | **0.800** | **0.647** | **0.874** |
+| Long (70) | Semantic | **0.829** | **0.529** | **0.800** | 0.643 | 0.852 |
+| Long (70) | Keyword | 0.457 | 0.243 | 0.557 | 0.381 | 0.640 |
+| Short (15) | Hybrid | **1.000** | **0.933** | **1.000** | **0.967** | **0.637** |
+| Short (15) | Semantic | 0.600 | 0.533 | 0.933 | 0.722 | 0.482 |
+| Short (15) | Keyword | 0.800 | 0.800 | **1.000** | 0.863 | 0.547 |
 
-| Language | n | Hit@1 | Hit@5 | Hit@10 | MRR | NDCG@10 | Recall@10 | segment-NDCG@10 |
-|----------|---|-------|-------|--------|-----|---------|-----------|-----------------|
-| Finnish (fi) | 237 | 0.456 | 0.747 | 0.819 | 0.582 | 0.544 | 0.738 | 0.132 |
-| English (en) | 236 | 0.466 | 0.729 | 0.805 | 0.577 | 0.517 | 0.694 | 0.129 |
-| Swedish (sv) | 236 | **0.496** | **0.788** | **0.852** | **0.619** | **0.551** | **0.745** | **0.134** |
+### 3.3 Reranking
 
-*Numbers from `results/latest.md`; that file is overwritten on every eval run, so
-treat the gaik-evals repo as the live source.*
+Live API, build 166, hybrid search, top 5 passages reranked, 70 long questions.
 
-### 3.3 Key Findings / Observations
+| Reranker | Video Hit@1 | Hit@1 | Hit@5 | MRR | Median response time |
+|----------|-------------|-------|-------|-----|----------------------|
+| None | 0.743 | 0.543 | 0.800 | 0.654 | **1.8 s** |
+| `mmarco-mMiniLMv2-L12-H384-v1` (CPU) | 0.829 | 0.600 | 0.800 | 0.689 | 2.3 s |
+| `Qwen3-Reranker-8B` (LUMI GPU) | **0.900** | **0.714** | 0.800 | **0.757** | 2.5 s |
 
-- **Coverage is saturated, ranking position is the gap.** `Hit@10` sits at ~0.81–0.85 while `Hit@1` is ~0.46–0.50 — the right moment is almost always on the first page, just not in slot #1.
-- **Performance is remarkably uniform across languages.** Swedish edges ahead and English trails slightly; the embedding model is strongly multilingual on its own, so the translate-+-fusion path adds little for non-Finnish queries.
-- **Boundary precision is the next frontier.** `segment-NDCG@10` ≈ 0.13 — the right region is found, but the clip boundaries are loose relative to the exact evidence span (the backend chunks video into coarser windows than the judge's cue ranges).
-- **Cheap tuning levers are flat; a reranker regressed quality** (see §4).
+On the 15 short terms, Hit@1 is 0.933 without a reranker and 1.000 with either one.
+Reranking the top 30 instead lowered short-term Hit@1 in offline tests.
+The LUMI GPU service is tied to the project allocation; `mmarco` is the fallback.
+
+### 3.4 Key Findings / Observations
+
+- **Hybrid search is the safe choice.** Semantic search alone picks the right video more often for long questions, but is much weaker on short terms.
+- **Reranking improves the first result**, at about 0.5-0.7 s more response time. Hit@5 is unchanged because only the first five passages are reordered.
+- **Playback start (offline replay, 67 long questions):** jumping to the best matching subtitle cue raised starts within 15 s before the answer (or inside it) from 0.254 to 0.448.
+- **Passage length (offline replay):** 40-60 s passages did at least as well on playback start after seeking (0.448-0.493) as shorter or longer ones (0.403-0.448); 20 s passages were found less often.
+- **Finnish word forms:** on 15 inflected terms, Voikko lemmas with a Snowball fallback raised keyword-only Hit@1 from 4/15 to 10/15; hybrid stayed at 12/15.
+
+### 3.5 Earlier Results
+
+Results published here before (June 2026, 237 queries in Finnish, English and
+Swedish) were measured on a video library that has since been replaced, while the
+keyword half of hybrid search returned nothing. They are not comparable and have
+been removed. English and Swedish search has not been measured on the current library.
 
 ---
 
@@ -184,25 +182,11 @@ treat the gaik-evals repo as the live source.*
 
 ### 4.1 List of Common Error Categories
 
-#### Fundamental (need a bigger lever)
-
 | Error Type | Description | Examples | Why / Fix Strategy |
 |-----------|-------------|----------|--------------------|
-| **Ranking-position miss** | Relevant moment is retrieved but not ranked #1 | `Hit@10` ≈ 0.85 but `Hit@1` ≈ 0.5 | Needs better multilingual embeddings or a proven reranker — not cheap tuning |
-| **Loose clip boundaries** | Returned window overlaps the evidence but doesn't hug it | `segment-NDCG@10` ≈ 0.13 | Finer chunking / segmentation of the transcript |
-
-#### Tunable but measured as non-wins on this corpus
-
-| Error Type | Description | Examples | Why / Fix Strategy |
-|-----------|-------------|----------|--------------------|
-| **Keyword side barely fires** | AND-of-all-prefixes `tsquery` rarely matches a long auto-generated question | RRF weight sweeps produce identical numbers | Untested candidate: OR/quorum `tsquery` for long queries |
-| **Recall knob has no effect** | At ~2k vectors the HNSW index already returns exact neighbours | `ef_search` 40 → 200 → exact: identical `Hit@10` | "Raise `ef_search` for recall" simply doesn't apply below ~10k vectors |
-
-#### Regressions (do NOT adopt)
-
-| Error Type | Description | Examples | Why / Fix Strategy |
-|-----------|-------------|----------|--------------------|
-| **Reranker hurts** | An LLM reranker over the semantic top-20 made every metric worse on Finnish (n=60) | `Hit@1` −0.017, MRR −0.049, `Hit@10` −0.033 | Do not add a reranker without A/B proof clearing +3 pp `Hit@5` on the Finnish corpus |
+| **Ranking-position miss** | Correct passage is retrieved but not ranked first | Long set without reranker: Hit@5 0.80, Hit@1 0.54 | Rerank the top 5 |
+| **Playback starts away from the answer** | Right passage, wrong starting point | Fewer than half of long questions start close to the answer | Subtitle-cue seek; test paraphrased queries |
+| **Inflected term missed** | Prefix matching cannot follow stem changes | *juurihoito* → *juurihoidossa*; 5/15 terms get no keyword results | Lemmatisation or stemming; confirm the gain in hybrid mode first |
 
 ### 4.2 Side-by-Side Input-Output Examples
 
@@ -214,65 +198,41 @@ _N/A — to be completed._
 
 ### 5.1 High-Level Improvement Strategies
 
-Coverage@10 is saturated and ranking position is the gap, but the cheap levers
-can't move either. The remaining levers are bigger and must each be A/B'd against
-the ground truth before adoption (the `postgres-semantic-search` rule: adopt only
-on ≥ +3 pp `Hit@5`, reject otherwise):
-
-- **Better embeddings** — a Finnish-tuned / multilingual model (compared via `bench_embeddings.py`); a swap also needs a reseed of the embedding column.
-- **Finer chunking / segmentation** — lifts both ranking and the low `segment-NDCG@10`.
-- **Relax the keyword side for long queries** — OR/quorum `tsquery` instead of AND-of-all-prefixes, so the keyword signal actually contributes (untested).
+- Keep hybrid search with a narrow reranking window.
+- Add queries from real users and grow the short-term set; with 15 terms one query is 6.7 percentage points.
+- Fix the NDCG calculation before reporting it again.
+- Measure English and Swedish queries on the current library.
 
 ### 5.2 Mapping Table: Performance Issues → Improvement Strategies
 
 | Performance issue / error | Improvement strategy |
 |--------------------------|----------------------|
-| Ranking-position miss (low `Hit@1`) | A/B a better multilingual embedding model; A/B a dedicated multilingual cross-encoder reranker behind a flag |
-| Loose clip boundaries (low `segment-NDCG`) | Finer transcript chunking / segmentation |
-| Keyword side barely fires | OR/quorum `tsquery` for long queries |
-| Per-language gaps (en/sv below fi) | Inspect the non-FI → FI translation + RRF fusion path |
+| Ranking-position miss | Rerank the top 5 passages |
+| Playback starts away from the answer | Subtitle-cue seek and 40-60 s passages |
+| Inflected term missed | Test lemmatisation or stemming in the production hybrid search |
 
 ---
 
 ## Reproduction Notes (Usage Guide)
 
-All commands run from the **gaik-evals** repo root, with the relevant keys in
-`.env`.
-
-### Running the live benchmark
-
-Scores the deployed API against the answer key and writes `results/latest.md`.
+All commands run from the **gaik-evals** repo root, with `SEARCH_API_KEY` in `.env`.
+Without `--label`, the runner overwrites `results/latest.md`.
 
 ```bash
-uv run python projects/qadental-video-search/scripts/run_search_eval.py
-```
+# long questions, hybrid, no reranker
+uv run python projects/qadental-video-search/scripts/run_search_eval.py \
+    --rerank off --label hybrid-long
 
-**Outputs:**
-- `results/latest.md` — committed human-readable per-language table.
-- `results/_summary.json` — full per-query detail (regenerated).
+# short terms, keyword only
+uv run python projects/qadental-video-search/scripts/run_search_eval.py \
+    --queries projects/qadental-video-search/ground-truth/short-queries.json \
+    --mode keyword --label keyword-short
 
-### Smoke run (no answer key needed)
-
-```bash
+# smoke run, no answer key needed
 uv run python projects/qadental-video-search/scripts/run_search_eval.py --smoke
 ```
 
-### Comparing embedding models in-memory (no reindex)
-
-```bash
-uv run python projects/qadental-video-search/scripts/bench_embeddings.py
-```
-
-**Sample output:**
-
-```text
-- mode: hybrid, k: 10, time tolerance: ±2.0s
-- runs total: 765 (annotated: 711, failed: 3)
-
-| lang | n   | hit@1 | hit@5 | hit@10 | mrr   | ndcg@10 | recall@10 | segment_ndcg@10 |
-|------|-----|-------|-------|--------|-------|---------|-----------|-----------------|
-| fi   | 237 | 0.456 | 0.747 | 0.819  | 0.582 | 0.544   | 0.738     | 0.132           |
-```
+The API honours `--rerank` only for callers it allows to choose.
 
 ---
 
