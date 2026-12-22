@@ -198,73 +198,81 @@ def compute_retrieval_metrics(
 TARGET_FILE = "data/target.txt"
 CHUNKS_DIR = "data/chunks"  # .txt files in this folder, loaded in sorted order
 
-# ---------------------------------------------------------------------------
-# Load data
-# ---------------------------------------------------------------------------
 
-target_text = Path(TARGET_FILE).read_text(encoding="utf-8").strip()
+def main() -> None:
+    # ---------------------------------------------------------------------------
+    # Load data
+    # ---------------------------------------------------------------------------
 
-chunk_files = sorted(Path(CHUNKS_DIR).glob("*.txt"))
-assert chunk_files, f"No .txt files found in {CHUNKS_DIR}"
+    target_text = Path(TARGET_FILE).read_text(encoding="utf-8").strip()
 
-chunks = [f.read_text(encoding="utf-8").strip() for f in chunk_files]
+    chunk_files = sorted(Path(CHUNKS_DIR).glob("*.txt"))
+    assert chunk_files, f"No .txt files found in {CHUNKS_DIR}"
 
-print(f"Target text : {len(target_text.split())} words")
-print(f"Chunks loaded: {len(chunks)} (from {CHUNKS_DIR}/)")
-for i, (f, c) in enumerate(zip(chunk_files, chunks), 1):
-    print(f"  Chunk {i}: {f.name} — {len(c.split())} words")
+    chunks = [f.read_text(encoding="utf-8").strip() for f in chunk_files]
 
-# ---------------------------------------------------------------------------
-# Evaluate
-# ---------------------------------------------------------------------------
+    print(f"Target text : {len(target_text.split())} words")
+    print(f"Chunks loaded: {len(chunks)} (from {CHUNKS_DIR}/)")
+    for i, (f, c) in enumerate(zip(chunk_files, chunks), 1):
+        print(f"  Chunk {i}: {f.name} — {len(c.split())} words")
 
-metrics = compute_retrieval_metrics(target_text, chunks)
+    # ---------------------------------------------------------------------------
+    # Evaluate
+    # ---------------------------------------------------------------------------
 
-# ---------------------------------------------------------------------------
-# Report
-# ---------------------------------------------------------------------------
+    metrics = compute_retrieval_metrics(target_text, chunks)
 
-print("\n" + "=" * 60)
-print("RETRIEVAL EVALUATION RESULTS")
-print("=" * 60)
+    # ---------------------------------------------------------------------------
+    # Report
+    # ---------------------------------------------------------------------------
 
-print("\n--- Token Coverage ---")
-print(
-    f"  token_recall         : {metrics['token_recall']:.4f}   (fraction of target tokens covered)"
-)
-print(
-    f"  retrieval_efficiency : {metrics['retrieval_efficiency']:.4f}   (coverage per retrieved token)"
-)
-print(
-    f"  token_f1             : {metrics['token_f1']:.4f}   (harmonic mean of recall and efficiency)"
-)
+    print("\n" + "=" * 60)
+    print("RETRIEVAL EVALUATION RESULTS")
+    print("=" * 60)
 
-print("\n--- Coverage Structure ---")
-print(
-    f"  coverage_continuity  : {metrics['coverage_continuity']:.4f}   (longest contiguous covered span / target)"
-)
-print(f"  gap_count            : {metrics['gap_count']}          (internal uncovered gaps)")
-print(f"  mean_gap_size        : {metrics['mean_gap_size']:.4f}   (average gap length in tokens)")
-print(
-    f"  chunk_redundancy     : {metrics['chunk_redundancy']:.4f}   (fraction of matched tokens that are duplicates)"
-)
+    print("\n--- Token Coverage ---")
+    print(
+        f"  token_recall         : {metrics['token_recall']:.4f}   (fraction of target tokens covered)"
+    )
+    print(
+        f"  retrieval_efficiency : {metrics['retrieval_efficiency']:.4f}   (coverage per retrieved token)"
+    )
+    print(
+        f"  token_f1             : {metrics['token_f1']:.4f}   (harmonic mean of recall and efficiency)"
+    )
 
-print("\n--- Rank-Aware ---")
-print(f"  mrr                  : {metrics['mrr']:.4f}   (mean reciprocal rank of first hit)")
-print(
-    f"  rank_weighted_cov    : {metrics['rank_weighted_coverage']:.4f}   (avg cumulative coverage over all ranks)"
-)
-print(
-    f"  effective_chunk_ratio: {metrics['effective_chunk_ratio']:.4f}   (fraction of chunks that add new coverage)"
-)
-print(
-    f"  min_k_full_coverage  : {metrics['min_k_full_coverage']}          (fewest top-k chunks for full coverage)"
-)
+    print("\n--- Coverage Structure ---")
+    print(
+        f"  coverage_continuity  : {metrics['coverage_continuity']:.4f}   (longest contiguous covered span / target)"
+    )
+    print(f"  gap_count            : {metrics['gap_count']}          (internal uncovered gaps)")
+    print(
+        f"  mean_gap_size        : {metrics['mean_gap_size']:.4f}   (average gap length in tokens)"
+    )
+    print(
+        f"  chunk_redundancy     : {metrics['chunk_redundancy']:.4f}   (fraction of matched tokens that are duplicates)"
+    )
 
-print("\n--- 4-Gram Overlap ---")
-print(f"  4gram_recall         : {metrics['4gram_recall']:.4f}")
-print(f"  4gram_precision      : {metrics['4gram_precision']:.4f}")
-print(f"  4gram_f1             : {metrics['4gram_f1']:.4f}")
-print(f"  4gram_iou            : {metrics['4gram_iou']:.4f}   (intersection over union)")
+    print("\n--- Rank-Aware ---")
+    print(f"  mrr                  : {metrics['mrr']:.4f}   (mean reciprocal rank of first hit)")
+    print(
+        f"  rank_weighted_cov    : {metrics['rank_weighted_coverage']:.4f}   (avg cumulative coverage over all ranks)"
+    )
+    print(
+        f"  effective_chunk_ratio: {metrics['effective_chunk_ratio']:.4f}   (fraction of chunks that add new coverage)"
+    )
+    print(
+        f"  min_k_full_coverage  : {metrics['min_k_full_coverage']}          (fewest top-k chunks for full coverage)"
+    )
 
-print("\n" + "=" * 60)
+    print("\n--- 4-Gram Overlap ---")
+    print(f"  4gram_recall         : {metrics['4gram_recall']:.4f}")
+    print(f"  4gram_precision      : {metrics['4gram_precision']:.4f}")
+    print(f"  4gram_f1             : {metrics['4gram_f1']:.4f}")
+    print(f"  4gram_iou            : {metrics['4gram_iou']:.4f}   (intersection over union)")
+
+    print("\n" + "=" * 60)
+
+
+if __name__ == "__main__":
+    main()

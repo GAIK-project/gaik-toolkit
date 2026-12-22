@@ -1,6 +1,9 @@
 # RAG Evaluation
 
-Deterministic retrieval quality assessment for RAG pipelines. Evaluates how well a set of retrieved chunks covers a target text using token-level, rank-aware, and n-gram metrics — no LLM calls required.
+Evaluates both steps of a RAG pipeline: whether the right passages are found, and whether the final answer is correct.
+
+- **Questions with known answers** ([`evaluate_workflow.py`](evaluate_workflow.py)): runs GAIK's `RAGWorkflow` on 30 questions and scores the passages and the answers. See the [results](#3-results).
+- **Coverage of a target text** ([`evaluate_standalone.py`](evaluate_standalone.py)): token-level, rank-aware and n-gram metrics for a set of retrieved chunks, with no LLM calls.
 
 ---
 
@@ -8,7 +11,21 @@ Deterministic retrieval quality assessment for RAG pipelines. Evaluates how well
 
 ### 1.1 List of Metrics
 
-The evaluation computes 14 deterministic metrics grouped into three categories:
+**Questions with known answers (7 metrics):**
+
+| Metric | What it measures | Checked by |
+|--------|------------------|------------|
+| **All evidence found** | The retrieved passages contain every fact the answer needs | Code |
+| **First passage right** | The top passage contains at least one of those facts | Code |
+| **MRR** | How high the first right passage is ranked, on average (1.0 = always first) | Code |
+| **Correct answers** | The answer gives the facts of the known answer and nothing that conflicts with them | Judge model |
+| **Correctly declined** | For a question the documents do not answer, the system says so and invents nothing | Judge model |
+| **Supported by the passages** | Every statement in the answer is in the retrieved passages or follows from them | Judge model |
+| **Evidence cited** | The passages cited in the answer contain the facts it needs | Code |
+
+Code finds the evidence by exact quote. The judge model only answers yes or no; each question is asked three times and the majority counts.
+
+**Coverage of a target text:** 15 deterministic metrics in four groups:
 
 **Token Coverage (3 metrics):**
 - Token Recall
@@ -189,6 +206,10 @@ Effective Chunk Ratio = Chunks with New Coverage / Total Chunks
 
 ### 2.1 Python Scripts
 
+- **`evaluate_workflow.py`**
+  - Runs `RAGWorkflow` on the questions in `data/halden/questions.json` with four search settings, and saves the answers, passages and verdicts in `results/`.
+  - Tests the judge with `--check-judge`, and prints the result tables from the saved files with `--summary`.
+
 - **`rag_eval.py`**
   - Contains `compute_retrieval_metrics(target_text, chunks)` — the standalone evaluation function.
   - Also contains the full GAIK benchmark pipeline (`run_benchmark()`) for evaluating a config grid (embedding model × chunking strategy × retriever) against a CSV test dataset.
@@ -200,6 +221,10 @@ Effective Chunk Ratio = Chunks with New Coverage / Total Chunks
 
 ### 2.2 Python Dependencies
 
+For `evaluate_workflow.py`:
+- `gaik[rag-workflow-text]`, newer than 0.18.0 for the multilingual reranker setting, with the extras of the answer and judge providers
+- `python-dotenv`, and `sentence-transformers` for the two reranker settings
+
 For `evaluate_standalone.py` (standalone use):
 - No external packages required — pure Python standard library.
 
@@ -210,7 +235,17 @@ For `rag_eval.py` full benchmark mode:
 
 ### 2.3 Sample Data
 
-The `data/` folder contains sample files for running the standalone evaluation immediately:
+**Questions with known answers:** `data/halden/questions.json` has 30 questions about two documents of an invented company, an employee handbook and a workplace guide ([the demo's example documents](../../../implementation_layer/toolkit_demo_app/public/rag-example/)). Each question has its known answer, the quotes that prove it, and a wrong answer that is used only to test the judge.
+
+| Type of question | Questions |
+|------------------|----------:|
+| Single fact | 8 |
+| Value in a table | 6 |
+| Several facts or a calculation | 6 |
+| Asked in Finnish, documents in English | 5 |
+| Not answered in the documents | 5 |
+
+**Standalone evaluation:** the `data/` folder also contains sample files for running it immediately:
 
 ```
 data/
@@ -227,7 +262,70 @@ The sample target and chunks describe a RAG pipeline to demonstrate the metrics.
 
 ## 3. Results
 
-_N/A — to be completed._
+Measured in December 2026 with `RAGWorkflow(parser="text")`: 63 indexed passages, the five best passages per question, `text-embedding-3-small` for search and GPT-6 Luna for the answers. Claude Sonnet 5.6 was the judge. Every setting was run three times.
+
+### 3.1 Passages Found
+
+The 25 questions that the documents answer. The result was the same in all three runs.
+
+| Search setting | All evidence found | English questions | Finnish questions | First passage right | MRR |
+|----------------|-------------------:|------------------:|------------------:|--------------------:|----:|
+| Semantic (default) | 24/25 | 19/20 | 5/5 | 15/25 | 0.77 |
+| Hybrid | 24/25 | 19/20 | 5/5 | 10/25 | 0.63 |
+| Default reranker (English) | 21/25 | **20/20** | 1/5 | 19/25 | 0.79 |
+| Multilingual reranker | **25/25** | **20/20** | **5/5** | **22/25** | **0.93** |
+
+- *Default reranker*: `ms-marco-MiniLM-L-12-v2`, used when `retriever_rerank=True`.
+- *Multilingual reranker*: `mmarco-mMiniLMv2-L12-H384-v1`, set with `retriever_rerank_model`.
+
+### 3.2 Final Answers
+
+Three numbers are the three runs; one number means that all three were the same.
+
+| Search setting | Correct answers | Correctly declined | Supported by the passages | Evidence cited |
+|----------------|----------------:|-------------------:|--------------------------:|---------------:|
+| Semantic (default) | 24, 24, 24 of 25 | 5/5 | 29, 30, 29 of 30 | 24/25 |
+| Hybrid | 24, 23, 23 of 25 | 5/5 | 30, 29, 29 of 30 | 24/25 |
+| Default reranker (English) | 21, 21, 21 of 25 | 5/5 | 30, 29, 29 of 30 | 21/25 |
+| Multilingual reranker | **25, 25, 25 of 25** | 5/5 | 30, 29, 30 of 30 | **25/25** |
+
+### 3.3 Key Findings
+
+- **When the right passage is found, the answer is almost always correct**: Every run answered
+  wrongly only where the evidence was not found, except for one question in two hybrid runs
+- **The default reranker does not work for Finnish questions**: It is trained on English. The
+  right passage was lost for 4 of the 5 Finnish questions, although search without it found all five
+- **A multilingual reranker gave the best result**: It found all the evidence and all its
+  answers were correct, in English and in Finnish
+- **Hybrid search did not help here**: It found as much as semantic search, but put the right
+  passage first less often
+- **Nothing was invented for unanswerable questions**: All five were declined in every run
+
+### 3.4 What Went Wrong
+
+| Question | Setting | Problem |
+|----------|---------|---------|
+| How many free counselling sessions can I get? | Semantic | The passage on counselling was not among the first five; the system said that it did not know |
+| What is the full daily allowance for Germany? | Hybrid | The table was not found; the system said that it did not know |
+| What must I do before taking a customer to lunch? | Hybrid, 2 of 3 runs | The passages were found, but the answer said that no registration is needed for lunch |
+| Four of the five Finnish questions | Default reranker | The reranker moved the right passage out of the first five |
+| When is the company bonus paid in 2026? | All settings, some runs | Right date and amount, but called "the 2026 bonus", although the documents say that it is paid for the previous year |
+
+### 3.5 Can the Judge Be Trusted?
+
+The judge was tested on known and deliberately wrong answers to the same 30 questions:
+
+| Test | Result |
+|------|-------:|
+| Known answers accepted as correct | 30/30 |
+| Wrong answers rejected as not correct | 30/30 |
+| Wrong answers found not supported by the passages | 30/30 |
+
+### 3.6 Limitations
+
+- The test is small: with 25 questions, one question is 4 percentage points. The difference between semantic search and the multilingual reranker is one question in answers; it is clearer in the ranking.
+- The two documents are short, clear and in English. Results on long, scanned or Finnish documents can differ.
+- The questions and known answers were drafted by an AI assistant from the documents, and have not yet been approved by a person.
 
 ---
 
@@ -257,6 +355,17 @@ _N/A — to be completed._
 ---
 
 ## Reproduction Notes (Usage Guide)
+
+### Running the questions with known answers
+
+```bash
+cd evaluation_layer/eval_methods/RAG_eval
+python evaluate_workflow.py --summary                 # tables from the saved results, no model calls
+python evaluate_workflow.py --runs 3 --results my_results --env-file /path/to/.env
+python evaluate_workflow.py --check-judge --results my_results --env-file /path/to/.env
+```
+
+Finished runs in the results folder are not repeated. Choose other models with `--provider`, `--model`, `--judge-provider` and `--judge-model`; use a judge from another provider than the answer model. For your own documents, write a file like `data/halden/questions.json` and pass it with `--questions`.
 
 ### Running the standalone evaluation
 
@@ -324,7 +433,7 @@ RETRIEVAL EVALUATION RESULTS
 ### Using `compute_retrieval_metrics()` directly in your own code
 
 ```python
-from rag_eval import compute_retrieval_metrics
+from evaluate_standalone import compute_retrieval_metrics
 
 target_text = "The target passage text..."
 chunks = [
@@ -372,20 +481,21 @@ Outputs are saved to `benchmark_results/results_detail.csv` (per-row scores) and
 After retrieving chunks with GAIK's `RAGWorkflow` or `RAGEngine`, pass the results directly to `compute_retrieval_metrics()`:
 
 ```python
-from rag_eval import compute_retrieval_metrics
-from gaik.software_modules.rag_workflow import RAGWorkflow
+from evaluate_standalone import compute_retrieval_metrics
+from gaik.software_modules.RAG_workflow import RAGWorkflow
 from dotenv import load_dotenv
 
 load_dotenv()
 
-workflow = RAGWorkflow()
-result = workflow.query("What is retrieval-augmented generation?")
+workflow = RAGWorkflow(stream=False)
+workflow.index_documents(["document.pdf"])
+result = workflow.ask("What is retrieval-augmented generation?")
 
 # Use the gold citation as target_text
 target_text = "Your manually annotated gold passage..."
 
 # Retrieved chunks in ranked order
-chunks = [node.get_content() for node in result.retrieved_nodes]
+chunks = [document.page_content for document in result.documents]
 
 metrics = compute_retrieval_metrics(target_text, chunks)
 print(f"Token F1: {metrics['token_f1']:.4f}")

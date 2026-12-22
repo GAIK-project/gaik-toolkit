@@ -27,9 +27,18 @@ Evaluation methods are organized by:
 | [`extraction_eval/`](extraction_eval/README.md) | Structured data extraction |
 | [`transcription_eval/`](transcription_eval/README.md) | Speech transcription: WER/CER, aligned errors and raw vs enhanced transcripts; subfolders hold the October 2026 [Finnish ASR benchmark](transcription_eval/finnish_asr_benchmark/README.md) and the [Finnish dialect fine-tune](transcription_eval/finnish_dialect_asr/README.md) |
 | [`translation_eval/`](translation_eval/README.md) | Finnish-to-English translation: blind LLM-judge error points, BLEU, chrF and TER |
-| [`RAG_eval/`](RAG_eval/README.md) | Retrieval-augmented generation answers |
+| [`RAG_eval/`](RAG_eval/README.md) | Retrieval-augmented generation: the passages found and the final answers, on questions with known answers |
 | [`report_writing_eval/`](report_writing_eval/README.md) | Report writing: six criteria scored against the sources, with planted-mistake and repeatability tests |
 | [`video_search_eval/`](video_search_eval/README.md) | Video moment search |
+| [`Solution wizard evaluation/`](Solution%20wizard%20evaluation/README.md) | Solution Configuration Wizard: nine use cases across models |
+
+Evaluations kept next to what they test:
+
+| File | Contents |
+|------|----------|
+| [AI Act screening](../../implementation_layer/solution_wizard/ai_act_screening/EVALUATION.md) | Five test cases of the wizard's preliminary EU AI Act screening, with their outcome |
+| [Purchase order processing skill](../../implementation_layer/no-code-assets/agent-skills/skills/purchase-order-processing/EVALUATION.md) | Test scenarios with expected behaviour, no results |
+| [Report writing skill](../../implementation_layer/no-code-assets/agent-skills/skills/report-writing/EVALUATION.md) | Test prompts with pass criteria, no results |
 
 ## Usage
 
