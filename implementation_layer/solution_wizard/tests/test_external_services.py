@@ -512,11 +512,11 @@ def test_no_external_model_api_asks_for_the_data_owners_word() -> None:
     assert any("Confirm with the data owner" in w for w in warnings)
 
 
-def _with_web_search(mode: str = "searxng") -> Blueprint:
+def _with_web_search(mode: str = "searxng", component: str = "WebResearcher") -> Blueprint:
     data = _data()
-    data["components"]["selected_building_blocks"] = ["WebResearcher"]
+    data["components"]["selected_building_blocks"] = [component]
     step = copy.deepcopy(data["workflow"]["steps"][0])
-    step.update(id="research_web", component="WebResearcher", parameters={"mode": mode})
+    step.update(id="research_web", component=component, parameters={"mode": mode})
     data["workflow"]["steps"].append(step)
     return Blueprint.model_validate(data)
 
@@ -543,15 +543,23 @@ def test_a_web_research_step_without_external_models_asks_for_the_data_owners_wo
     assert len(warnings) == 1 and "Confirm with the data owner" in warnings[0]
 
 
-def test_a_web_researcher_selected_without_a_step_is_checked_too() -> None:
+def test_a_web_research_step_named_by_its_registry_id_is_checked_too() -> None:
+    bp = _with_web_search(component="web_research")
+    bp.governance.data_handling.local_processing_required = True
+
+    assert [e.step_id for e in validate(bp).errors if e.rule == 15] == ["research_web"]
+
+
+@pytest.mark.parametrize("component", ["WebResearcher", "web_research"])
+def test_a_web_researcher_selected_without_a_step_is_checked_too(component) -> None:
     data = _data()
-    data["components"]["selected_building_blocks"] = ["WebResearcher"]
+    data["components"]["selected_building_blocks"] = [component]
     bp = Blueprint.model_validate(data)
     bp.governance.data_handling.local_processing_required = True
 
     errors, _ = _rule_15(validate(bp))
 
-    assert len(errors) == 1 and "selected component WebResearcher" in errors[0]
+    assert len(errors) == 1 and f"selected component {component}" in errors[0]
 
 
 def test_a_web_research_step_passes_where_data_may_leave() -> None:

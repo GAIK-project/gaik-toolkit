@@ -18,7 +18,7 @@ dependencies = [
     # Keep it at or above the floor of the root pyproject's `wizard` extra and at
     # the version the root uv.lock resolves, so one environment can hold both and
     # solution_wizard's guard is tested on the same SDK as this one.
-    "claude-agent-sdk==0.2.185",
+    "claude-agent-sdk==0.2.202",
     "opentelemetry-api==1.45.2",
     "opentelemetry-sdk==1.45.2",
     "opentelemetry-exporter-otlp-proto-http==1.45.2",

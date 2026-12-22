@@ -143,6 +143,8 @@ def image_without_web_extras(monkeypatch):
             "web-research",
         ),
         ("import gaik.software_components.web_research", "WebResearcher", "web-research"),
+        ("from gaik.software_components import web_research", "WebResearcher", "web-research"),
+        ("from gaik.software_components import web_scraper", "WebScraper", "web-scraper"),
         (
             "from gaik.software_components.web_scraper import WebScraper",
             "WebScraper",
@@ -159,14 +161,25 @@ def test_a_web_part_without_its_extra_is_refused_before_the_run(
     assert "external service with a fallback" in problem
 
 
-def test_a_guarded_web_import_is_ready(tmp_path, image_without_web_extras):
-    """Unlike RAGWorkflow, it fails on import, where the except catches it."""
-    source = (
-        "from gaik.software_components.parsers import PyMuPDFParser\n"
-        "try:\n"
-        "    from gaik.software_components.web_research import WebResearcher\n"
-        "except ImportError:\n"
-        "    WebResearcher = None\n"
-    )
+_GUARDED_WEB = (
+    "from gaik.software_components.parsers import PyMuPDFParser\n"
+    "try:\n"
+    "    from gaik.software_components.web_research import WebResearcher\n"
+    "except {caught}:\n"
+    "    WebResearcher = None\n"
+)
 
-    assert package_problems(_package(tmp_path, source)) == []
+
+@pytest.mark.parametrize("caught", ["ImportError", "(ImportError, OSError)", "Exception"])
+def test_a_guarded_web_import_is_ready(tmp_path, image_without_web_extras, caught):
+    """Unlike RAGWorkflow, it fails on import, where the except catches it."""
+    assert package_problems(_package(tmp_path, _GUARDED_WEB.format(caught=caught))) == []
+
+
+def test_a_guard_that_misses_gaiks_import_error_is_refused(tmp_path, image_without_web_extras):
+    """gaik raises ImportError, the parent of what this handler catches."""
+    source = _GUARDED_WEB.format(caught="ModuleNotFoundError")
+
+    [problem] = package_problems(_package(tmp_path, source))
+
+    assert "uses WebResearcher" in problem
