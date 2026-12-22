@@ -519,7 +519,7 @@ def validate(blueprint: Blueprint, registry: Optional[Registry] = None) -> Valid
     # rule checks what the user and the governance flags said about each one.
     # A GAIK component that searches the web sends data out the same way.
     _check_external_services(blueprint, errors, warnings)
-    _check_web_search(blueprint, errors, warnings)
+    _check_web_search(blueprint, registry, errors, warnings)
 
     # ------------------------------------------------------------------
     # Rule 16: a step's performed_by names a business_process participant, so
@@ -598,22 +598,29 @@ def _check_external_services(blueprint: Blueprint, errors: list, warnings: list)
             )
 
 
-def _check_web_search(blueprint: Blueprint, errors: list, warnings: list) -> None:
+def _check_web_search(
+    blueprint: Blueprint, registry: Registry, errors: list, warnings: list
+) -> None:
     handling = blueprint.governance.data_handling
     if handling.external_model_api_allowed and not handling.local_processing_required:
         return
+
+    def searches(component: str) -> bool:
+        """By name or by registry id, as the other rules accept a component."""
+        entry = registry.lookup_by_id(component) or registry.lookup_by_name(component) or {}
+        return entry.get("name", component) in _WEB_SEARCH_COMPONENTS
+
     places: list[tuple[str, Optional[str]]] = [
         (f"step '{step.id}' ({step.component})", step.id)
         for step in blueprint.workflow.steps
-        if step.component in _WEB_SEARCH_COMPONENTS
+        if step.component and searches(step.component)
     ]
     if not places:
         # Selected, but not yet placed in a step.
         chosen = {*blueprint.components.selected_building_blocks}
         chosen.update(module.name for module in blueprint.components.selected_modules)
         places = [
-            (f"the selected component {name}", None)
-            for name in sorted(chosen & _WEB_SEARCH_COMPONENTS)
+            (f"the selected component {name}", None) for name in sorted(filter(searches, chosen))
         ]
     for where, step_id in places:
         sends = "sends search queries written from its instructions to a public search service"
