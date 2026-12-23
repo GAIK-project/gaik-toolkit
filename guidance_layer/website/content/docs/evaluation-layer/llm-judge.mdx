@@ -64,8 +64,8 @@ dataset and reports the empirical delta.
 You do not need a calibration dataset, a panel of judges, or a pairwise
 comparison to start. The minimum viable setup is **one judge, one call,
 one rubric** — give it the document, the extractor's output, and a
-short checklist. That is exactly how the
-Luvata OC Builder consumes the
+short checklist. That is exactly how
+a manufacturing company consumes the
 component in production: a single `LLMJudge.validate()` call per
 purchase order, opt-in via a UI toggle.
 
@@ -358,7 +358,7 @@ evidence you need them.
 | Quoting a tracked numeric KPI (e.g. dashboards) | `scoring_mode="likert_1_5"` so scores are comparable across runs | Severity-only is enough for the UI |
 | Empirical evidence that the research-backed prompt beats naive 1-10 | [Run the JudgeBench prompt-comparison script](/evaluation-layer/llm-judge-benchmark) on the public HF dataset | You trust the cited research and don't need to demo it |
 
-The Luvata OC Builder currently
+The purchase order tool of a manufacturing company currently
 runs only the first row — single judge call, opt-in toggle, no
 calibration yet — and is in production. The advanced features are there
 when the use case justifies the extra complexity.

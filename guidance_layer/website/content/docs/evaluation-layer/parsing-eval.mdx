@@ -1,0 +1,290 @@
+---
+title: Parsing Evaluation
+description: How well document parsers keep the content and tables of a document, compared on the public ParseBench benchmark and tested on a real company's purchase orders.
+---
+
+## The Problem
+
+A parser turns a PDF or a scanned page into text that software or an AI model can use. It is usually
+the first step of a solution, so its errors reach every later step. A quantity read from the wrong
+column becomes a wrong order line, even if everything after the parser works perfectly.
+
+Parsing evaluation compares the parser's output with the correct content of the page and asks:
+
+- **Is everything there**, with nothing added?
+- **Is every number and word right?**
+- **Is every value still in the right place**, in the right row and column and under the right heading?
+
+The last question is the hardest one. This invented table has a heading that covers two columns:
+
+<table>
+  <thead>
+    <tr><th rowSpan={2}>Product</th><th colSpan={2}>Price (EUR)</th></tr>
+    <tr><th>1–99 pcs</th><th>100+ pcs</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>Rod 10 mm</td><td>4.20</td><td>3.80</td></tr>
+    <tr><td>Rod 12 mm</td><td>5.10</td><td>4.60</td></tr>
+  </tbody>
+</table>
+
+A plain-text parser may return it like this:
+
+```text
+Product Price (EUR)
+1–99 pcs 100+ pcs
+Rod 10 mm 4.20 3.80
+Rod 12 mm 5.10 4.60
+```
+
+Every character is right, but the text no longer says which price belongs to which quantity.
+
+---
+
+## Why a Labelled Dataset Is Needed
+
+A labelled dataset is a set of documents where the correct result is already known and checked by a
+person. Without one, you can only say that the output looks right. With one, you can measure how
+often a parser is right, compare parsers on the same pages, and notice when a new version makes
+things worse.
+
+Two rules keep the labels useful:
+
+1. **Labels come from the document, never from the tool being tested.** A parser checked against its
+   own output always passes.
+2. **Labels are checked too.** A wrong label makes a correct result look like an error.
+
+### ParseBench
+
+[ParseBench](https://github.com/run-llama/ParseBench) is a public benchmark for document parsers, made
+by LlamaIndex. Its [dataset](https://huggingface.co/datasets/llamaindex/ParseBench) has about 2,000
+pages from real insurance, finance and government documents, checked by people. It tests five
+abilities separately, because a parser can be good at one and poor at another:
+
+| Ability | What is tested | Pages |
+|---------|----------------|------:|
+| **Tables** | Values stay in the right row and column, also with merged cells and headings on several levels | 503 |
+| **Charts** | Values are read from charts with the right series and label | 568 |
+| **Text content** | Nothing is missing, invented or in the wrong order | 506 |
+| **Formatting with meaning** | Strikethrough, footnote marks, bold text and headings are kept | 476 |
+| **Location on the page** | Each piece of content can be traced to its place on the page | 500 |
+
+---
+
+## How We Evaluate
+
+There are two tests. The first compares parsers in general on a public benchmark. The second shows
+how the same idea works for one company's own documents.
+
+```mermaid
+graph LR
+  A[/"Documents"/] --> P["Parser or solution\nbeing tested"]
+  A --> L["Correct answers\nchecked by a person"]
+  P --> C["Automatic comparison"]
+  L --> C
+  C --> S["Scores"]
+  C --> M["Misses\nread by a person"]
+
+  style A fill:#dbeafe
+  style P fill:#f5f3ff
+  style L fill:#dbeafe
+  style C fill:#f5f3ff
+  style S fill:#dcfce7
+  style M fill:#fefce8
+```
+
+### Parsers Compared with ParseBench
+
+Three GAIK parsers read the same 40 table documents from ParseBench:
+
+| Parser in GAIK | How it works | Tables in its output |
+|----------------|--------------|----------------------|
+| **MultimodalParser** | A vision language model reads the whole PDF | HTML tables, which can hold merged cells |
+| **DoclingParser** | A local layout and table recognition model | Markdown tables, which cannot hold merged cells |
+| **PyMuPDFParser** | Reads the text stored in the PDF, without AI | Plain text, no tables |
+
+Docling was tested twice: with the Markdown output that `DoclingParser` returns, and with the same
+result exported as HTML.
+
+| Metric | What it measures |
+|--------|------------------|
+| **Cells in place (GriTS)** | Whether each cell has the right content in the right row and column, from 0 to 1 |
+| **Table structure (TEDS)** | How few changes would turn the parsed table into the correct one, from 0 to 1 |
+| **Correct values** | How many of 30 requested values a language model finds correctly when it sees only the parser's output |
+
+The first two compare tables directly. The last one tests whether the next step gets the right value.
+It used nine of the 40 pages.
+
+### Purchase Orders in a Real Company
+
+A manufacturing company receives purchase orders as PDFs from several customers, each with its own
+layout. Its solution, built with GAIK, reads each order, finds the matching prices and prepares an
+order confirmation. This test uses the company's own orders, not ParseBench's documents or scores. The
+orders are confidential, so only the method and the results are described here.
+
+| Question | Labelled data | How it is checked |
+|----------|---------------|-------------------|
+| **Are the order lines right?** | 15 real orders with 74 lines, each with a confirmation made and verified by the company's specialists | A script compares the line number, quantity and product type of every line |
+| **Can a second AI model find the errors?** | Eight cases with 8 errors and 64 correct fields, marked by a person | The model marks the fields that look wrong, and its marks are compared with the person's |
+
+Prices and margins were not checked.
+
+---
+
+## Benchmarking Results
+
+### Table Quality
+
+40 documents, measured in June 2026. Higher is better.
+
+| Parser | Cells in place (GriTS) | Table structure (TEDS) |
+|--------|-----------------------:|-----------------------:|
+| MultimodalParser, GPT-5.5 | **0.961** | **0.946** |
+| MultimodalParser, Gemini 3.5 Flash | 0.952 | 0.924 |
+| MultimodalParser, GPT-5.4 mini | 0.901 | 0.887 |
+| Docling, exported as HTML | 0.890 | 0.812 |
+| Docling, Markdown | no HTML table | no HTML table |
+| PyMuPDF | no HTML table | no HTML table |
+
+<Callout type="info">
+GriTS and TEDS compare HTML tables only. Docling's Markdown and PyMuPDF's plain text contain none, so
+there is nothing to compare, and ParseBench records 0.000. That zero is about the output format, not
+about how well the page was read: the same Docling result scores 0.890 as HTML.
+</Callout>
+
+### Finding Values in the Parsed Text
+
+GPT-5.4 mini looked for 30 values in each parser's output.
+
+| Parser | All values | Easy and medium pages (5) | Hard pages (4) |
+|--------|-----------:|--------------------------:|---------------:|
+| MultimodalParser, GPT-5.5 | **30/30** | 17/17 | **13/13** |
+| MultimodalParser, Gemini 3.5 Flash | **30/30** | 17/17 | **13/13** |
+| Docling, exported as HTML | 29/30 | 17/17 | 12/13 |
+| Docling, Markdown | 28/30 | 17/17 | 11/13 |
+| PyMuPDF | 28/30 | 17/17 | 11/13 |
+| MultimodalParser, GPT-5.4 mini | 27/30 | 17/17 | 10/13 |
+
+### Key Findings on Parsers
+
+- **MultimodalParser kept table structure best**, with all three models
+- **On easy and medium pages every parser was good enough**: All 17 values were found from every output
+- **Hard pages made the difference**: On a page with three price tables side by side, plain text mixed
+  the tables, and one price was read from the wrong place
+- **A vision model is not automatically better**: With the smallest model, MultimodalParser misread
+  merged cells on one page and found fewer values than PyMuPDF
+- **A stronger model can make up for a weaker parser**: GPT-5.5 and Gemini 3 Flash found all 30 values
+  in PyMuPDF's plain text too
+
+### Purchase Order Lines
+
+Measured in May 2026, in one run.
+
+| Measure | Result |
+|---------|-------:|
+| Correct order lines | **71/74 (96%)** |
+| Orders with every line correct | **12/15** |
+| Orders with the right number of lines | **15/15** |
+
+Three lines did not match. In one, the confirmation had the quantity rounded. In another, the verified
+data itself was wrong. In the third, the quantity and product type both differed, and the expected
+quantity is not printed on the order. Only one of the three may be a real reading error, so every miss
+should be read by a person.
+
+### Finding Errors in Purchase Orders
+
+Eight models compared in April 2026.
+
+| Judge model | Errors found | False alarms |
+|-------------|-------------:|-------------:|
+| Gemini 3 Flash | **8/8** | **0** |
+| Claude Opus 4.7 | **8/8** | 6 |
+| GPT-5.5 | **8/8** | 8 |
+| GPT-5.4 | **8/8** | 8 |
+| GPT-5.4 mini | **8/8** | 8 |
+| Gemini 3.1 Flash Lite | **8/8** | 8 |
+| Claude Haiku 4.5 | 7/8 | 21 |
+| Claude Sonnet 4.6 | 6/8 | 6 |
+
+- **Six of the eight models found every error**: The difference is in false alarms, which decide how
+  much checking is left for people
+- **Settings matter as much as the model**: With reasoning set to low, Gemini 3 Flash found 7 of the 8
+  errors and raised 2 false alarms
+- **A judge supports the person who approves the order**: Eight cases are too few to rely on it alone
+
+---
+
+## Error Classification
+
+### Lost or Mixed Columns
+
+**Problem**: The values are there, but their columns are gone, or tables side by side are mixed together.
+
+**Impact**: A value is read under the wrong heading or from the wrong table. A parser that outputs HTML
+tables avoids most of these errors.
+
+### Misread Merged Cells
+
+**Problem**: A heading that covers several columns or rows is linked to the wrong values.
+
+**Impact**: The values look right but mean something else. A stronger vision model helps.
+
+### Missing Content
+
+**Problem**: Rows of a long table, or a line split by a page break, are left out.
+
+**Impact**: The result looks complete but is not. Compare the number of rows with the document.
+
+### Misread Number Formats
+
+**Problem**: `3.000` can mean three or three thousand, depending on the country.
+
+**Impact**: The quantity is wrong by a factor of a thousand. Check that quantity × price gives the
+total printed on the document.
+
+---
+
+## Real-World Applications
+
+- **Purchase orders and invoices** — line items must stay with the right quantity and price
+- **Financial reports and price lists** — tables often have headings on several levels
+- **Search over documents** — a badly parsed table gives wrong answers even when the right page is found
+- **Choosing a parser** — a small test on your own documents shows whether a simple parser is enough
+
+---
+
+## Quality Considerations
+
+**Start with the simplest parser that works** — `PyMuPDFParser` is often enough for digital PDFs with text
+or simple tables. Choose `MultimodalParser` with a strong model for merged cells, headings on several
+levels or tables side by side.
+
+**A public benchmark does not replace your own test** — it shows how parsers compare in general, not how
+they handle your layouts.
+
+**Test the next step too** — a table score shows how well the structure was kept. Whether the right value
+is found is a separate question.
+
+**Small tests show large differences only** — the table test used the first 40 of 284 documents, and one
+value in the value test is 3 percentage points. Each test ran once, so 0.961 and 0.952 are in practice
+the same.
+
+**Results age** — the models are from the first half of 2026. The scores use the first version of
+ParseBench and cannot be compared with scores from
+[ParseBench 2](https://huggingface.co/datasets/llamaindex/ParseBench-2).
+
+---
+
+## Getting Started
+
+1. Collect 10 to 20 of your own documents, both ordinary and difficult
+2. Write down the correct answers from the documents, and let someone who knows them check the answers
+3. Decide the matching rules before the test, for example whether `3,000` and `3000` are the same
+4. Run each parser on the same documents and compare the results with the answers in code
+5. Read every miss: is it the parser, the next step, or the answer itself?
+6. Repeat the test when you change the parser, the model or the instructions
+
+For the full method, the commands for running ParseBench and the limits of the results, visit the
+[GAIK GitHub repository](https://github.com/GAIK-project/gaik-toolkit/tree/main/evaluation_layer/eval_methods/parsing_eval).
+See also the [purchase order processing use case](/use-cases/purchase-order-processing) and
+[Extraction Evaluation](/evaluation-layer/extraction-eval).

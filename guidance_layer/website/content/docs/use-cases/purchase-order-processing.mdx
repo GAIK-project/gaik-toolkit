@@ -346,9 +346,11 @@ The quality of this use case is evaluated by assessing each pipeline component i
 
 ### Parser Evaluation
 
-Parsing quality is benchmarked across different parsers — including the simple PyMuPDF parser, Docling, and GAIK's custom multimodal parser — on purchase order documents with varying layouts, including complex tables and non-standard column arrangements. The benchmark measures how accurately each parser recovers field values and table structures from challenging document formats.
+GAIK's parsers (PyMuPDF, Docling and the multimodal parser) are compared on 40 table documents from the public ParseBench benchmark, including merged cells and headings on several levels. The comparison shows how well each parser keeps table structure and whether the right values can be found in its output.
 
-> 📊 **Parsing evaluation methods:** [`evaluation_layer/eval_methods/`](https://github.com/GAIK-project/gaik-toolkit/tree/main/evaluation_layer/eval_methods)
+The whole purchase order process was also tested on the real orders of a manufacturing company: 71 of 74 order lines matched the confirmations verified by its specialists.
+
+> 📊 **Parsing evaluation:** [method and results](/evaluation-layer/parsing-eval)
 
 ### Extractor Evaluation
 

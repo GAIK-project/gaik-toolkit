@@ -24,6 +24,7 @@ Evaluation methods are organized by:
 
 | Folder | Evaluates |
 |--------|-----------|
+| [`parsing_eval/`](parsing_eval/README.md) | Document parsing: GAIK's parsers compared on the public ParseBench benchmark, and a real company's purchase orders |
 | [`extraction_eval/`](extraction_eval/README.md) | Structured data extraction |
 | [`transcription_eval/`](transcription_eval/README.md) | Speech transcription: WER/CER, aligned errors and raw vs enhanced transcripts; subfolders hold the October 2026 [Finnish ASR benchmark](transcription_eval/finnish_asr_benchmark/README.md) and the [Finnish dialect fine-tune](transcription_eval/finnish_dialect_asr/README.md) |
 | [`translation_eval/`](translation_eval/README.md) | Finnish-to-English translation: blind LLM-judge error points, BLEU, chrF and TER |
