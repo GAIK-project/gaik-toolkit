@@ -1,0 +1,2 @@
+gaik[tabular-agent,postgres-agent]
+python-dotenv>=1.0.0

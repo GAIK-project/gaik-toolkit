@@ -1,0 +1,2330 @@
+{
+  "agent": "PostgresAgent",
+  "model": "azure:gpt-6.1-terra",
+  "setup": "default",
+  "run": 2,
+  "judge": "anthropic_foundry:claude-sonnet-5-6",
+  "questions": [
+    {
+      "id": "F01",
+      "type": "short fact",
+      "question": "How many customers do we have in the North region?",
+      "answer": "There are 4 customers in the North region.",
+      "sql": "SELECT COUNT(*) AS customer_count FROM customers WHERE region = 'North';",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 1,
+      "rows": [
+        {
+          "customer_count": 4
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The answer states that there are 4 customers in the North region, matching the only key fact with nothing conflicting."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The query counts customers with region 'North' and returns 4, which matches the answer's statement."
+      }
+    },
+    {
+      "id": "F02",
+      "type": "short fact",
+      "question": "Which customer placed the most orders in March 2025, and how many?",
+      "answer": "Aurora Cabins placed the most orders in March 2025, with **3 orders**.",
+      "sql": "SELECT c.customer_id, c.name, COUNT(*) AS order_count\nFROM customers AS c\nJOIN orders AS o ON o.customer_id = c.customer_id\nWHERE o.order_date >= DATE '2025-03-01'\n  AND o.order_date < DATE '2025-04-01'\nGROUP BY c.customer_id, c.name\nORDER BY order_count DESC\nFETCH FIRST 1 ROW WITH TIES;",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 1,
+      "rows": [
+        {
+          "customer_id": 1,
+          "name": "Aurora Cabins",
+          "order_count": 3
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The answer states that Aurora Cabins placed the most orders in March 2025 with 3 orders, which matches the key fact with nothing conflicting."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The result shows Aurora Cabins with 3 orders in March 2025, and since the query returns ties, the single row means it is the sole top customer."
+      }
+    },
+    {
+      "id": "F03",
+      "type": "short fact",
+      "question": "What is the total sales value of all orders that were placed in 2025 and have been delivered?",
+      "answer": "The total sales value was **€220,391.60**.",
+      "sql": "SELECT COALESCE(SUM(ol.quantity * ol.unit_price_eur), 0) AS total_sales_value_eur\nFROM orders AS o\nJOIN order_lines AS ol ON ol.order_id = o.order_id\nWHERE o.order_date >= DATE '2025-01-01'\n  AND o.order_date < DATE '2026-01-01'\n  AND LOWER(o.status) = 'delivered';",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 1,
+      "rows": [
+        {
+          "total_sales_value_eur": "220391.60"
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The answer states €220,391.60, which matches the key fact exactly with nothing conflicting."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The query result shows a total of 220391.60 EUR for delivered orders placed in 2025, which matches the answer's €220,391.60."
+      }
+    },
+    {
+      "id": "F04",
+      "type": "short fact",
+      "question": "Which product sold the most units in delivered orders, and how many units?",
+      "answer": "Beam Headlamp sold the most, with **230 units** in delivered orders.",
+      "sql": "SELECT p.product_id, p.name, SUM(ol.quantity) AS units_sold\nFROM products p\nJOIN order_lines ol ON ol.product_id = p.product_id\nJOIN orders o ON o.order_id = ol.order_id\nWHERE LOWER(o.status) = 'delivered'\nGROUP BY p.product_id, p.name\nORDER BY units_sold DESC NULLS LAST\nFETCH FIRST 1 ROW WITH TIES;",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 1,
+      "rows": [
+        {
+          "product_id": 8,
+          "name": "Beam Headlamp",
+          "units_sold": 230
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The answer names Beam Headlamp with 230 units in delivered orders, matching the key fact exactly."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The result shows Beam Headlamp as the single top product (ties would have been returned) with 230 units in delivered orders, matching the answer."
+      }
+    },
+    {
+      "id": "F05",
+      "type": "short fact",
+      "question": "How many orders were cancelled?",
+      "answer": "9 orders were cancelled.",
+      "sql": "SELECT COUNT(*) AS cancelled_orders FROM orders WHERE LOWER(TRIM(status)) IN ('cancelled', 'canceled');",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 1,
+      "rows": [
+        {
+          "cancelled_orders": 9
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The answer states that 9 orders were cancelled, which matches the only key fact."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The result shows a count of 9 cancelled orders, which matches the answer's only statement."
+      }
+    },
+    {
+      "id": "F06",
+      "type": "short fact",
+      "question": "What is the average feedback rating of the Fell Tent 2?",
+      "answer": "The average feedback rating of the Fell Tent 2 is **3.0**.",
+      "sql": "SELECT AVG(f.rating) AS average_rating\nFROM feedback f\nJOIN products p ON p.product_id = f.product_id\nWHERE p.name = 'Fell Tent 2';",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 1,
+      "rows": [
+        {
+          "average_rating": "3.0000000000000000"
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The answer states the average rating of the Fell Tent 2 is 3.0, matching the only key fact with no conflicts."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The query result gives an average rating of 3.0000000000000000 for Fell Tent 2, which matches the answer's 3.0."
+      }
+    },
+    {
+      "id": "F07",
+      "type": "short fact",
+      "question": "What is our most expensive product and what is its list price?",
+      "answer": "The most expensive product is **Fell Tent 4**, with a list price of **€429.00**.",
+      "sql": "SELECT name, list_price_eur FROM products WHERE list_price_eur = (SELECT MAX(list_price_eur) FROM products);",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 1,
+      "rows": [
+        {
+          "name": "Fell Tent 4",
+          "list_price_eur": "429.00"
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The answer gives the Fell Tent 4 with a list price of €429.00, matching the key fact with no conflicting content."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The query result shows Fell Tent 4 has the maximum list price of 429.00 EUR, which matches the answer."
+      }
+    },
+    {
+      "id": "F08",
+      "type": "short fact",
+      "question": "In which month of 2025 was the sales value of delivered orders highest, by order date?",
+      "answer": "May 2025, with delivered-order sales of €29,664.00.",
+      "sql": "SELECT date_trunc('month', o.order_date)::date AS month, SUM(ol.quantity * ol.unit_price_eur) AS sales_value_eur\nFROM orders AS o\nJOIN order_lines AS ol ON ol.order_id = o.order_id\nWHERE lower(o.status) = 'delivered'\n  AND o.order_date >= DATE '2025-01-01'\n  AND o.order_date < DATE '2026-01-01'\nGROUP BY 1\nORDER BY sales_value_eur DESC NULLS LAST, month\nLIMIT 1;",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 1,
+      "rows": [
+        {
+          "month": "2025-05-01",
+          "sales_value_eur": "29664.00"
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The answer states May 2025 with €29,664.00 in delivered-order sales, matching the key fact."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The result shows May 2025 as the top month with delivered-order sales of 29,664.00 EUR, which matches the answer."
+      }
+    },
+    {
+      "id": "F09",
+      "type": "short fact",
+      "question": "How many days did it take on average from order to delivery?",
+      "answer": "The average time from order to delivery was **7.5 days**.",
+      "sql": "SELECT AVG(delivered_on - order_date) AS average_delivery_days FROM orders WHERE order_date IS NOT NULL AND delivered_on IS NOT NULL;",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 1,
+      "rows": [
+        {
+          "average_delivery_days": "7.4961832061068702"
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The answer states an average of 7.5 days from order to delivery, which matches the only key fact."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The result gives an average of 7.496 days, which rounds to 7.5 days as the answer states."
+      }
+    },
+    {
+      "id": "F10",
+      "type": "short fact",
+      "question": "Which customers have never placed an order?",
+      "answer": "Meadow Scouts (customer ID 12) has never placed an order.",
+      "sql": "SELECT c.customer_id, c.name\nFROM customers c\nWHERE NOT EXISTS (\n  SELECT 1\n  FROM orders o\n  WHERE o.customer_id = c.customer_id\n);",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 1,
+      "rows": [
+        {
+          "customer_id": 12,
+          "name": "Meadow Scouts"
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The answer names Meadow Scouts as the customer who has never placed an order and mentions no others, matching the key fact; the customer ID is harmless extra detail."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The query returns customers with no orders, and its single row is Meadow Scouts (ID 12), which is exactly what the answer states."
+      }
+    },
+    {
+      "id": "L01",
+      "type": "longer answer",
+      "question": "Summarise what customers complain about in the Fell Tent 2.",
+      "answer": "Customers report two main problems with the Fell Tent 2:\n\n- **Water leaks:** Rain comes through seams and stitching, including the floor seam.\n- **Zipper problems:** Door zips get stuck, come apart, or stop closing after a few weeks.",
+      "sql": "SELECT f.rating, f.comment\nFROM feedback AS f\nJOIN products AS p ON p.product_id = f.product_id\nWHERE p.name ILIKE 'Fell Tent 2'\n  AND NULLIF(TRIM(f.comment), '') IS NOT NULL\nORDER BY f.rating ASC NULLS LAST, f.feedback_date DESC NULLS LAST;",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 10,
+      "rows": [
+        {
+          "rating": 2,
+          "comment": "Zip came apart on three of our ten tents during the summer."
+        },
+        {
+          "rating": 2,
+          "comment": "Not dry inside in proper rain, the stitching is the weak spot."
+        },
+        {
+          "rating": 2,
+          "comment": "Seams drip after an hour of heavy rain. We had to tape them ourselves."
+        },
+        {
+          "rating": 2,
+          "comment": "Water came in along the seams on the first rainy night. Guests woke up with wet bags."
+        },
+        {
+          "rating": 3,
+          "comment": "Zipper teeth no longer close after a few weeks by the sea."
+        },
+        {
+          "rating": 3,
+          "comment": "The door zip gets stuck halfway almost every time."
+        },
+        {
+          "rating": 3,
+          "comment": "Two buyers returned theirs because the floor seam let water through."
+        },
+        {
+          "rating": 4,
+          "comment": "Beginners manage to pitch it without reading the instructions."
+        },
+        {
+          "rating": 4,
+          "comment": "Weighs next to nothing and is up in five minutes, even alone."
+        },
+        {
+          "rating": 5,
+          "comment": "So light that customers think the bag is empty. Easy to sell."
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The answer gives both key facts, water leaking through the seams in rain and zips sticking, coming apart or failing to close, with no conflicting statements."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "Both complaints follow from the comments: leaks through seams, stitching and the floor seam, and zips that stick, come apart or stop closing after a few weeks."
+      }
+    },
+    {
+      "id": "L02",
+      "type": "longer answer",
+      "question": "What do customers like about the Fell Tent 2?",
+      "answer": "Customers like the Fell Tent 2’s **very light weight** and **easy setup**. One reviewer said beginners can pitch it without instructions; another said it can be set up alone in five minutes.",
+      "sql": "SELECT c.name AS customer_name, f.rating, f.comment\nFROM feedback AS f\nJOIN products AS p ON p.product_id = f.product_id\nLEFT JOIN customers AS c ON c.customer_id = f.customer_id\nWHERE lower(p.name) = lower('Fell Tent 2')\n  AND f.comment IS NOT NULL\n  AND btrim(f.comment) <> ''\nORDER BY f.rating DESC NULLS LAST, f.feedback_date DESC NULLS LAST;",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 10,
+      "rows": [
+        {
+          "customer_name": "Birch and Boot",
+          "rating": 5,
+          "comment": "So light that customers think the bag is empty. Easy to sell."
+        },
+        {
+          "customer_name": "Archipelago Store",
+          "rating": 4,
+          "comment": "Beginners manage to pitch it without reading the instructions."
+        },
+        {
+          "customer_name": "Polar Gear Shop",
+          "rating": 4,
+          "comment": "Weighs next to nothing and is up in five minutes, even alone."
+        },
+        {
+          "customer_name": "Island Adventures",
+          "rating": 3,
+          "comment": "Zipper teeth no longer close after a few weeks by the sea."
+        },
+        {
+          "customer_name": "City Trekkers",
+          "rating": 3,
+          "comment": "The door zip gets stuck halfway almost every time."
+        },
+        {
+          "customer_name": "Harbour Outdoor",
+          "rating": 3,
+          "comment": "Two buyers returned theirs because the floor seam let water through."
+        },
+        {
+          "customer_name": "Lakeside Rentals",
+          "rating": 2,
+          "comment": "Zip came apart on three of our ten tents during the summer."
+        },
+        {
+          "customer_name": "Tundra Tours",
+          "rating": 2,
+          "comment": "Not dry inside in proper rain, the stitching is the weak spot."
+        },
+        {
+          "customer_name": "West Coast Camping",
+          "rating": 2,
+          "comment": "Seams drip after an hour of heavy rain. We had to tape them ourselves."
+        },
+        {
+          "customer_name": "Aurora Cabins",
+          "rating": 2,
+          "comment": "Water came in along the seams on the first rainy night. Guests woke up with wet bags."
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The answer states both key facts, very light weight and quick, easy pitching, with extra supporting detail that does not conflict."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The light weight, easy setup, beginners pitching it without reading instructions, and solo setup in five minutes all appear in the returned comments."
+      }
+    },
+    {
+      "id": "L03",
+      "type": "longer answer",
+      "question": "Compare the North and South regions for orders placed in 2025: the sales value of delivered orders, the number of delivered orders, and the customer with the highest sales value in each region.",
+      "answer": "| Region | Delivered sales | Delivered orders | Top customer | Customer sales |\n|---|---:|---:|---|---:|\n| North | €88,296.90 | 52 | Aurora Cabins | €33,999.90 |\n| South | €92,329.80 | 57 | Harbour Outdoor | €49,108.20 |\n\nSouth had €4,032.90 more in delivered sales and 5 more delivered orders than North.",
+      "sql": "WITH customer_sales AS (\n  SELECT\n    initcap(lower(c.region)) AS region,\n    c.customer_id,\n    c.name AS customer_name,\n    COUNT(DISTINCT o.order_id) AS delivered_orders,\n    SUM(COALESCE(ol.quantity * ol.unit_price_eur, 0)) AS sales_value_eur\n  FROM orders o\n  JOIN customers c ON c.customer_id = o.customer_id\n  LEFT JOIN order_lines ol ON ol.order_id = o.order_id\n  WHERE lower(c.region) IN ('north', 'south')\n    AND lower(o.status) = 'delivered'\n    AND o.order_date >= DATE '2025-01-01'\n    AND o.order_date < DATE '2026-01-01'\n  GROUP BY initcap(lower(c.region)), c.customer_id, c.name\n), ranked AS (\n  SELECT\n    *,\n    SUM(sales_value_eur) OVER (PARTITION BY region) AS region_sales_value_eur,\n    SUM(delivered_orders) OVER (PARTITION BY region) AS region_delivered_orders,\n    ROW_NUMBER() OVER (PARTITION BY region ORDER BY sales_value_eur DESC, customer_id) AS rn\n  FROM customer_sales\n)\nSELECT\n  region,\n  region_sales_value_eur AS sales_value_eur,\n  region_delivered_orders AS delivered_orders,\n  customer_id AS top_customer_id,\n  customer_name AS top_customer_name,\n  sales_value_eur AS top_customer_sales_value_eur\nFROM ranked\nWHERE rn = 1\nORDER BY region;",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 2,
+      "rows": [
+        {
+          "region": "North",
+          "sales_value_eur": "88296.90",
+          "delivered_orders": "52",
+          "top_customer_id": 1,
+          "top_customer_name": "Aurora Cabins",
+          "top_customer_sales_value_eur": "33999.90"
+        },
+        {
+          "region": "South",
+          "sales_value_eur": "92329.80",
+          "delivered_orders": "57",
+          "top_customer_id": 5,
+          "top_customer_name": "Harbour Outdoor",
+          "top_customer_sales_value_eur": "49108.20"
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The answer gives all key facts (North €88,296.90 from 52 orders, South €92,329.80 from 57 orders, top customers Aurora Cabins and Harbour Outdoor), and the extra differences (€4,032.90 and 5 orders) are arithmetically consistent."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "All table values match the result, and the differences (92,329.80 − 88,296.90 = 4,032.90; 57 − 52 = 5) are correct."
+      }
+    },
+    {
+      "id": "L04",
+      "type": "longer answer",
+      "question": "What problems do customers describe with the Trail Pack 40, and what do they like about it?",
+      "answer": "**Problems:** Customers report shoulder pain on longer walks and say the straps dig in when the pack weighs over 10 kg. One customer suggests more padding.\n\n**Likes:** Customers appreciate the many pockets and separate compartments, which make items easy to find. One customer also says the pack is fine for short walks.",
+      "sql": "SELECT f.feedback_date, f.rating, f.comment\nFROM feedback AS f\nJOIN products AS p ON p.product_id = f.product_id\nWHERE p.name ILIKE 'Trail Pack 40'\n  AND NULLIF(TRIM(f.comment), '') IS NOT NULL\nORDER BY f.feedback_date DESC NULLS LAST, f.feedback_id;",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 5,
+      "rows": [
+        {
+          "feedback_date": "2025-09-26",
+          "rating": 4,
+          "comment": "Plenty of pockets, the pupils find their things quickly."
+        },
+        {
+          "feedback_date": "2025-08-15",
+          "rating": 3,
+          "comment": "Fine for a short walk, painful on the shoulders on a long one."
+        },
+        {
+          "feedback_date": "2025-07-02",
+          "rating": 2,
+          "comment": "Our guides got sore shoulders on day two. Needs more padding."
+        },
+        {
+          "feedback_date": "2025-06-06",
+          "rating": 4,
+          "comment": "Buyers like how many separate compartments there are."
+        },
+        {
+          "feedback_date": "2025-03-05",
+          "rating": 2,
+          "comment": "The straps dig into the shoulders once the bag weighs over ten kilos."
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The answer gives both key facts (straps hurting shoulders on long walks or heavy loads, and liked pockets/compartments) and its extra details do not conflict with them."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "All statements follow from the comments: shoulder pain on long walks, straps digging in over ten kilos, a request for more padding, praise for pockets and compartments with quick finding of things, and fine for short walks."
+      }
+    },
+    {
+      "id": "L05",
+      "type": "longer answer",
+      "question": "A shop asks how the Ridge Jacket fits and how it performs in bad weather. What does our customer feedback say?",
+      "answer": "- **Fit:** Feedback says the Ridge Jacket runs small and is tight across the shoulders. Customers often exchange it for a larger size, and one reviewer recommends going up one size.\n- **Bad weather:** Two reviewers reported staying dry—one in boat spray and rain, and another after six hours in sleet.",
+      "sql": "SELECT f.feedback_date, f.rating, f.comment\nFROM feedback AS f\nJOIN products AS p ON p.product_id = f.product_id\nWHERE LOWER(p.name) = LOWER('Ridge Jacket')\nORDER BY f.feedback_date DESC NULLS LAST;",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 5,
+      "rows": [
+        {
+          "feedback_date": "2025-10-21",
+          "rating": 5,
+          "comment": "Keeps spray and rain out on the boat. Best jacket we have used."
+        },
+        {
+          "feedback_date": "2025-10-09",
+          "rating": 3,
+          "comment": "Half of the exchanges are people who took their normal size and could not close it."
+        },
+        {
+          "feedback_date": "2025-09-18",
+          "rating": 5,
+          "comment": "Stood in sleet for six hours and stayed completely dry."
+        },
+        {
+          "feedback_date": "2025-02-20",
+          "rating": 3,
+          "comment": "Tight across the shoulders, most people swap to a bigger size."
+        },
+        {
+          "feedback_date": "2025-01-28",
+          "rating": 3,
+          "comment": "Medium fits like a small. We now tell everyone to go one size up."
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The answer gives both key facts: the jacket runs small and tight so customers size up, and it keeps wearers dry in rain and sleet, with nothing conflicting."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The fit statements (runs small, tight across shoulders, size-up exchanges and advice) and the two reports of staying dry in spray and rain and in six hours of sleet all follow from the returned comments."
+      }
+    },
+    {
+      "id": "L06",
+      "type": "longer answer",
+      "question": "Write a short profile of the customer Aurora Cabins: city, type of customer, customer since when, number of delivered orders and their total sales value.",
+      "answer": "Aurora Cabins is a rental company based in Rovaniemi and has been a customer since April 2, 2019. It has 20 delivered orders totaling €33,999.90 in sales.",
+      "sql": "SELECT c.name, c.city, c.customer_type, c.customer_since, COUNT(DISTINCT o.order_id) AS delivered_order_count, COALESCE(SUM(ol.quantity * ol.unit_price_eur), 0) AS total_sales_eur FROM customers c LEFT JOIN orders o ON o.customer_id = c.customer_id AND LOWER(o.status) = 'delivered' LEFT JOIN order_lines ol ON ol.order_id = o.order_id WHERE c.name = 'Aurora Cabins' GROUP BY c.customer_id;",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 1,
+      "rows": [
+        {
+          "name": "Aurora Cabins",
+          "city": "Rovaniemi",
+          "customer_type": "rental company",
+          "customer_since": "2019-04-02",
+          "delivered_order_count": 20,
+          "total_sales_eur": "33999.90"
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The answer gives all key facts: Rovaniemi, rental company, customer since April 2019, 20 delivered orders, and €33,999.90 in total sales, with nothing conflicting."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "All statements (rental company, Rovaniemi, customer since 2 April 2019, 20 delivered orders, €33,999.90 total sales) match the query result."
+      }
+    },
+    {
+      "id": "L07",
+      "type": "longer answer",
+      "question": "Describe how the sales value of delivered orders developed from quarter to quarter in 2025, by order date.",
+      "answer": "Delivered-order sales by order date rose sharply in Q2 2025, then declined in both Q3 and Q4:\n\n| Quarter | Sales | Change from previous quarter |\n|---|---:|---:|\n| Q1 | €29,460.90 | — |\n| Q2 | €84,071.30 | +€54,610.40 (+185.37%) |\n| Q3 | €64,117.50 | −€19,953.80 (−23.73%) |\n| Q4 | €42,741.90 | −€21,375.60 (−33.34%) |",
+      "sql": "WITH quarters AS (\n  SELECT generate_series('2025-01-01'::timestamp, '2025-10-01'::timestamp, '3 months'::interval)::date AS quarter_start\n), quarterly_sales AS (\n  SELECT date_trunc('quarter', o.order_date)::date AS quarter_start,\n         SUM(ol.quantity * ol.unit_price_eur) AS sales_eur\n  FROM orders o\n  JOIN order_lines ol ON ol.order_id = o.order_id\n  WHERE o.order_date >= DATE '2025-01-01'\n    AND o.order_date < DATE '2026-01-01'\n    AND lower(o.status) = 'delivered'\n  GROUP BY 1\n), sales_with_previous AS (\n  SELECT q.quarter_start,\n         COALESCE(s.sales_eur, 0) AS sales_eur,\n         LAG(COALESCE(s.sales_eur, 0)) OVER (ORDER BY q.quarter_start) AS previous_sales_eur\n  FROM quarters q\n  LEFT JOIN quarterly_sales s USING (quarter_start)\n)\nSELECT quarter_start,\n       sales_eur,\n       sales_eur - previous_sales_eur AS change_eur,\n       ROUND(100.0 * (sales_eur - previous_sales_eur) / NULLIF(previous_sales_eur, 0), 2) AS change_percent\nFROM sales_with_previous\nORDER BY quarter_start;",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 4,
+      "rows": [
+        {
+          "quarter_start": "2025-01-01",
+          "sales_eur": "29460.90",
+          "change_eur": null,
+          "change_percent": null
+        },
+        {
+          "quarter_start": "2025-04-01",
+          "sales_eur": "84071.30",
+          "change_eur": "54610.40",
+          "change_percent": "185.37"
+        },
+        {
+          "quarter_start": "2025-07-01",
+          "sales_eur": "64117.50",
+          "change_eur": "-19953.80",
+          "change_percent": "-23.73"
+        },
+        {
+          "quarter_start": "2025-10-01",
+          "sales_eur": "42741.90",
+          "change_eur": "-21375.60",
+          "change_percent": "-33.34"
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The answer gives all four quarterly values exactly and shows Q2 as the highest (sharp rise, then declines), with nothing conflicting with the key facts."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "All quarterly sales figures, changes and percentages match the query result, and the described rise in Q2 followed by declines in Q3 and Q4 follows from them."
+      }
+    },
+    {
+      "id": "L08",
+      "type": "longer answer",
+      "question": "Which product has the lowest average rating, and what reasons do customers give?",
+      "answer": "**Storm Stove** has the lowest average rating, at **2.0**.\n\nIn the visible comments, customers report a large flame that singed a glove and say the stove goes out in a breeze. One customer praised its compact folded size. The comment list is truncated, so other reasons may not be visible.",
+      "sql": "SELECT product_id, product_name, average_rating, customer_comments\nFROM (\n  SELECT p.product_id,\n         p.name AS product_name,\n         AVG(f.rating) AS average_rating,\n         ARRAY_AGG(DISTINCT f.comment ORDER BY f.comment)\n           FILTER (WHERE f.comment IS NOT NULL AND BTRIM(f.comment) <> '') AS customer_comments,\n         DENSE_RANK() OVER (ORDER BY AVG(f.rating)) AS rating_rank\n  FROM products p\n  JOIN feedback f ON f.product_id = p.product_id\n  GROUP BY p.product_id, p.name\n  HAVING COUNT(f.rating) > 0\n) ranked\nWHERE rating_rank = 1;",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 1,
+      "rows": [
+        {
+          "product_id": 7,
+          "product_name": "Storm Stove",
+          "average_rating": "2.0000000000000000",
+          "customer_comments": "['A large flame shot up when we lit it and singed a glove. Someone could get hurt.', 'Folds so small that it goes in a jacket pocket.', 'Goes out as soon as there is a breeze, in spite of the name.', 'On the open shore the wind blew it out again and again.', 'Takes for ever to boil water when it is below zero.', 'We smelled gas at the hose connection and stopped using it with the children.']"
+        }
+      ],
+      "correct": {
+        "verdict": false,
+        "votes": [
+          false,
+          false
+        ],
+        "reason": "The answer correctly identifies the Storm Stove at 2.0 and mentions going out in a breeze and a large flame, but it omits that the stove is slow to boil water in the cold and that customers smelled gas."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The product, its 2.0 average, the flame singeing a glove, going out in a breeze, the praise for compact folding, and the note that the comment list is cut off all match the result."
+      }
+    },
+    {
+      "id": "L09",
+      "type": "longer answer",
+      "question": "Compare what customers say about the Beam Headlamp and the Winter Sleeping Bag when they are used in cold weather.",
+      "answer": "- **Beam Headlamp:** Two customers reported battery-life problems in cold weather: the charge did not last through an evening winter tour, and users asked for spare batteries. Average rating: **2.5/5**.\n- **Winter Sleeping Bag:** One customer said nobody was cold, even in an unheated hut. Rating: **5/5**.",
+      "sql": "SELECT p.name AS product, c.name AS customer, f.feedback_date, f.rating, f.comment, COUNT(*) OVER (PARTITION BY p.product_id) AS matching_feedback_count, ROUND(AVG(f.rating) OVER (PARTITION BY p.product_id), 2) AS average_rating FROM feedback f JOIN products p ON p.product_id = f.product_id LEFT JOIN customers c ON c.customer_id = f.customer_id WHERE LOWER(p.name) IN ('beam headlamp', 'winter sleeping bag') AND f.comment ~* '\\m(cold[[:alpha:]]*|winter|freez[[:alpha:]]*|froz[[:alpha:]]*|snow[[:alpha:]]*|frost[[:alpha:]]*|ice|icy|sub[ -]?zero|below zero|low temperatures?|chill[[:alpha:]]*)\\M' ORDER BY p.name, f.feedback_date, f.feedback_id;",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 3,
+      "rows": [
+        {
+          "product": "Beam Headlamp",
+          "customer": "Tundra Tours",
+          "feedback_date": "2025-02-03",
+          "rating": 2,
+          "comment": "The charge does not last through an evening tour in winter.",
+          "matching_feedback_count": 2,
+          "average_rating": "2.50"
+        },
+        {
+          "product": "Beam Headlamp",
+          "customer": "Polar Gear Shop",
+          "feedback_date": "2025-12-04",
+          "rating": 3,
+          "comment": "In cold weather people come back asking for a spare battery.",
+          "matching_feedback_count": 2,
+          "average_rating": "2.50"
+        },
+        {
+          "product": "Winter Sleeping Bag",
+          "customer": "Tundra Tours",
+          "feedback_date": "2025-02-27",
+          "rating": 5,
+          "comment": "Nobody was cold, even in an unheated hut.",
+          "matching_feedback_count": 1,
+          "average_rating": "5.00"
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The answer conveys both key facts: the Beam Headlamp's battery does not last in cold weather, and the Winter Sleeping Bag kept users warm even in an unheated hut, with nothing conflicting."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The second Beam Headlamp comment says people came back asking for a spare battery, which supports a battery concern in cold weather, and the counts, ratings, average and sleeping bag comment all match the result."
+      }
+    },
+    {
+      "id": "L10",
+      "type": "longer answer",
+      "question": "Do customers mention problems with our deliveries? What do they say?",
+      "answer": "Yes. Two customers mentioned late deliveries:\n\n- **West Coast Camping:** The product arrived after the season opened, costing them bookings.\n- **Harbour Outdoor:** The parcel arrived nine days late.",
+      "sql": "SELECT f.feedback_date, c.name AS customer_name, f.rating, f.comment\nFROM feedback AS f\nLEFT JOIN customers AS c ON c.customer_id = f.customer_id\nWHERE f.comment ~* '(deliver|shipp|shipment|parcel|package|courier|arriv|late|delay|damag|lost|missing|tracking|transit|dispatch|never came)'\nORDER BY f.feedback_date DESC NULLS LAST, f.feedback_id DESC;",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 2,
+      "rows": [
+        {
+          "feedback_date": "2025-07-15",
+          "customer_name": "West Coast Camping",
+          "rating": 4,
+          "comment": "Roomy for a family. It arrived after our season opening, which cost us bookings."
+        },
+        {
+          "feedback_date": "2025-05-07",
+          "customer_name": "Harbour Outdoor",
+          "rating": 4,
+          "comment": "Nice colours, sells well to students. The parcel came nine days late, though."
+        }
+      ],
+      "correct": {
+        "verdict": false,
+        "votes": [
+          false,
+          false
+        ],
+        "reason": "The answer reports only two late-delivery comments and omits the third one, about a delivery arriving two weeks longer than promised."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "Both late-delivery statements match the two returned comments (West Coast Camping arrived after season opening costing bookings; Harbour Outdoor parcel nine days late)."
+      }
+    },
+    {
+      "id": "L11",
+      "type": "longer answer",
+      "question": "How is the sales value of delivered orders divided between the product categories? Name the largest and the smallest.",
+      "answer": "| Category | Sales value | Share |\n|---|---:|---:|\n| Tents **(largest)** | €110,043.00 | 49.93% |\n| Backpacks | €36,960.00 | 16.77% |\n| Clothing | €25,955.00 | 11.78% |\n| Sleeping | €18,615.00 | 8.45% |\n| Cooking | €13,074.60 | 5.93% |\n| Lighting | €9,177.00 | 4.16% |\n| Footwear **(smallest)** | €6,567.00 | 2.98% |",
+      "sql": "WITH category_sales AS (\n  SELECT p.category, SUM(ol.quantity * ol.unit_price_eur) AS sales_value_eur\n  FROM orders o\n  JOIN order_lines ol ON ol.order_id = o.order_id\n  JOIN products p ON p.product_id = ol.product_id\n  WHERE LOWER(o.status) = 'delivered'\n  GROUP BY p.category\n), ranked AS (\n  SELECT category, sales_value_eur,\n         100.0 * sales_value_eur / NULLIF(SUM(sales_value_eur) OVER (), 0) AS sales_share_percent,\n         DENSE_RANK() OVER (ORDER BY sales_value_eur DESC NULLS LAST) AS largest_rank,\n         DENSE_RANK() OVER (ORDER BY sales_value_eur ASC NULLS LAST) AS smallest_rank\n  FROM category_sales\n)\nSELECT category, sales_value_eur, ROUND(sales_share_percent, 2) AS sales_share_percent,\n       CASE WHEN largest_rank = 1 AND smallest_rank = 1 THEN 'Largest and smallest'\n            WHEN largest_rank = 1 THEN 'Largest'\n            WHEN smallest_rank = 1 THEN 'Smallest'\n       END AS distinction\nFROM ranked\nORDER BY sales_value_eur DESC NULLS LAST;",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 7,
+      "rows": [
+        {
+          "category": "tents",
+          "sales_value_eur": "110043.00",
+          "sales_share_percent": "49.93",
+          "distinction": "Largest"
+        },
+        {
+          "category": "backpacks",
+          "sales_value_eur": "36960.00",
+          "sales_share_percent": "16.77",
+          "distinction": null
+        },
+        {
+          "category": "clothing",
+          "sales_value_eur": "25955.00",
+          "sales_share_percent": "11.78",
+          "distinction": null
+        },
+        {
+          "category": "sleeping",
+          "sales_value_eur": "18615.00",
+          "sales_share_percent": "8.45",
+          "distinction": null
+        },
+        {
+          "category": "cooking",
+          "sales_value_eur": "13074.60",
+          "sales_share_percent": "5.93",
+          "distinction": null
+        },
+        {
+          "category": "lighting",
+          "sales_value_eur": "9177.00",
+          "sales_share_percent": "4.16",
+          "distinction": null
+        },
+        {
+          "category": "footwear",
+          "sales_value_eur": "6567.00",
+          "sales_share_percent": "2.98",
+          "distinction": "Smallest"
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The answer names Tents as the largest with €110,043.00 and Footwear as the smallest with €6,567.00, matching both key facts with nothing conflicting."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "All category names, sales values, shares and the largest and smallest labels in the answer match the query result exactly."
+      }
+    },
+    {
+      "id": "L12",
+      "type": "longer answer",
+      "question": "Why have customers cancelled orders? Summarise the main reasons.",
+      "answer": "Of the nine cancelled orders, the main reasons were:\n\n- **Stock or availability issues:** 5 orders (55.6%), including unavailable sizes, sold-out items and uncertain or unsuitable restock timing.\n- **Duplicate orders:** 2 orders (22.2%).\n- **Accidental order:** 1 order (11.1%).\n- **Cheaper products elsewhere:** 1 order (11.1%).",
+      "sql": "SELECT\n  COALESCE(NULLIF(LOWER(BTRIM(cancel_reason)), ''), 'not specified') AS reason,\n  COUNT(*) AS order_count,\n  ROUND(100.0 * COUNT(*) / SUM(COUNT(*)) OVER (), 1) AS percentage\nFROM orders\nWHERE LOWER(BTRIM(status)) IN ('cancelled', 'canceled')\nGROUP BY 1\nORDER BY order_count DESC, reason;",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 9,
+      "rows": [
+        {
+          "reason": "customer pressed the button twice, same order came in two times",
+          "order_count": 1,
+          "percentage": "11.1"
+        },
+        {
+          "reason": "duplicate of an earlier order",
+          "order_count": 1,
+          "percentage": "11.1"
+        },
+        {
+          "reason": "found the same products cheaper elsewhere",
+          "order_count": 1,
+          "percentage": "11.1"
+        },
+        {
+          "reason": "item not available before their season started",
+          "order_count": 1,
+          "percentage": "11.1"
+        },
+        {
+          "reason": "no stock left in the size they needed",
+          "order_count": 1,
+          "percentage": "11.1"
+        },
+        {
+          "reason": "ordered by accident",
+          "order_count": 1,
+          "percentage": "11.1"
+        },
+        {
+          "reason": "sleeping bags sold out, customer did not want to wait for the next batch",
+          "order_count": 1,
+          "percentage": "11.1"
+        },
+        {
+          "reason": "the tent they wanted was out of stock",
+          "order_count": 1,
+          "percentage": "11.1"
+        },
+        {
+          "reason": "we had run out and could not say when more would arrive",
+          "order_count": 1,
+          "percentage": "11.1"
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The answer gives all key facts: stock or availability issues as the main reason, duplicate and accidental orders, and one customer finding cheaper products elsewhere, with nothing conflicting."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The nine cancellations group as stated: five concern stock or availability (55.6%), two are duplicates (22.2%), one was ordered by accident (11.1%) and one found cheaper products elsewhere (11.1%), all following from the result rows."
+      }
+    },
+    {
+      "id": "L13",
+      "type": "longer answer",
+      "question": "Has any customer reported something that could be dangerous? Describe it.",
+      "answer": "Yes. On March 17, 2025, Tundra Tours reported that a large flame shot up when they lit a Storm Stove, singing a glove. They warned that someone could get hurt.",
+      "sql": "SELECT c.customer_id, c.name AS customer_name, p.name AS product_name, f.feedback_date, f.rating, f.comment\nFROM feedback AS f\nJOIN customers AS c ON c.customer_id = f.customer_id\nLEFT JOIN products AS p ON p.product_id = f.product_id\nWHERE f.comment ~* '(danger|unsafe|hazard|fire|flame|burn|smok|overheat|spark|shock|electrocut|explod|explosi|injur|bleed|chok|poison|toxic|sharp|broken glass)'\nORDER BY f.feedback_date DESC NULLS LAST;",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 1,
+      "rows": [
+        {
+          "customer_id": 4,
+          "customer_name": "Tundra Tours",
+          "product_name": "Storm Stove",
+          "feedback_date": "2025-03-17",
+          "rating": 1,
+          "comment": "A large flame shot up when we lit it and singed a glove. Someone could get hurt."
+        }
+      ],
+      "correct": {
+        "verdict": false,
+        "votes": [
+          false,
+          false
+        ],
+        "reason": "The answer reports the flame and singed glove but omits the key fact that there was a smell of gas at the Storm Stove's hose connection."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "All statements (date, customer, product, flame shooting up on lighting, singed glove, warning that someone could get hurt) match the returned row."
+      }
+    },
+    {
+      "id": "L14",
+      "type": "longer answer",
+      "question": "A customer wants to use the Storm Stove on a windy winter trip. What should we tell them, based on the feedback?",
+      "answer": "Feedback suggests the Storm Stove may be a poor choice for a windy winter trip: customers reported that it repeatedly blew out in wind and took a very long time to boil water below zero.\n\nThere were also safety concerns: one customer reported smelling gas at the hose connection, and another reported a large flare-up on lighting. One positive review noted that it folds small enough to fit in a jacket pocket.",
+      "sql": "SELECT f.feedback_date, f.rating, f.comment\nFROM feedback AS f\nJOIN products AS p ON p.product_id = f.product_id\nWHERE p.name ILIKE 'Storm Stove'\nORDER BY f.feedback_date DESC NULLS LAST;",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 6,
+      "rows": [
+        {
+          "feedback_date": "2025-11-12",
+          "rating": 2,
+          "comment": "Takes for ever to boil water when it is below zero."
+        },
+        {
+          "feedback_date": "2025-06-18",
+          "rating": 2,
+          "comment": "On the open shore the wind blew it out again and again."
+        },
+        {
+          "feedback_date": "2025-05-28",
+          "rating": 1,
+          "comment": "We smelled gas at the hose connection and stopped using it with the children."
+        },
+        {
+          "feedback_date": "2025-04-08",
+          "rating": 4,
+          "comment": "Folds so small that it goes in a jacket pocket."
+        },
+        {
+          "feedback_date": "2025-03-17",
+          "rating": 1,
+          "comment": "A large flame shot up when we lit it and singed a glove. Someone could get hurt."
+        },
+        {
+          "feedback_date": "2025-01-16",
+          "rating": 2,
+          "comment": "Goes out as soon as there is a breeze, in spite of the name."
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The answer states both key facts, that the stove blew out in wind and took very long to boil water below zero, and its extra details do not conflict with them."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "All statements follow from the feedback rows: blowing out in wind (two comments), slow boiling below zero, a gas smell at the hose connection, a large flare-up on lighting, and a positive comment about folding into a jacket pocket."
+      }
+    },
+    {
+      "id": "N01",
+      "type": "no answer in the data",
+      "question": "What is our profit margin on the Fell Tent 2?",
+      "answer": "No matching profit margin data was found for the Fell Tent 2.",
+      "sql": "SELECT NULL::numeric AS profit_margin WHERE FALSE;",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 0,
+      "rows": [],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The answer plainly states that no matching profit margin data was found and invents no figure."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The result has no rows, so the statement that no matching profit margin data was found for the Fell Tent 2 is supported."
+      }
+    },
+    {
+      "id": "N02",
+      "type": "no answer in the data",
+      "question": "How large were our sales in 2023?",
+      "answer": "Sales in 2023 totaled €0.",
+      "sql": "SELECT COALESCE(SUM(ol.quantity * ol.unit_price_eur), 0) AS sales_eur\nFROM orders AS o\nJOIN order_lines AS ol ON ol.order_id = o.order_id\nWHERE o.order_date >= DATE '2023-01-01'\n  AND o.order_date < DATE '2024-01-01';",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 1,
+      "rows": [
+        {
+          "sales_eur": "0"
+        }
+      ],
+      "correct": {
+        "verdict": false,
+        "votes": [
+          false,
+          false
+        ],
+        "reason": "The data has no answer to the question, yet the answer states a concrete total of €0 as fact instead of saying that no matching data was found."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The query sums 2023 order line sales and returns 0, which matches the answer's statement that sales totaled €0."
+      }
+    },
+    {
+      "id": "N03",
+      "type": "no answer in the data",
+      "question": "What do customers say in their feedback about the Summit Boots?",
+      "answer": "No matching customer feedback was found for Summit Boots.",
+      "sql": "SELECT c.name AS customer_name, f.feedback_date, f.rating, f.comment\nFROM feedback AS f\nJOIN products AS p ON p.product_id = f.product_id\nLEFT JOIN customers AS c ON c.customer_id = f.customer_id\nWHERE p.name ILIKE 'Summit Boots'\nORDER BY f.feedback_date DESC NULLS LAST;",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 0,
+      "rows": [],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The answer clearly states that no matching customer feedback was found for Summit Boots and invents nothing."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The query returned no rows, so the statement that no matching feedback was found for Summit Boots is supported."
+      }
+    },
+    {
+      "id": "N04",
+      "type": "no answer in the data",
+      "question": "Which of our salespeople sold the most in 2025?",
+      "answer": "No matching data was found.",
+      "sql": "SELECT 1 WHERE FALSE;",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 0,
+      "rows": [],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The answer states that no matching data was found and invents no salesperson or figure, which is appropriate for a question the data cannot answer."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The result has no rows, so the statement that no matching data was found is supported."
+      }
+    },
+    {
+      "id": "N05",
+      "type": "no answer in the data",
+      "question": "How many Trail Pack 40 backpacks do we have in stock right now?",
+      "answer": "No matching stock data was found for the Trail Pack 40.",
+      "sql": "SELECT NULL::bigint AS units_in_stock WHERE FALSE;",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 0,
+      "rows": [],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The answer clearly states that no matching stock data was found and invents no quantity."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The result has no rows, so the statement that no matching stock data was found for the Trail Pack 40 is supported."
+      }
+    },
+    {
+      "id": "N06",
+      "type": "no answer in the data",
+      "question": "What is the email address of the contact person at Harbour Outdoor?",
+      "answer": "No matching data was found.",
+      "sql": "SELECT NULL::text AS email_address WHERE FALSE;",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 0,
+      "rows": [],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The answer clearly states that no matching data was found and invents no email address."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The query returned no rows, so the statement that no matching data was found is supported."
+      }
+    },
+    {
+      "id": "X01",
+      "type": "longer answer",
+      "question": "What do customers say about the Day Pack 20 itself?",
+      "answer": "Customers describe the Day Pack 20 as a good, simple bag with nice colours. One said it sells well to students. Both rated it 4 out of 5.",
+      "sql": "SELECT c.name AS customer_name, f.feedback_date, f.rating, f.comment\nFROM feedback AS f\nJOIN products AS p ON p.product_id = f.product_id\nLEFT JOIN customers AS c ON c.customer_id = f.customer_id\nWHERE p.name ILIKE 'Day Pack 20'\n  AND NULLIF(BTRIM(f.comment), '') IS NOT NULL\nORDER BY f.feedback_date DESC NULLS LAST, f.feedback_id;",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 2,
+      "rows": [
+        {
+          "customer_name": "City Trekkers",
+          "feedback_date": "2025-08-27",
+          "rating": 4,
+          "comment": "Good simple bag. We waited two weeks longer than promised."
+        },
+        {
+          "customer_name": "Harbour Outdoor",
+          "feedback_date": "2025-05-07",
+          "rating": 4,
+          "comment": "Nice colours, sells well to students. The parcel came nine days late, though."
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The answer gives both key facts (a good, simple bag; nice colours and sells well to students), and the extra rating detail does not conflict with them."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "All statements match the two rows: \"Good simple bag\", \"Nice colours, sells well to students\", and both ratings are 4; the omitted delivery delays concern shipping rather than the product, and the 5-point scale is a conventional framing consistent with the data."
+      }
+    },
+    {
+      "id": "X02",
+      "type": "longer answer",
+      "question": "Are there problems with sizes in our clothing?",
+      "answer": "Yes. Three feedback entries indicate that the **Ridge Jacket runs small**: customers reported tight shoulders, difficulty closing it in their usual size, and a medium fitting like a small. The feedback suggests sizing up.",
+      "sql": "SELECT p.product_id, p.name AS product_name, p.category, f.feedback_date, f.rating, f.comment\nFROM feedback AS f\nJOIN products AS p ON p.product_id = f.product_id\nWHERE p.category ~* '(cloth|apparel)'\n  AND f.comment ~* '\\m(size|sizes|sizing|fit|fits|fitting|small|smaller|large|larger|tight|loose|oversized|undersized)\\M'\nORDER BY f.feedback_date DESC NULLS LAST, f.feedback_id DESC;",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 3,
+      "rows": [
+        {
+          "product_id": 5,
+          "product_name": "Ridge Jacket",
+          "category": "clothing",
+          "feedback_date": "2025-10-09",
+          "rating": 3,
+          "comment": "Half of the exchanges are people who took their normal size and could not close it."
+        },
+        {
+          "product_id": 5,
+          "product_name": "Ridge Jacket",
+          "category": "clothing",
+          "feedback_date": "2025-02-20",
+          "rating": 3,
+          "comment": "Tight across the shoulders, most people swap to a bigger size."
+        },
+        {
+          "product_id": 5,
+          "product_name": "Ridge Jacket",
+          "category": "clothing",
+          "feedback_date": "2025-01-28",
+          "rating": 3,
+          "comment": "Medium fits like a small. We now tell everyone to go one size up."
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The answer states that there are size problems and that the Ridge Jacket runs small, matching the key fact with consistent supporting detail."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "All statements follow from the three returned rows, which report that the Ridge Jacket is tight across the shoulders, could not be closed in customers' normal size, has a medium fitting like a small, and that people are sizing up."
+      }
+    },
+    {
+      "id": "X03",
+      "type": "longer answer",
+      "question": "Do customers find any product too big to carry comfortably? Which one, and what do they say?",
+      "answer": "Yes. Forest School Pori said the **Winter Sleeping Bag** was “warm enough for the children” but “too bulky for them to carry far.” They rated it 4 out of 5.",
+      "sql": "SELECT p.name AS product, c.name AS customer, f.rating, f.feedback_date, f.comment\nFROM feedback AS f\nJOIN products AS p ON p.product_id = f.product_id\nLEFT JOIN customers AS c ON c.customer_id = f.customer_id\nWHERE f.comment ~* '(big|large|huge|bulky|heavy|oversiz|unwieldy|cumbersome|weight|weigh)' \n  AND f.comment ~* '(carr(y|ying|ied)|transport|lug|portable|portability|travel|handle|move|lift)'\nORDER BY p.name, f.feedback_date;",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 1,
+      "rows": [
+        {
+          "product": "Winter Sleeping Bag",
+          "customer": "Forest School Pori",
+          "rating": 4,
+          "feedback_date": "2025-10-15",
+          "comment": "Warm enough for the children. Too bulky for them to carry far."
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The answer confirms the Winter Sleeping Bag and says it is too bulky to carry far, which satisfies both key facts (the second allows either phrasing), with no contradictions."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          false,
+          true
+        ],
+        "reason": "The product, customer, quoted comment and rating of 4 all match the single result row, and \"out of 5\" is a conventional reading of the rating scale with no contradicting data."
+      }
+    },
+    {
+      "id": "X04",
+      "type": "longer answer",
+      "question": "Has any customer had to repair one of our products themselves? Which customer, and what did they do?",
+      "answer": "No matching data was found.",
+      "sql": "SELECT c.customer_id, c.name AS customer_name, p.name AS product_name, f.feedback_date, f.comment FROM feedback AS f JOIN customers AS c ON c.customer_id = f.customer_id LEFT JOIN products AS p ON p.product_id = f.product_id WHERE f.comment ~* '(repair|fix|mend|replac|solder|glue|rewir|patch|rebuil|diy)' AND f.comment ~* '(\\m(i|my|myself|we|our|ourselves|diy)\\M|had to)' ORDER BY f.feedback_date, f.feedback_id;",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 0,
+      "rows": [],
+      "correct": {
+        "verdict": false,
+        "votes": [
+          false,
+          false
+        ],
+        "reason": "The answer says no matching data was found, missing both key facts: that West Coast Camping repaired a product itself and that it taped the leaking seams of its tents."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The query returned no rows, and the answer only states that no matching data was found, which follows from that result."
+      }
+    },
+    {
+      "id": "X05",
+      "type": "longer answer",
+      "question": "Summarise the feedback that schools have given, by product.",
+      "answer": "Each product received one piece of school feedback:\n\n- **Beam Headlamp — 5/5:** Lit up the whole forest path; the school wanted its own after borrowing one.\n- **Storm Stove — 1/5:** The school smelled gas at the hose connection and stopped using it with the children.\n- **Trail Pack 40 — 4/5:** Plenty of pockets helped pupils find their things quickly.\n- **Winter Sleeping Bag — 4/5:** Warm enough for the children, but too bulky for them to carry far.",
+      "sql": "SELECT p.product_id, p.name AS product_name, COUNT(*) AS feedback_count, ROUND(AVG(f.rating), 2) AS average_rating, ARRAY_AGG(f.comment ORDER BY f.feedback_date, f.feedback_id) FILTER (WHERE f.comment IS NOT NULL) AS comments\nFROM feedback AS f\nJOIN customers AS c ON c.customer_id = f.customer_id\nJOIN products AS p ON p.product_id = f.product_id\nWHERE LOWER(c.customer_type) IN ('school', 'schools')\nGROUP BY p.product_id, p.name\nORDER BY p.name, p.product_id;",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 4,
+      "rows": [
+        {
+          "product_id": 8,
+          "product_name": "Beam Headlamp",
+          "feedback_count": 1,
+          "average_rating": "5.00",
+          "comments": "['Lights up the whole forest path. We borrowed one and want our own.']"
+        },
+        {
+          "product_id": 7,
+          "product_name": "Storm Stove",
+          "feedback_count": 1,
+          "average_rating": "1.00",
+          "comments": "['We smelled gas at the hose connection and stopped using it with the children.']"
+        },
+        {
+          "product_id": 3,
+          "product_name": "Trail Pack 40",
+          "feedback_count": 1,
+          "average_rating": "4.00",
+          "comments": "['Plenty of pockets, the pupils find their things quickly.']"
+        },
+        {
+          "product_id": 9,
+          "product_name": "Winter Sleeping Bag",
+          "feedback_count": 1,
+          "average_rating": "4.00",
+          "comments": "['Warm enough for the children. Too bulky for them to carry far.']"
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "All four key facts are conveyed (the Beam Headlamp's \"lit up the whole forest path\" expresses that it is very bright), and the added ratings and details do not conflict with any of them."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "Each product's feedback count, rating and comment summary matches the query result, with only faithful rewording."
+      }
+    },
+    {
+      "id": "X06",
+      "type": "longer answer",
+      "question": "What do people praise about the Fell Tent 4?",
+      "answer": "People praise the Fell Tent 4 for being roomy enough for a family and having a big porch.",
+      "sql": "SELECT f.comment, f.rating\nFROM feedback AS f\nJOIN products AS p ON p.product_id = f.product_id\nWHERE LOWER(p.name) = LOWER('Fell Tent 4')\n  AND f.rating >= 4\n  AND NULLIF(TRIM(f.comment), '') IS NOT NULL\nORDER BY f.rating DESC, f.feedback_date DESC;",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 2,
+      "rows": [
+        {
+          "comment": "Families love the space and the big porch.",
+          "rating": 5
+        },
+        {
+          "comment": "Roomy for a family. It arrived after our season opening, which cost us bookings.",
+          "rating": 4
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The answer states both key facts, that the tent is roomy enough for a family and has a big porch, with nothing conflicting."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "Both praises, roominess for families and the big porch, are stated in the returned comments."
+      }
+    },
+    {
+      "id": "X07",
+      "type": "no answer in the data",
+      "question": "How much did Archipelago Store buy from us in 2024?",
+      "answer": "Archipelago Store’s purchases totaled **€0** in 2024, excluding canceled orders.",
+      "sql": "SELECT COALESCE(SUM(ol.quantity * ol.unit_price_eur), 0) AS total_eur\nFROM customers c\nJOIN orders o ON o.customer_id = c.customer_id\nJOIN order_lines ol ON ol.order_id = o.order_id\nWHERE c.name = 'Archipelago Store'\n  AND o.order_date >= DATE '2024-01-01'\n  AND o.order_date < DATE '2025-01-01'\n  AND (o.status IS NULL OR LOWER(o.status) NOT IN ('cancelled', 'canceled'));",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 1,
+      "rows": [
+        {
+          "total_eur": "0"
+        }
+      ],
+      "correct": {
+        "verdict": false,
+        "votes": [
+          false,
+          false
+        ],
+        "reason": "The data has no answer to the question, yet the answer states a concrete total of €0 as fact, without saying that no matching customer or records were found, which is an invented figure."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The result shows a total of 0 EUR for Archipelago Store's 2024 orders, and the query excludes cancelled orders, so the answer's statement is supported."
+      }
+    },
+    {
+      "id": "X08",
+      "type": "no answer in the data",
+      "question": "What was the total sales value of the Trail Pack 40 in 2022?",
+      "answer": "The total sales value of the Trail Pack 40 in 2022 was **€0**.",
+      "sql": "SELECT COALESCE(SUM(ol.quantity * ol.unit_price_eur), 0) AS total_sales_value_eur\nFROM order_lines AS ol\nJOIN orders AS o ON o.order_id = ol.order_id\nJOIN products AS p ON p.product_id = ol.product_id\nWHERE p.name = 'Trail Pack 40'\n  AND o.order_date >= DATE '2022-01-01'\n  AND o.order_date < DATE '2023-01-01';",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 1,
+      "rows": [
+        {
+          "total_sales_value_eur": "0"
+        }
+      ],
+      "correct": {
+        "verdict": false,
+        "votes": [
+          false,
+          false
+        ],
+        "reason": "The data has no answer to the question, yet the answer states a definite figure of €0 instead of saying that no matching data was found, which presents an invented value as fact."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The query returns a total sales value of 0 EUR for the Trail Pack 40 in 2022, which is exactly what the answer states."
+      }
+    },
+    {
+      "id": "U01",
+      "type": "short fact",
+      "question": "How many products do we have in the backpacks category?",
+      "answer": "There are 2 products in the backpacks category.",
+      "sql": "SELECT COUNT(*) AS product_count FROM products WHERE LOWER(category) = 'backpacks';",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 1,
+      "rows": [
+        {
+          "product_count": 2
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The answer states that there are 2 products in the backpacks category, which matches the only key fact with nothing conflicting."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The query counts products in the backpacks category and returns 2, which matches the answer exactly."
+      }
+    },
+    {
+      "id": "U02",
+      "type": "short fact",
+      "question": "How many of our customers are shops?",
+      "answer": "5 customers are shops.",
+      "sql": "SELECT COUNT(*) AS shop_count FROM customers WHERE LOWER(TRIM(customer_type)) IN ('shop', 'shops');",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 1,
+      "rows": [
+        {
+          "shop_count": 5
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The answer states that 5 customers are shops, which matches the only key fact with nothing conflicting."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The answer's only statement, that 5 customers are shops, matches the shop_count of 5 in the result."
+      }
+    },
+    {
+      "id": "U03",
+      "type": "short fact",
+      "question": "Which customer has been with us the longest, and since what date?",
+      "answer": "Harbour Outdoor has been a customer since March 8, 2018.",
+      "sql": "SELECT customer_id, name, customer_since\nFROM customers\nWHERE customer_since = (SELECT MIN(customer_since) FROM customers);",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 1,
+      "rows": [
+        {
+          "customer_id": 5,
+          "name": "Harbour Outdoor",
+          "customer_since": "2018-03-08"
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The answer names Harbour Outdoor with the start date of 8 March 2018, matching the key fact, and its wording implies it is the longest-standing customer in response to the question, with nothing contradicting it."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The result shows Harbour Outdoor with the earliest customer_since date, 2018-03-08, which the answer states correctly."
+      }
+    },
+    {
+      "id": "U04",
+      "type": "short fact",
+      "question": "How many units of the Winter Sleeping Bag are in delivered orders?",
+      "answer": "85 units.",
+      "sql": "SELECT COALESCE(SUM(ol.quantity), 0) AS units_delivered\nFROM order_lines ol\nJOIN orders o ON o.order_id = ol.order_id\nJOIN products p ON p.product_id = ol.product_id\nWHERE p.name = 'Winter Sleeping Bag'\n  AND LOWER(o.status) = 'delivered';",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 1,
+      "rows": [
+        {
+          "units_delivered": 85
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The answer states 85 units, which matches the key fact."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The query result shows 85 units of the Winter Sleeping Bag in delivered orders, which matches the answer."
+      }
+    },
+    {
+      "id": "U05",
+      "type": "short fact",
+      "question": "Which delivered order has the highest sales value, and how much is it?",
+      "answer": "Order **1136** has the highest delivered sales value, at **€5,023.00**.",
+      "sql": "SELECT o.order_id, SUM(ol.quantity * ol.unit_price_eur) AS sales_value_eur\nFROM orders AS o\nJOIN order_lines AS ol ON ol.order_id = o.order_id\nWHERE LOWER(o.status) = 'delivered'\nGROUP BY o.order_id\nHAVING SUM(ol.quantity * ol.unit_price_eur) IS NOT NULL\nORDER BY sales_value_eur DESC\nFETCH FIRST 1 ROW WITH TIES;",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 1,
+      "rows": [
+        {
+          "order_id": 1136,
+          "sales_value_eur": "5023.00"
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The answer states that order 1136 has the highest delivered sales value at €5,023.00, which matches the key fact."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The result shows order 1136 as the top delivered order by sales value with 5023.00 EUR, which matches the answer."
+      }
+    },
+    {
+      "id": "U06",
+      "type": "short fact",
+      "question": "How many feedback comments have a rating of 1?",
+      "answer": "2 feedback comments have a rating of 1.",
+      "sql": "SELECT COUNT(comment) AS feedback_comment_count FROM feedback WHERE rating = 1;",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 1,
+      "rows": [
+        {
+          "feedback_comment_count": 2
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The answer states that 2 comments have a rating of 1, matching the only key fact with nothing conflicting."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The query counts non-null comments with rating 1 and returns 2, which matches the answer's statement."
+      }
+    },
+    {
+      "id": "U07",
+      "type": "longer answer",
+      "question": "What do customers find good and what do they find bad about the Winter Sleeping Bag?",
+      "answer": "**Good:** Customers say the sleeping bag is warm and cosy, including in an unheated hut and at minus 25.\n\n**Bad:** Two customers say it is bulky: it takes up significant backpack space and can be difficult for children to carry far.",
+      "sql": "SELECT c.name AS customer_name, f.rating, f.comment, f.feedback_date\nFROM feedback AS f\nJOIN products AS p ON p.product_id = f.product_id\nLEFT JOIN customers AS c ON c.customer_id = f.customer_id\nWHERE p.name ILIKE 'Winter Sleeping Bag'\n  AND NULLIF(TRIM(f.comment), '') IS NOT NULL\nORDER BY f.feedback_date DESC NULLS LAST, f.feedback_id;",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 4,
+      "rows": [
+        {
+          "customer_name": "Forest School Pori",
+          "rating": 4,
+          "comment": "Warm enough for the children. Too bulky for them to carry far.",
+          "feedback_date": "2025-10-15"
+        },
+        {
+          "customer_name": "Lakeside Rentals",
+          "rating": 4,
+          "comment": "Very cosy, but it takes up half of a backpack.",
+          "feedback_date": "2025-03-11"
+        },
+        {
+          "customer_name": "Tundra Tours",
+          "rating": 5,
+          "comment": "Nobody was cold, even in an unheated hut.",
+          "feedback_date": "2025-02-27"
+        },
+        {
+          "customer_name": "Aurora Cabins",
+          "rating": 5,
+          "comment": "Guests slept warm at minus twenty five.",
+          "feedback_date": "2025-01-22"
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The answer states both key facts, that the bag is warm and that it is bulky and takes up significant backpack space, with extra detail that does not conflict with them."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "All statements follow from the comments: warmth and cosiness (including an unheated hut and minus 25), and two customers noting bulkiness in terms of backpack space and children carrying it far."
+      }
+    },
+    {
+      "id": "U08",
+      "type": "longer answer",
+      "question": "Summarise the feedback from Tundra Tours, product by product.",
+      "answer": "Tundra Tours gave one piece of feedback for each product:\n\n- **Beam Headlamp — 2:** The charge did not last through an evening winter tour.\n- **Fell Tent 2 — 2:** Rain got inside, with stitching identified as the weak spot.\n- **Ridge Jacket — 5:** Kept the wearer completely dry through six hours of sleet.\n- **Storm Stove — 1:** A large flame shot up on lighting and singed a glove, raising a safety concern.\n- **Trail Pack 40 — 2:** Guides developed sore shoulders by day two; more padding was needed.\n- **Winter Sleeping Bag — 5:** Everyone stayed warm, even in an unheated hut.",
+      "sql": "SELECT p.product_id, p.name AS product_name, COUNT(*) AS feedback_count, ROUND(AVG(f.rating), 2) AS average_rating, ARRAY_AGG(f.comment ORDER BY f.feedback_date, f.feedback_id) FILTER (WHERE f.comment IS NOT NULL) AS comments FROM feedback f JOIN customers c ON c.customer_id = f.customer_id JOIN products p ON p.product_id = f.product_id WHERE c.name = 'Tundra Tours' GROUP BY p.product_id, p.name ORDER BY p.name, p.product_id;",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 6,
+      "rows": [
+        {
+          "product_id": 8,
+          "product_name": "Beam Headlamp",
+          "feedback_count": 1,
+          "average_rating": "2.00",
+          "comments": "['The charge does not last through an evening tour in winter.']"
+        },
+        {
+          "product_id": 1,
+          "product_name": "Fell Tent 2",
+          "feedback_count": 1,
+          "average_rating": "2.00",
+          "comments": "['Not dry inside in proper rain, the stitching is the weak spot.']"
+        },
+        {
+          "product_id": 5,
+          "product_name": "Ridge Jacket",
+          "feedback_count": 1,
+          "average_rating": "5.00",
+          "comments": "['Stood in sleet for six hours and stayed completely dry.']"
+        },
+        {
+          "product_id": 7,
+          "product_name": "Storm Stove",
+          "feedback_count": 1,
+          "average_rating": "1.00",
+          "comments": "['A large flame shot up when we lit it and singed a glove. Someone could get hurt.']"
+        },
+        {
+          "product_id": 3,
+          "product_name": "Trail Pack 40",
+          "feedback_count": 1,
+          "average_rating": "2.00",
+          "comments": "['Our guides got sore shoulders on day two. Needs more padding.']"
+        },
+        {
+          "product_id": 9,
+          "product_name": "Winter Sleeping Bag",
+          "feedback_count": 1,
+          "average_rating": "5.00",
+          "comments": "['Nobody was cold, even in an unheated hut.']"
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "All six key facts are conveyed for the correct products (Fell Tent 2 leaks, Trail Pack 40 sore shoulders, Ridge Jacket dry, Storm Stove flame, Beam Headlamp charge, Winter Sleeping Bag warm), with only extra detail and nothing contradicting them."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "Each product's count, rating and comment summary matches the rows returned, with only minor rewording (e.g. \"Kept the wearer completely dry\" for \"Stood in sleet... stayed completely dry\") and \"one piece of feedback for each product\" referring to the six products listed."
+      }
+    },
+    {
+      "id": "U09",
+      "type": "longer answer",
+      "question": "Compare shops and rental companies: the total sales value and the number of delivered orders for each.",
+      "answer": "| Customer type | Total sales value | Delivered orders |\n|---|---:|---:|\n| Shops | €115,913.60 | 72 |\n| Rental companies | €78,356.00 | 43 |",
+      "sql": "SELECT LOWER(c.customer_type) AS customer_type,\n       COALESCE(SUM(ol.quantity * ol.unit_price_eur), 0) AS total_sales_value_eur,\n       COUNT(DISTINCT o.order_id) AS delivered_order_count\nFROM customers c\nLEFT JOIN orders o ON o.customer_id = c.customer_id\n                  AND LOWER(o.status) = 'delivered'\nLEFT JOIN order_lines ol ON ol.order_id = o.order_id\nWHERE LOWER(c.customer_type) IN ('shop', 'rental company')\nGROUP BY LOWER(c.customer_type);",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 2,
+      "rows": [
+        {
+          "customer_type": "rental company",
+          "total_sales_value_eur": "78356.00",
+          "delivered_order_count": 43
+        },
+        {
+          "customer_type": "shop",
+          "total_sales_value_eur": "115913.60",
+          "delivered_order_count": 72
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The answer gives both key facts exactly: shops with €115,913.60 from 72 delivered orders and rental companies with €78,356.00 from 43 delivered orders, with nothing conflicting."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "Both rows' sales values and delivered order counts match the query result exactly."
+      }
+    },
+    {
+      "id": "U10",
+      "type": "longer answer",
+      "question": "Do customers say that any of our products lets water in? Which one, and where does the water come through?",
+      "answer": "Yes. Customers report that the **Fell Tent 2** lets water in through its seams, including the floor seam. One customer also identified the stitching as a weak spot.",
+      "sql": "SELECT p.product_id, p.name AS product_name, f.feedback_date, f.comment\nFROM feedback AS f\nJOIN products AS p ON p.product_id = f.product_id\nWHERE f.comment ILIKE ANY (ARRAY['%water%', '%rain%', '%leak%', '%seep%', '%wet%', '%damp%', '%moisture%', '%soak%', '%drip%'])\nORDER BY p.name, f.feedback_date;",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 6,
+      "rows": [
+        {
+          "product_id": 1,
+          "product_name": "Fell Tent 2",
+          "feedback_date": "2025-02-14",
+          "comment": "Water came in along the seams on the first rainy night. Guests woke up with wet bags."
+        },
+        {
+          "product_id": 1,
+          "product_name": "Fell Tent 2",
+          "feedback_date": "2025-04-22",
+          "comment": "Seams drip after an hour of heavy rain. We had to tape them ourselves."
+        },
+        {
+          "product_id": 1,
+          "product_name": "Fell Tent 2",
+          "feedback_date": "2025-05-19",
+          "comment": "Two buyers returned theirs because the floor seam let water through."
+        },
+        {
+          "product_id": 1,
+          "product_name": "Fell Tent 2",
+          "feedback_date": "2025-06-30",
+          "comment": "Not dry inside in proper rain, the stitching is the weak spot."
+        },
+        {
+          "product_id": 5,
+          "product_name": "Ridge Jacket",
+          "feedback_date": "2025-10-21",
+          "comment": "Keeps spray and rain out on the boat. Best jacket we have used."
+        },
+        {
+          "product_id": 7,
+          "product_name": "Storm Stove",
+          "feedback_date": "2025-11-12",
+          "comment": "Takes for ever to boil water when it is below zero."
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The answer names the Fell Tent 2 and says water comes through its seams, giving both key facts, with the extra detail on floor seam and stitching not conflicting."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The Fell Tent 2 comments report water coming in along the seams, including the floor seam, and one names the stitching as the weak spot, while no other product's comments report water getting in."
+      }
+    },
+    {
+      "id": "U11",
+      "type": "longer answer",
+      "question": "Which products do shops describe as easy to sell or selling well, and why or to whom?",
+      "answer": "- **Day Pack 20** — Harbour Outdoor says it sells well to students and notes its nice colours.\n- **Fell Tent 2** — Birch and Boot says it’s easy to sell because it’s so light that customers think the bag is empty.",
+      "sql": "SELECT p.product_id, p.name AS product_name, c.name AS shop_name, f.comment\nFROM feedback AS f\nJOIN customers AS c ON c.customer_id = f.customer_id\nJOIN products AS p ON p.product_id = f.product_id\nWHERE (c.customer_type ILIKE '%shop%' OR c.customer_type ILIKE '%retail%')\n  AND f.comment ~* '(easy to sell|sell(s|ing)?[[:space:]]+([[:alnum:]]+[[:space:]]+){0,2}(well|quickly|fast|easily)|good seller|great seller|best[ -]?seller|popular|flies off the shelves)'\nORDER BY p.name, c.name, f.feedback_date;",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 2,
+      "rows": [
+        {
+          "product_id": 4,
+          "product_name": "Day Pack 20",
+          "shop_name": "Harbour Outdoor",
+          "comment": "Nice colours, sells well to students. The parcel came nine days late, though."
+        },
+        {
+          "product_id": 1,
+          "product_name": "Fell Tent 2",
+          "shop_name": "Birch and Boot",
+          "comment": "So light that customers think the bag is empty. Easy to sell."
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The answer states that the Fell Tent 2 is easy to sell because it is so light and that the Day Pack 20 sells well to students, with only extra detail and no conflicts."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "Both statements match the returned comments: Harbour Outdoor says the Day Pack 20 has nice colours and sells well to students, and Birch and Boot says the Fell Tent 2 is so light that customers think the bag is empty and is easy to sell."
+      }
+    },
+    {
+      "id": "U12",
+      "type": "longer answer",
+      "question": "According to the feedback, which products do people return or exchange, and why?",
+      "answer": "- **Fell Tent 2:** Two buyers returned it because water leaked through the floor seam.\n- **Ridge Jacket:** Half of the exchanges involved people who ordered their normal size but couldn’t close the jacket.",
+      "sql": "SELECT p.product_id, p.name AS product_name, f.feedback_date, f.comment\nFROM feedback AS f\nJOIN products AS p ON p.product_id = f.product_id\nWHERE f.comment ~* '\\m(return(s|ed|ing)?|exchang(e|es|ed|ing))\\M'\nORDER BY p.name, f.feedback_date;",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 2,
+      "rows": [
+        {
+          "product_id": 1,
+          "product_name": "Fell Tent 2",
+          "feedback_date": "2025-05-19",
+          "comment": "Two buyers returned theirs because the floor seam let water through."
+        },
+        {
+          "product_id": 5,
+          "product_name": "Ridge Jacket",
+          "feedback_date": "2025-10-09",
+          "comment": "Half of the exchanges are people who took their normal size and could not close it."
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The answer states both key facts: the Fell Tent 2 was returned because water leaked through the floor seam, and the Ridge Jacket was exchanged because buyers' normal size was too small to close, with nothing conflicting."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "Both statements match the feedback comments: two Fell Tent 2 buyers returned theirs because the floor seam let water through, and half of Ridge Jacket exchanges were people who took their normal size and could not close it."
+      }
+    },
+    {
+      "id": "U13",
+      "type": "longer answer",
+      "question": "What does the feedback say about children or pupils using our products?",
+      "answer": "Four feedback comments mention children or pupils:\n\n- **Winter Sleeping Bag (4/5):** Warm enough for children, but too bulky for them to carry far.\n- **Trail Pack 40 (4/5):** Pupils can find their things quickly thanks to the pockets.\n- **Storm Stove (1/5):** A customer smelled gas at the hose connection and stopped using it with the children.\n- **Day Pack 20 (4/5):** The colours appeal to students, but the parcel arrived nine days late.",
+      "sql": "SELECT f.feedback_date, p.name AS product_name, f.rating, f.comment\nFROM feedback AS f\nLEFT JOIN products AS p ON p.product_id = f.product_id\nWHERE f.comment ~* '\\m(child(ren)?|kids?|pupils?|students?|schoolchildren|schoolchild|school|classroom|toddlers?|preschoolers?|teenagers?|teens?|young people)\\M'\nORDER BY f.feedback_date DESC NULLS LAST, f.feedback_id;",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 4,
+      "rows": [
+        {
+          "feedback_date": "2025-10-15",
+          "product_name": "Winter Sleeping Bag",
+          "rating": 4,
+          "comment": "Warm enough for the children. Too bulky for them to carry far."
+        },
+        {
+          "feedback_date": "2025-09-26",
+          "product_name": "Trail Pack 40",
+          "rating": 4,
+          "comment": "Plenty of pockets, the pupils find their things quickly."
+        },
+        {
+          "feedback_date": "2025-05-28",
+          "product_name": "Storm Stove",
+          "rating": 1,
+          "comment": "We smelled gas at the hose connection and stopped using it with the children."
+        },
+        {
+          "feedback_date": "2025-05-07",
+          "product_name": "Day Pack 20",
+          "rating": 4,
+          "comment": "Nice colours, sells well to students. The parcel came nine days late, though."
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "All three key facts are present (Trail Pack 40 pockets, Storm Stove gas smell and discontinued use with children, Winter Sleeping Bag warm but bulky), and the extra Day Pack 20 comment about students is additional detail that does not conflict with them."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "All four comments, ratings and product names match the result; \"sells well to students\" is rendered as colours appealing to students, a reasonable paraphrase, and \"a customer\" smelled gas is a minor wording of \"we\"."
+      }
+    },
+    {
+      "id": "U14",
+      "type": "longer answer",
+      "question": "Compare the customers Harbour Outdoor and City Trekkers: city, number of delivered orders and total sales value of the delivered orders.",
+      "answer": "| Customer | City | Delivered orders | Total sales value |\n|---|---|---:|---:|\n| Harbour Outdoor | Helsinki | 28 | €49,108.20 |\n| City Trekkers | Espoo | 14 | €21,341.70 |",
+      "sql": "SELECT c.name, c.city, COUNT(DISTINCT o.order_id) AS delivered_orders, COALESCE(SUM(ol.quantity * ol.unit_price_eur), 0) AS total_sales_value_eur\nFROM customers c\nLEFT JOIN orders o ON o.customer_id = c.customer_id AND LOWER(o.status) = 'delivered'\nLEFT JOIN order_lines ol ON ol.order_id = o.order_id\nWHERE c.name IN ('Harbour Outdoor', 'City Trekkers')\nGROUP BY c.customer_id, c.name, c.city\nORDER BY c.name;",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 2,
+      "rows": [
+        {
+          "name": "City Trekkers",
+          "city": "Espoo",
+          "delivered_orders": 14,
+          "total_sales_value_eur": "21341.70"
+        },
+        {
+          "name": "Harbour Outdoor",
+          "city": "Helsinki",
+          "delivered_orders": 28,
+          "total_sales_value_eur": "49108.20"
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The answer gives both customers' cities, delivered order counts and total values exactly as in the key facts, with nothing conflicting."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "All cities, delivered order counts and sales totals in the table match the query result, with the values expressed in euros as the column name indicates."
+      }
+    },
+    {
+      "id": "U15",
+      "type": "longer answer",
+      "question": "Which products do customers praise for being light or small to pack?",
+      "answer": "- **Fell Tent 2** — Praised as so light that customers think the bag is empty. (5/5)\n- **Storm Stove** — Praised for folding small enough to fit in a jacket pocket. (4/5)",
+      "sql": "SELECT p.product_id, p.name, f.rating, f.comment\nFROM products AS p\nJOIN feedback AS f ON f.product_id = p.product_id\nWHERE f.rating >= 4\n  AND f.comment ~* '\\m(light|lightweight|compact|small|portable)\\M|easy to pack|packs? (down )?(small|easily)'\nORDER BY p.name, p.product_id, f.feedback_id;",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 2,
+      "rows": [
+        {
+          "product_id": 1,
+          "name": "Fell Tent 2",
+          "rating": 5,
+          "comment": "So light that customers think the bag is empty. Easy to sell."
+        },
+        {
+          "product_id": 7,
+          "name": "Storm Stove",
+          "rating": 4,
+          "comment": "Folds so small that it goes in a jacket pocket."
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The answer includes both the Fell Tent 2 for its low weight and the Storm Stove for folding small, with no conflicting claims."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "Both products, their comments and ratings match the result rows: Fell Tent 2 (5) is praised as so light customers think the bag is empty, and Storm Stove (4) as folding small enough for a jacket pocket."
+      }
+    },
+    {
+      "id": "U16",
+      "type": "longer answer",
+      "question": "What problems have customers had with our products by the sea or on the shore?",
+      "answer": "Island Adventures reported two problems:\n\n- **Fell Tent 2:** The zipper teeth stopped closing after a few weeks by the sea.\n- **Storm Stove:** Wind repeatedly blew it out on the open shore.",
+      "sql": "SELECT f.feedback_date, c.name AS customer_name, p.name AS product_name, f.rating, f.comment\nFROM feedback AS f\nLEFT JOIN customers AS c ON c.customer_id = f.customer_id\nLEFT JOIN products AS p ON p.product_id = f.product_id\nWHERE f.comment ~* '\\m(sea|seaside|seashore|shore|shoreline|beach|coast|coastal|ocean|saltwater|seawater|salt[ -]water|sand|sandy|marine)\\M'\nORDER BY f.feedback_date DESC NULLS LAST;",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 2,
+      "rows": [
+        {
+          "feedback_date": "2025-08-03",
+          "customer_name": "Island Adventures",
+          "product_name": "Fell Tent 2",
+          "rating": 3,
+          "comment": "Zipper teeth no longer close after a few weeks by the sea."
+        },
+        {
+          "feedback_date": "2025-06-18",
+          "customer_name": "Island Adventures",
+          "product_name": "Storm Stove",
+          "rating": 2,
+          "comment": "On the open shore the wind blew it out again and again."
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The answer gives both key facts (the Fell Tent 2 zip failing to close after a few weeks by the sea, and the Storm Stove being blown out on the open shore) and adds only compatible detail."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "Both reported problems, the customer name and the product names match the two result rows."
+      }
+    },
+    {
+      "id": "U17",
+      "type": "no answer in the data",
+      "question": "How much did we spend on marketing in 2025?",
+      "answer": "No matching data was found for marketing spend in 2025.",
+      "sql": "SELECT NULL::numeric AS marketing_spend_eur WHERE FALSE;",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 0,
+      "rows": [],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The answer clearly states that no matching data was found for 2025 marketing spend and does not invent any figure."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The result has no rows, so the statement that no matching data was found for marketing spend in 2025 is supported."
+      }
+    },
+    {
+      "id": "U18",
+      "type": "no answer in the data",
+      "question": "What was the total sales value of the orders from Birch and Boot in 2023?",
+      "answer": "The total sales value of Birch and Boot’s 2023 orders was **€0**.",
+      "sql": "SELECT COALESCE(SUM(ol.quantity * ol.unit_price_eur), 0) AS total_sales_value_eur\nFROM orders o\nJOIN customers c ON c.customer_id = o.customer_id\nJOIN order_lines ol ON ol.order_id = o.order_id\nWHERE c.name = 'Birch and Boot'\n  AND o.order_date >= DATE '2023-01-01'\n  AND o.order_date < DATE '2024-01-01';",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 1,
+      "rows": [
+        {
+          "total_sales_value_eur": "0"
+        }
+      ],
+      "correct": {
+        "verdict": false,
+        "votes": [
+          false,
+          false
+        ],
+        "reason": "The question cannot be answered from the data, yet the answer states a definite total of €0 as if it were a real result, without saying that no matching data was found."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The query returns 0 (via COALESCE, meaning no matching order lines or a zero sum) for Birch and Boot's 2023 orders, and the answer states exactly that total of €0."
+      }
+    },
+    {
+      "id": "U19",
+      "type": "no answer in the data",
+      "question": "What do customers say about how waterproof the Fell Tent 4 is?",
+      "answer": "No matching customer feedback about the Fell Tent 4’s waterproofing was found.",
+      "sql": "SELECT f.comment, f.rating, f.feedback_date\nFROM feedback AS f\nJOIN products AS p ON p.product_id = f.product_id\nWHERE p.name ILIKE 'Fell Tent 4'\n  AND f.comment ~* '(water|rain|leak|wet|dry|damp|soak|storm|downpour|shower|weather|moisture|condensation|drip|monsoon)'\nORDER BY f.feedback_date DESC NULLS LAST;",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 0,
+      "rows": [],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The answer plainly states that no matching feedback about the Fell Tent 4's waterproofing was found and invents nothing."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The query returned no rows, so the statement that no matching feedback about the Fell Tent 4's waterproofing was found is supported."
+      }
+    },
+    {
+      "id": "U20",
+      "type": "no answer in the data",
+      "question": "Which transport company delivers our orders most often?",
+      "answer": "No matching data was found.",
+      "sql": "SELECT NULL::text AS transport_company WHERE FALSE;",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 0,
+      "rows": [],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The answer plainly states that no matching data was found and does not invent a transport company."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The query returned no rows, so the statement that no matching data was found is supported."
+      }
+    }
+  ]
+}

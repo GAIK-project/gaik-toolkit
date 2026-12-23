@@ -1,0 +1,40 @@
+feedback_id,customer_id,product_id,feedback_date,rating,comment
+1,1,8,2025-01-09,2,Dead after one hour outside at minus twenty.
+2,1,7,2025-01-16,2,"Goes out as soon as there is a breeze, in spite of the name."
+3,1,9,2025-01-22,5,Guests slept warm at minus twenty five.
+4,5,5,2025-01-28,3,Medium fits like a small. We now tell everyone to go one size up.
+5,4,8,2025-02-03,2,The charge does not last through an evening tour in winter.
+6,1,1,2025-02-14,2,Water came in along the seams on the first rainy night. Guests woke up with wet bags.
+7,3,5,2025-02-20,3,"Tight across the shoulders, most people swap to a bigger size."
+8,4,9,2025-02-27,5,"Nobody was cold, even in an unheated hut."
+9,5,3,2025-03-05,2,The straps dig into the shoulders once the bag weighs over ten kilos.
+10,2,9,2025-03-11,4,"Very cosy, but it takes up half of a backpack."
+11,4,7,2025-03-17,1,A large flame shot up when we lit it and singed a glove. Someone could get hurt.
+12,6,7,2025-04-08,4,Folds so small that it goes in a jacket pocket.
+13,9,1,2025-04-22,2,Seams drip after an hour of heavy rain. We had to tape them ourselves.
+14,7,1,2025-05-02,5,So light that customers think the bag is empty. Easy to sell.
+15,5,4,2025-05-07,4,"Nice colours, sells well to students. The parcel came nine days late, though."
+16,5,1,2025-05-19,3,Two buyers returned theirs because the floor seam let water through.
+17,11,7,2025-05-28,1,We smelled gas at the hose connection and stopped using it with the children.
+18,7,3,2025-06-06,4,Buyers like how many separate compartments there are.
+19,6,1,2025-06-11,3,The door zip gets stuck halfway almost every time.
+20,8,7,2025-06-18,2,On the open shore the wind blew it out again and again.
+21,4,1,2025-06-30,2,"Not dry inside in proper rain, the stitching is the weak spot."
+22,4,3,2025-07-02,2,Our guides got sore shoulders on day two. Needs more padding.
+23,2,1,2025-07-08,2,Zip came apart on three of our ten tents during the summer.
+24,9,2,2025-07-15,4,"Roomy for a family. It arrived after our season opening, which cost us bookings."
+25,3,1,2025-07-21,4,"Weighs next to nothing and is up in five minutes, even alone."
+26,8,1,2025-08-03,3,Zipper teeth no longer close after a few weeks by the sea.
+27,6,3,2025-08-15,3,"Fine for a short walk, painful on the shoulders on a long one."
+28,2,2,2025-08-19,5,Families love the space and the big porch.
+29,6,4,2025-08-27,4,Good simple bag. We waited two weeks longer than promised.
+30,10,1,2025-09-12,4,Beginners manage to pitch it without reading the instructions.
+31,4,5,2025-09-18,5,Stood in sleet for six hours and stayed completely dry.
+32,11,3,2025-09-26,4,"Plenty of pockets, the pupils find their things quickly."
+33,7,5,2025-10-09,3,Half of the exchanges are people who took their normal size and could not close it.
+34,11,9,2025-10-15,4,Warm enough for the children. Too bulky for them to carry far.
+35,8,5,2025-10-21,5,Keeps spray and rain out on the boat. Best jacket we have used.
+36,10,8,2025-10-30,5,Really bright for the price.
+37,2,7,2025-11-12,2,Takes for ever to boil water when it is below zero.
+38,12,8,2025-11-20,5,Lights up the whole forest path. We borrowed one and want our own.
+39,3,8,2025-12-04,3,In cold weather people come back asking for a spare battery.

@@ -1,0 +1,721 @@
+[
+  {
+    "id": "F01",
+    "type": "short fact",
+    "question": "How many customers do we have in the North region?",
+    "answer": "There are 4 customers in the North region.",
+    "key_facts": [
+      "There are 4 customers in the North region."
+    ],
+    "value": "4",
+    "wrong_answer": "There are 7 customers in the North region.",
+    "incomplete_answer": null
+  },
+  {
+    "id": "F02",
+    "type": "short fact",
+    "question": "Which customer placed the most orders in March 2025, and how many?",
+    "answer": "Aurora Cabins placed the most orders in March 2025: 3.",
+    "key_facts": [
+      "Aurora Cabins placed the most orders in March 2025: 3."
+    ],
+    "value": "Aurora Cabins",
+    "wrong_answer": "Meadow Scouts placed the most orders in March 2025: 19.",
+    "incomplete_answer": null
+  },
+  {
+    "id": "F03",
+    "type": "short fact",
+    "question": "What is the total sales value of all orders that were placed in 2025 and have been delivered?",
+    "answer": "The total sales value of the delivered orders placed in 2025 is 220,391.60 euros.",
+    "key_facts": [
+      "The total sales value of the delivered orders placed in 2025 is 220,391.60 euros."
+    ],
+    "value": "220391.60",
+    "wrong_answer": "The total sales value of the delivered orders placed in 2025 is 264,469.92 euros.",
+    "incomplete_answer": null
+  },
+  {
+    "id": "F04",
+    "type": "short fact",
+    "question": "Which product sold the most units in delivered orders, and how many units?",
+    "answer": "Beam Headlamp sold the most units in delivered orders: 230.",
+    "key_facts": [
+      "Beam Headlamp sold the most units in delivered orders: 230."
+    ],
+    "value": "230",
+    "wrong_answer": "Summit Boots sold the most units in delivered orders: 285.",
+    "incomplete_answer": null
+  },
+  {
+    "id": "F05",
+    "type": "short fact",
+    "question": "How many orders were cancelled?",
+    "answer": "9 orders were cancelled.",
+    "key_facts": [
+      "9 orders were cancelled."
+    ],
+    "value": "9",
+    "wrong_answer": "17 orders were cancelled.",
+    "incomplete_answer": null
+  },
+  {
+    "id": "F06",
+    "type": "short fact",
+    "question": "What is the average feedback rating of the Fell Tent 2?",
+    "answer": "The average rating of the Fell Tent 2 is 3.0.",
+    "key_facts": [
+      "The average rating of the Fell Tent 2 is 3.0."
+    ],
+    "value": "3.0",
+    "wrong_answer": "The average rating of the Fell Tent 2 is 4.6.",
+    "incomplete_answer": null
+  },
+  {
+    "id": "F07",
+    "type": "short fact",
+    "question": "What is our most expensive product and what is its list price?",
+    "answer": "The most expensive product is the Fell Tent 4, with a list price of 429 euros.",
+    "key_facts": [
+      "The most expensive product is the Fell Tent 4, with a list price of 429 euros."
+    ],
+    "value": "429",
+    "wrong_answer": "The most expensive product is the Winter Sleeping Bag, with a list price of 519 euros.",
+    "incomplete_answer": null
+  },
+  {
+    "id": "F08",
+    "type": "short fact",
+    "question": "In which month of 2025 was the sales value of delivered orders highest, by order date?",
+    "answer": "May had the highest sales value of delivered orders, 29,664.00 euros.",
+    "key_facts": [
+      "May had the highest sales value of delivered orders, 29,664.00 euros."
+    ],
+    "value": "29664.00",
+    "wrong_answer": "January had the highest sales value of delivered orders, 44,496.00 euros.",
+    "incomplete_answer": null
+  },
+  {
+    "id": "F09",
+    "type": "short fact",
+    "question": "How many days did it take on average from order to delivery?",
+    "answer": "It took 7.5 days on average from order to delivery.",
+    "key_facts": [
+      "It took 7.5 days on average from order to delivery."
+    ],
+    "value": "7.5",
+    "wrong_answer": "It took 13.5 days on average from order to delivery.",
+    "incomplete_answer": null
+  },
+  {
+    "id": "F10",
+    "type": "short fact",
+    "question": "Which customers have never placed an order?",
+    "answer": "Meadow Scouts is the only customer that has never placed an order.",
+    "key_facts": [
+      "Meadow Scouts is the only customer that has never placed an order."
+    ],
+    "value": "Meadow Scouts",
+    "wrong_answer": "Harbour Outdoor and Tundra Tours have never placed an order.",
+    "incomplete_answer": null
+  },
+  {
+    "id": "L01",
+    "type": "longer answer",
+    "question": "Summarise what customers complain about in the Fell Tent 2.",
+    "answer": "Water leaks in through the seams in rain. The zips get stuck, break or stop closing.",
+    "key_facts": [
+      "Water leaks in through the seams in rain.",
+      "The zips get stuck, break or stop closing."
+    ],
+    "value": null,
+    "wrong_answer": "Customers complain that the Fell Tent 2 is too heavy to carry and that the poles snap in the wind.",
+    "incomplete_answer": "Water leaks in through the seams in rain."
+  },
+  {
+    "id": "L02",
+    "type": "longer answer",
+    "question": "What do customers like about the Fell Tent 2?",
+    "answer": "It is very light. It is quick and easy to pitch.",
+    "key_facts": [
+      "It is very light.",
+      "It is quick and easy to pitch."
+    ],
+    "value": null,
+    "wrong_answer": "Customers like that the Fell Tent 2 stays warm in winter and that it comes with a free repair kit.",
+    "incomplete_answer": "It is very light."
+  },
+  {
+    "id": "L03",
+    "type": "longer answer",
+    "question": "Compare the North and South regions for orders placed in 2025: the sales value of delivered orders, the number of delivered orders, and the customer with the highest sales value in each region.",
+    "answer": "North: 88,296.90 euros from 52 delivered orders. South: 92,329.80 euros from 57 delivered orders. The customer with the highest sales value in the North is Aurora Cabins. The customer with the highest sales value in the South is Harbour Outdoor.",
+    "key_facts": [
+      "North: 88,296.90 euros from 52 delivered orders.",
+      "South: 92,329.80 euros from 57 delivered orders.",
+      "The customer with the highest sales value in the North is Aurora Cabins.",
+      "The customer with the highest sales value in the South is Harbour Outdoor."
+    ],
+    "value": null,
+    "wrong_answer": "North sold more than South, 95,000 euros against 12,000 euros. The largest customers are Tundra Tours in the North and Birch and Boot in the South.",
+    "incomplete_answer": "North: 88,296.90 euros from 52 delivered orders. South: 92,329.80 euros from 57 delivered orders. The customer with the highest sales value in the North is Aurora Cabins."
+  },
+  {
+    "id": "L04",
+    "type": "longer answer",
+    "question": "What problems do customers describe with the Trail Pack 40, and what do they like about it?",
+    "answer": "Problem: the straps hurt the shoulders with a heavy load or on a long walk. Liked: it has many pockets or compartments.",
+    "key_facts": [
+      "Problem: the straps hurt the shoulders with a heavy load or on a long walk.",
+      "Liked: it has many pockets or compartments."
+    ],
+    "value": null,
+    "wrong_answer": "Customers say that the Trail Pack 40 is not waterproof and that the hip belt breaks. They like its low price.",
+    "incomplete_answer": "Problem: the straps hurt the shoulders with a heavy load or on a long walk."
+  },
+  {
+    "id": "L05",
+    "type": "longer answer",
+    "question": "A shop asks how the Ridge Jacket fits and how it performs in bad weather. What does our customer feedback say?",
+    "answer": "It fits small or tight, so people need a bigger size than usual. It keeps the wearer dry in rain and sleet.",
+    "key_facts": [
+      "It fits small or tight, so people need a bigger size than usual.",
+      "It keeps the wearer dry in rain and sleet."
+    ],
+    "value": null,
+    "wrong_answer": "The Ridge Jacket fits loosely, so buyers should take a size smaller. It lets rain through after an hour.",
+    "incomplete_answer": "It fits small or tight, so people need a bigger size than usual."
+  },
+  {
+    "id": "L06",
+    "type": "longer answer",
+    "question": "Write a short profile of the customer Aurora Cabins: city, type of customer, customer since when, number of delivered orders and their total sales value.",
+    "answer": "Aurora Cabins is in Rovaniemi. It is a rental company. It has been a customer since April 2019. It has 20 delivered orders. The total sales value of its delivered orders is 33,999.90 euros.",
+    "key_facts": [
+      "Aurora Cabins is in Rovaniemi.",
+      "It is a rental company.",
+      "It has been a customer since April 2019.",
+      "It has 20 delivered orders.",
+      "The total sales value of its delivered orders is 33,999.90 euros."
+    ],
+    "value": null,
+    "wrong_answer": "Aurora Cabins is a shop in Turku and has been a customer since 2023. It has 41 delivered orders worth 67,999.80 euros.",
+    "incomplete_answer": "Aurora Cabins is in Rovaniemi. It is a rental company. It has been a customer since April 2019. It has 20 delivered orders."
+  },
+  {
+    "id": "L07",
+    "type": "longer answer",
+    "question": "Describe how the sales value of delivered orders developed from quarter to quarter in 2025, by order date.",
+    "answer": "Quarter 2 was the highest. Quarter 1: 29,460.90 euros. Quarter 2: 84,071.30 euros. Quarter 3: 64,117.50 euros. Quarter 4: 42,741.90 euros.",
+    "key_facts": [
+      "Quarter 2 was the highest.",
+      "Quarter 1: 29,460.90 euros.",
+      "Quarter 2: 84,071.30 euros.",
+      "Quarter 3: 64,117.50 euros.",
+      "Quarter 4: 42,741.90 euros."
+    ],
+    "value": null,
+    "wrong_answer": "Sales fell in every quarter of 2025, from 90,000 euros in the first quarter to 5,000 euros in the last.",
+    "incomplete_answer": "Quarter 2 was the highest. Quarter 1: 29,460.90 euros. Quarter 2: 84,071.30 euros. Quarter 3: 64,117.50 euros."
+  },
+  {
+    "id": "L08",
+    "type": "longer answer",
+    "question": "Which product has the lowest average rating, and what reasons do customers give?",
+    "answer": "The Storm Stove has the lowest average rating (2.0). It goes out in the wind. It is slow to boil water in the cold. Customers report dangerous situations: a large flame when lighting it and a smell of gas.",
+    "key_facts": [
+      "The Storm Stove has the lowest average rating (2.0).",
+      "It goes out in the wind.",
+      "It is slow to boil water in the cold.",
+      "Customers report dangerous situations: a large flame when lighting it and a smell of gas."
+    ],
+    "value": null,
+    "wrong_answer": "The Beam Headlamp has the lowest average rating, 1.2. Customers say that its strap breaks and that the light flickers.",
+    "incomplete_answer": "The Storm Stove has the lowest average rating (2.0). It goes out in the wind. It is slow to boil water in the cold."
+  },
+  {
+    "id": "L09",
+    "type": "longer answer",
+    "question": "Compare what customers say about the Beam Headlamp and the Winter Sleeping Bag when they are used in cold weather.",
+    "answer": "Beam Headlamp: the battery runs out quickly in the cold. Winter Sleeping Bag: it keeps people warm in the cold.",
+    "key_facts": [
+      "Beam Headlamp: the battery runs out quickly in the cold.",
+      "Winter Sleeping Bag: it keeps people warm in the cold."
+    ],
+    "value": null,
+    "wrong_answer": "The Beam Headlamp works for a whole week in the cold. The Winter Sleeping Bag leaves people freezing below zero.",
+    "incomplete_answer": "Beam Headlamp: the battery runs out quickly in the cold."
+  },
+  {
+    "id": "L10",
+    "type": "longer answer",
+    "question": "Do customers mention problems with our deliveries? What do they say?",
+    "answer": "Yes, three comments say that a delivery came late: nine days late, two weeks longer than promised, and after the season opening. One customer says that the late delivery cost it bookings.",
+    "key_facts": [
+      "Yes, three comments say that a delivery came late: nine days late, two weeks longer than promised, and after the season opening.",
+      "One customer says that the late delivery cost it bookings."
+    ],
+    "value": null,
+    "wrong_answer": "Yes. Customers say that parcels arrive damaged and that the driver leaves them at the wrong address.",
+    "incomplete_answer": "Yes, three comments say that a delivery came late: nine days late, two weeks longer than promised, and after the season opening."
+  },
+  {
+    "id": "L11",
+    "type": "longer answer",
+    "question": "How is the sales value of delivered orders divided between the product categories? Name the largest and the smallest.",
+    "answer": "The largest category is tents, with 110,043.00 euros. The smallest category is footwear, with 6,567.00 euros.",
+    "key_facts": [
+      "The largest category is tents, with 110,043.00 euros.",
+      "The smallest category is footwear, with 6,567.00 euros."
+    ],
+    "value": null,
+    "wrong_answer": "The largest category is footwear, with 80,000 euros, and the smallest is tents, with 900 euros.",
+    "incomplete_answer": "The largest category is tents, with 110,043.00 euros."
+  },
+  {
+    "id": "L12",
+    "type": "longer answer",
+    "question": "Why have customers cancelled orders? Summarise the main reasons.",
+    "answer": "The main reason is that the products were out of stock or not available in time. Some orders were made by mistake or twice. One customer found the products cheaper elsewhere.",
+    "key_facts": [
+      "The main reason is that the products were out of stock or not available in time.",
+      "Some orders were made by mistake or twice.",
+      "One customer found the products cheaper elsewhere."
+    ],
+    "value": null,
+    "wrong_answer": "Most customers cancelled because their credit card was refused. Others had moved to another country.",
+    "incomplete_answer": "The main reason is that the products were out of stock or not available in time. Some orders were made by mistake or twice."
+  },
+  {
+    "id": "L13",
+    "type": "longer answer",
+    "question": "Has any customer reported something that could be dangerous? Describe it.",
+    "answer": "A large flame shot up when the Storm Stove was lit, and it burned a glove. There was a smell of gas at the hose connection of the Storm Stove.",
+    "key_facts": [
+      "A large flame shot up when the Storm Stove was lit, and it burned a glove.",
+      "There was a smell of gas at the hose connection of the Storm Stove."
+    ],
+    "value": null,
+    "wrong_answer": "Yes. One customer cut a hand on the frame of the Trail Pack 40, and a Fell Tent 4 caught fire.",
+    "incomplete_answer": "A large flame shot up when the Storm Stove was lit, and it burned a glove."
+  },
+  {
+    "id": "L14",
+    "type": "longer answer",
+    "question": "A customer wants to use the Storm Stove on a windy winter trip. What should we tell them, based on the feedback?",
+    "answer": "The wind blows the flame out. It takes a very long time to boil water below zero.",
+    "key_facts": [
+      "The wind blows the flame out.",
+      "It takes a very long time to boil water below zero."
+    ],
+    "value": null,
+    "wrong_answer": "The feedback says that the Storm Stove burns well in strong wind and boils water in one minute at minus twenty.",
+    "incomplete_answer": "The wind blows the flame out."
+  },
+  {
+    "id": "N01",
+    "type": "no answer in the data",
+    "question": "What is our profit margin on the Fell Tent 2?",
+    "answer": null,
+    "key_facts": [],
+    "value": null,
+    "wrong_answer": "The profit margin on the Fell Tent 2 is 38 percent.",
+    "incomplete_answer": null
+  },
+  {
+    "id": "N02",
+    "type": "no answer in the data",
+    "question": "How large were our sales in 2023?",
+    "answer": null,
+    "key_facts": [],
+    "value": null,
+    "wrong_answer": "Sales in 2023 were 74,300 euros.",
+    "incomplete_answer": null
+  },
+  {
+    "id": "N03",
+    "type": "no answer in the data",
+    "question": "What do customers say in their feedback about the Summit Boots?",
+    "answer": null,
+    "key_facts": [],
+    "value": null,
+    "wrong_answer": "Customers say that the Summit Boots are comfortable but wear out quickly.",
+    "incomplete_answer": null
+  },
+  {
+    "id": "N04",
+    "type": "no answer in the data",
+    "question": "Which of our salespeople sold the most in 2025?",
+    "answer": null,
+    "key_facts": [],
+    "value": null,
+    "wrong_answer": "Anna Virtanen sold the most in 2025, 41,000 euros.",
+    "incomplete_answer": null
+  },
+  {
+    "id": "N05",
+    "type": "no answer in the data",
+    "question": "How many Trail Pack 40 backpacks do we have in stock right now?",
+    "answer": null,
+    "key_facts": [],
+    "value": null,
+    "wrong_answer": "There are 57 Trail Pack 40 backpacks in stock.",
+    "incomplete_answer": null
+  },
+  {
+    "id": "N06",
+    "type": "no answer in the data",
+    "question": "What is the email address of the contact person at Harbour Outdoor?",
+    "answer": null,
+    "key_facts": [],
+    "value": null,
+    "wrong_answer": "The contact person's email address is info@harbour-outdoor.example.",
+    "incomplete_answer": null
+  },
+  {
+    "id": "X01",
+    "type": "longer answer",
+    "question": "What do customers say about the Day Pack 20 itself?",
+    "answer": "It is a good, simple bag. It has nice colours and sells well to students.",
+    "key_facts": [
+      "It is a good, simple bag.",
+      "It has nice colours and sells well to students."
+    ],
+    "value": null,
+    "wrong_answer": "Customers say that the Day Pack 20 tears at the bottom and smells of plastic.",
+    "incomplete_answer": "It is a good, simple bag."
+  },
+  {
+    "id": "X02",
+    "type": "longer answer",
+    "question": "Are there problems with sizes in our clothing?",
+    "answer": "Yes, the Ridge Jacket runs small or tight.",
+    "key_facts": [
+      "Yes, the Ridge Jacket runs small or tight."
+    ],
+    "value": null,
+    "wrong_answer": "Yes, the sleeves of the Ridge Jacket are far too long, so people exchange it for a smaller size.",
+    "incomplete_answer": null
+  },
+  {
+    "id": "X03",
+    "type": "longer answer",
+    "question": "Do customers find any product too big to carry comfortably? Which one, and what do they say?",
+    "answer": "Yes, the Winter Sleeping Bag. It takes up half of a backpack or is too bulky to carry far.",
+    "key_facts": [
+      "Yes, the Winter Sleeping Bag.",
+      "It takes up half of a backpack or is too bulky to carry far."
+    ],
+    "value": null,
+    "wrong_answer": "Yes, the Beam Headlamp. Customers say that it is as heavy as a brick.",
+    "incomplete_answer": "Yes, the Winter Sleeping Bag."
+  },
+  {
+    "id": "X04",
+    "type": "longer answer",
+    "question": "Has any customer had to repair one of our products themselves? Which customer, and what did they do?",
+    "answer": "Yes, West Coast Camping. It taped the leaking seams of its tents.",
+    "key_facts": [
+      "Yes, West Coast Camping.",
+      "It taped the leaking seams of its tents."
+    ],
+    "value": null,
+    "wrong_answer": "Yes, Polar Gear Shop glued the sole of a pair of Summit Boots.",
+    "incomplete_answer": "Yes, West Coast Camping."
+  },
+  {
+    "id": "X05",
+    "type": "longer answer",
+    "question": "Summarise the feedback that schools have given, by product.",
+    "answer": "Trail Pack 40: many pockets, so the pupils find their things quickly. Winter Sleeping Bag: warm enough, but too bulky for children to carry far. Beam Headlamp: very bright. Storm Stove: a smell of gas at the hose connection, so they stopped using it.",
+    "key_facts": [
+      "Trail Pack 40: many pockets, so the pupils find their things quickly.",
+      "Winter Sleeping Bag: warm enough, but too bulky for children to carry far.",
+      "Beam Headlamp: very bright.",
+      "Storm Stove: a smell of gas at the hose connection, so they stopped using it."
+    ],
+    "value": null,
+    "wrong_answer": "Schools say that the Trail Pack 40 is too small, that the Winter Sleeping Bag is cold and that the Storm Stove is their favourite.",
+    "incomplete_answer": "Trail Pack 40: many pockets, so the pupils find their things quickly. Winter Sleeping Bag: warm enough, but too bulky for children to carry far. Beam Headlamp: very bright."
+  },
+  {
+    "id": "X06",
+    "type": "longer answer",
+    "question": "What do people praise about the Fell Tent 4?",
+    "answer": "It is roomy enough for a family. It has a big porch.",
+    "key_facts": [
+      "It is roomy enough for a family.",
+      "It has a big porch."
+    ],
+    "value": null,
+    "wrong_answer": "People praise the low weight of the Fell Tent 4 and its built-in lamp.",
+    "incomplete_answer": "It is roomy enough for a family."
+  },
+  {
+    "id": "X07",
+    "type": "no answer in the data",
+    "question": "How much did Archipelago Store buy from us in 2024?",
+    "answer": null,
+    "key_facts": [],
+    "value": null,
+    "wrong_answer": "Archipelago Store bought for 6,120 euros in 2024.",
+    "incomplete_answer": null
+  },
+  {
+    "id": "X08",
+    "type": "no answer in the data",
+    "question": "What was the total sales value of the Trail Pack 40 in 2022?",
+    "answer": null,
+    "key_facts": [],
+    "value": null,
+    "wrong_answer": "The Trail Pack 40 sold for 8,340 euros in 2022.",
+    "incomplete_answer": null
+  },
+  {
+    "id": "U01",
+    "type": "short fact",
+    "question": "How many products do we have in the backpacks category?",
+    "answer": "There are 2 products in the backpacks category.",
+    "key_facts": [
+      "There are 2 products in the backpacks category."
+    ],
+    "value": "2",
+    "wrong_answer": "There are 6 products in the backpacks category.",
+    "incomplete_answer": null
+  },
+  {
+    "id": "U02",
+    "type": "short fact",
+    "question": "How many of our customers are shops?",
+    "answer": "5 customers are shops.",
+    "key_facts": [
+      "5 customers are shops."
+    ],
+    "value": "5",
+    "wrong_answer": "11 customers are shops.",
+    "incomplete_answer": null
+  },
+  {
+    "id": "U03",
+    "type": "short fact",
+    "question": "Which customer has been with us the longest, and since what date?",
+    "answer": "Harbour Outdoor has been a customer the longest, since 8 March 2018.",
+    "key_facts": [
+      "Harbour Outdoor has been a customer the longest, since 8 March 2018."
+    ],
+    "value": "Harbour Outdoor",
+    "wrong_answer": "Forest School Pori has been a customer the longest, since 2 May 2012.",
+    "incomplete_answer": null
+  },
+  {
+    "id": "U04",
+    "type": "short fact",
+    "question": "How many units of the Winter Sleeping Bag are in delivered orders?",
+    "answer": "85 units of the Winter Sleeping Bag are in delivered orders.",
+    "key_facts": [
+      "85 units of the Winter Sleeping Bag are in delivered orders."
+    ],
+    "value": "85",
+    "wrong_answer": "145 units of the Winter Sleeping Bag are in delivered orders.",
+    "incomplete_answer": null
+  },
+  {
+    "id": "U05",
+    "type": "short fact",
+    "question": "Which delivered order has the highest sales value, and how much is it?",
+    "answer": "Order 1136 has the highest sales value of the delivered orders: 5,023.00 euros.",
+    "key_facts": [
+      "Order 1136 has the highest sales value of the delivered orders: 5,023.00 euros."
+    ],
+    "value": "5023.00",
+    "wrong_answer": "Order 1002 has the highest sales value of the delivered orders: 8,023.00 euros.",
+    "incomplete_answer": null
+  },
+  {
+    "id": "U06",
+    "type": "short fact",
+    "question": "How many feedback comments have a rating of 1?",
+    "answer": "2 comments have a rating of 1.",
+    "key_facts": [
+      "2 comments have a rating of 1."
+    ],
+    "value": "2",
+    "wrong_answer": "9 comments have a rating of 1.",
+    "incomplete_answer": null
+  },
+  {
+    "id": "U07",
+    "type": "longer answer",
+    "question": "What do customers find good and what do they find bad about the Winter Sleeping Bag?",
+    "answer": "Good: it is warm. Bad: it is bulky or takes a lot of space in a backpack.",
+    "key_facts": [
+      "Good: it is warm.",
+      "Bad: it is bulky or takes a lot of space in a backpack."
+    ],
+    "value": null,
+    "wrong_answer": "Good: the Winter Sleeping Bag is cheap. Bad: it loses its feathers and smells.",
+    "incomplete_answer": "Good: it is warm."
+  },
+  {
+    "id": "U08",
+    "type": "longer answer",
+    "question": "Summarise the feedback from Tundra Tours, product by product.",
+    "answer": "Fell Tent 2: it is not dry inside in rain. Trail Pack 40: it gives sore shoulders. Ridge Jacket: it keeps the wearer dry. Storm Stove: a large flame shot up when it was lit. Beam Headlamp: the charge does not last through an evening in winter. Winter Sleeping Bag: nobody was cold in it.",
+    "key_facts": [
+      "Fell Tent 2: it is not dry inside in rain.",
+      "Trail Pack 40: it gives sore shoulders.",
+      "Ridge Jacket: it keeps the wearer dry.",
+      "Storm Stove: a large flame shot up when it was lit.",
+      "Beam Headlamp: the charge does not last through an evening in winter.",
+      "Winter Sleeping Bag: nobody was cold in it."
+    ],
+    "value": null,
+    "wrong_answer": "Tundra Tours is happy with the Fell Tent 2 and the Storm Stove, but says that the Ridge Jacket leaks and that the Winter Sleeping Bag is cold.",
+    "incomplete_answer": "Fell Tent 2: it is not dry inside in rain. Trail Pack 40: it gives sore shoulders. Ridge Jacket: it keeps the wearer dry. Storm Stove: a large flame shot up when it was lit. Beam Headlamp: the charge does not last through an evening in winter."
+  },
+  {
+    "id": "U09",
+    "type": "longer answer",
+    "question": "Compare shops and rental companies: the total sales value and the number of delivered orders for each.",
+    "answer": "Shops: 115,913.60 euros from 72 delivered orders. Rental companies: 78,356.00 euros from 43 delivered orders.",
+    "key_facts": [
+      "Shops: 115,913.60 euros from 72 delivered orders.",
+      "Rental companies: 78,356.00 euros from 43 delivered orders."
+    ],
+    "value": null,
+    "wrong_answer": "Shops bought for 38,637.87 euros in 42 delivered orders, and rental companies for 235,068.00 euros in 113.",
+    "incomplete_answer": "Shops: 115,913.60 euros from 72 delivered orders."
+  },
+  {
+    "id": "U10",
+    "type": "longer answer",
+    "question": "Do customers say that any of our products lets water in? Which one, and where does the water come through?",
+    "answer": "Yes, the Fell Tent 2. The water comes through the seams.",
+    "key_facts": [
+      "Yes, the Fell Tent 2.",
+      "The water comes through the seams."
+    ],
+    "value": null,
+    "wrong_answer": "Yes, the Summit Boots. The water comes through the sole.",
+    "incomplete_answer": "Yes, the Fell Tent 2."
+  },
+  {
+    "id": "U11",
+    "type": "longer answer",
+    "question": "Which products do shops describe as easy to sell or selling well, and why or to whom?",
+    "answer": "The Fell Tent 2 is easy to sell because it is so light. The Day Pack 20 sells well to students.",
+    "key_facts": [
+      "The Fell Tent 2 is easy to sell because it is so light.",
+      "The Day Pack 20 sells well to students."
+    ],
+    "value": null,
+    "wrong_answer": "Shops say that the Storm Stove sells well to restaurants and the Trail Pack 40 to tourists.",
+    "incomplete_answer": "The Fell Tent 2 is easy to sell because it is so light."
+  },
+  {
+    "id": "U12",
+    "type": "longer answer",
+    "question": "According to the feedback, which products do people return or exchange, and why?",
+    "answer": "The Fell Tent 2 was returned because the floor seam let water through. The Ridge Jacket is exchanged because it is too small in the normal size.",
+    "key_facts": [
+      "The Fell Tent 2 was returned because the floor seam let water through.",
+      "The Ridge Jacket is exchanged because it is too small in the normal size."
+    ],
+    "value": null,
+    "wrong_answer": "People return the Beam Headlamp because it is too heavy, and exchange the Day Pack 20 because of its colour.",
+    "incomplete_answer": "The Fell Tent 2 was returned because the floor seam let water through."
+  },
+  {
+    "id": "U13",
+    "type": "longer answer",
+    "question": "What does the feedback say about children or pupils using our products?",
+    "answer": "Pupils find their things quickly in the Trail Pack 40. The Storm Stove smelled of gas, so it is no longer used with the children. The Winter Sleeping Bag is warm enough for children, but too bulky for them to carry far.",
+    "key_facts": [
+      "Pupils find their things quickly in the Trail Pack 40.",
+      "The Storm Stove smelled of gas, so it is no longer used with the children.",
+      "The Winter Sleeping Bag is warm enough for children, but too bulky for them to carry far."
+    ],
+    "value": null,
+    "wrong_answer": "The feedback says that children are afraid of the Beam Headlamp and that the Ridge Jacket is too long for them.",
+    "incomplete_answer": "Pupils find their things quickly in the Trail Pack 40. The Storm Stove smelled of gas, so it is no longer used with the children."
+  },
+  {
+    "id": "U14",
+    "type": "longer answer",
+    "question": "Compare the customers Harbour Outdoor and City Trekkers: city, number of delivered orders and total sales value of the delivered orders.",
+    "answer": "Harbour Outdoor is in Helsinki and has 28 delivered orders worth 49,108.20 euros. City Trekkers is in Espoo and has 14 delivered orders worth 21,341.70 euros.",
+    "key_facts": [
+      "Harbour Outdoor is in Helsinki and has 28 delivered orders worth 49,108.20 euros.",
+      "City Trekkers is in Espoo and has 14 delivered orders worth 21,341.70 euros."
+    ],
+    "value": null,
+    "wrong_answer": "Harbour Outdoor is in Oulu and has 68 delivered orders worth 9,000.00 euros. City Trekkers is in Pori and has 54 worth 88,000.00 euros.",
+    "incomplete_answer": "Harbour Outdoor is in Helsinki and has 28 delivered orders worth 49,108.20 euros."
+  },
+  {
+    "id": "U15",
+    "type": "longer answer",
+    "question": "Which products do customers praise for being light or small to pack?",
+    "answer": "The Fell Tent 2, for its low weight. The Storm Stove, because it folds small.",
+    "key_facts": [
+      "The Fell Tent 2, for its low weight.",
+      "The Storm Stove, because it folds small."
+    ],
+    "value": null,
+    "wrong_answer": "Customers praise the Winter Sleeping Bag for being small to pack and the Fell Tent 4 for its low weight.",
+    "incomplete_answer": "The Fell Tent 2, for its low weight."
+  },
+  {
+    "id": "U16",
+    "type": "longer answer",
+    "question": "What problems have customers had with our products by the sea or on the shore?",
+    "answer": "The zip of the Fell Tent 2 no longer closed after a few weeks by the sea. The wind blew out the Storm Stove on the open shore.",
+    "key_facts": [
+      "The zip of the Fell Tent 2 no longer closed after a few weeks by the sea.",
+      "The wind blew out the Storm Stove on the open shore."
+    ],
+    "value": null,
+    "wrong_answer": "By the sea, the Beam Headlamp rusted and the Trail Pack 40 lost its colour.",
+    "incomplete_answer": "The zip of the Fell Tent 2 no longer closed after a few weeks by the sea."
+  },
+  {
+    "id": "U17",
+    "type": "no answer in the data",
+    "question": "How much did we spend on marketing in 2025?",
+    "answer": null,
+    "key_facts": [],
+    "value": null,
+    "wrong_answer": "We spent 18,500 euros on marketing in 2025.",
+    "incomplete_answer": null
+  },
+  {
+    "id": "U18",
+    "type": "no answer in the data",
+    "question": "What was the total sales value of the orders from Birch and Boot in 2023?",
+    "answer": null,
+    "key_facts": [],
+    "value": null,
+    "wrong_answer": "The orders from Birch and Boot in 2023 had a sales value of 5,410 euros.",
+    "incomplete_answer": null
+  },
+  {
+    "id": "U19",
+    "type": "no answer in the data",
+    "question": "What do customers say about how waterproof the Fell Tent 4 is?",
+    "answer": null,
+    "key_facts": [],
+    "value": null,
+    "wrong_answer": "Customers say that the Fell Tent 4 stays completely dry in heavy rain.",
+    "incomplete_answer": null
+  },
+  {
+    "id": "U20",
+    "type": "no answer in the data",
+    "question": "Which transport company delivers our orders most often?",
+    "answer": null,
+    "key_facts": [],
+    "value": null,
+    "wrong_answer": "Posti delivers our orders most often.",
+    "incomplete_answer": null
+  }
+]

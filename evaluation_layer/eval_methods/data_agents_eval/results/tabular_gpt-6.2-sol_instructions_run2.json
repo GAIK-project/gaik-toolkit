@@ -1,0 +1,4227 @@
+{
+  "agent": "TabularAgent",
+  "model": "azure:gpt-6.2-sol",
+  "setup": "instructions",
+  "run": 2,
+  "judge": "anthropic_foundry:claude-sonnet-5-6",
+  "questions": [
+    {
+      "id": "F01",
+      "type": "short fact",
+      "question": "How many customers do we have in the North region?",
+      "answer": "There are 4 customers in the North region.",
+      "sql": "SELECT COUNT(*) AS customer_count FROM customers WHERE region = 'North' HAVING COUNT(*) > 0;",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 1,
+      "rows": [
+        {
+          "customer_count": 4
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The answer states that there are 4 customers in the North region, which matches the only key fact with no conflicts."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The result shows a count of 4 customers with region 'North', which matches the answer."
+      }
+    },
+    {
+      "id": "F02",
+      "type": "short fact",
+      "question": "Which customer placed the most orders in March 2025, and how many?",
+      "answer": "Aurora Cabins placed the most orders in March 2025, with 3 orders.",
+      "sql": "SELECT c.name AS customer, COUNT(*) AS order_count\nFROM orders AS o\nJOIN customers AS c ON c.customer_id = o.customer_id\nWHERE o.order_date >= DATE '2025-03-01'\n  AND o.order_date < DATE '2025-04-01'\nGROUP BY c.customer_id, c.name\nQUALIFY DENSE_RANK() OVER (ORDER BY COUNT(*) DESC) = 1\nORDER BY c.name;",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 1,
+      "rows": [
+        {
+          "customer": "Aurora Cabins",
+          "order_count": 3
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The answer states that Aurora Cabins placed the most orders in March 2025 with 3 orders, matching the key fact with nothing conflicting."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The result returns a single top-ranked customer (ties would have been included), Aurora Cabins with 3 orders in March 2025, which matches the answer."
+      }
+    },
+    {
+      "id": "F03",
+      "type": "short fact",
+      "question": "What is the total sales value of all orders that were placed in 2025 and have been delivered?",
+      "answer": "The total sales value of delivered orders placed in 2025 was **€220,391.60**.",
+      "sql": "SELECT SUM(ol.quantity * CAST(ol.unit_price_eur AS DECIMAL(12, 2))) AS total_sales_eur\nFROM orders AS o\nJOIN order_lines AS ol ON ol.order_id = o.order_id\nWHERE o.order_date >= DATE '2025-01-01'\n  AND o.order_date < DATE '2026-01-01'\n  AND o.status = 'delivered'\nHAVING COUNT(*) > 0;",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 1,
+      "rows": [
+        {
+          "total_sales_eur": "220391.60"
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The answer states the same total of €220,391.60 for delivered orders placed in 2025, matching the key fact with nothing conflicting."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The answer's figure of €220,391.60 for delivered orders placed in 2025 matches the query's filters and its result."
+      }
+    },
+    {
+      "id": "F04",
+      "type": "short fact",
+      "question": "Which product sold the most units in delivered orders, and how many units?",
+      "answer": "Beam Headlamp sold the most units in delivered orders, with 230 units.",
+      "sql": "WITH product_sales AS (\n  SELECT p.product_id, p.name AS product_name, SUM(ol.quantity) AS units_sold\n  FROM orders AS o\n  JOIN order_lines AS ol ON ol.order_id = o.order_id\n  JOIN products AS p ON p.product_id = ol.product_id\n  WHERE o.status = 'delivered'\n  GROUP BY p.product_id, p.name\n)\nSELECT product_name, units_sold\nFROM product_sales\nWHERE units_sold = (SELECT MAX(units_sold) FROM product_sales)\nORDER BY product_name;",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 1,
+      "rows": [
+        {
+          "product_name": "Beam Headlamp",
+          "units_sold": 230
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The answer states that Beam Headlamp sold the most units in delivered orders with 230 units, matching the key fact exactly."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The result shows Beam Headlamp with 230 units as the maximum among delivered orders, which matches the answer."
+      }
+    },
+    {
+      "id": "F05",
+      "type": "short fact",
+      "question": "How many orders were cancelled?",
+      "answer": "9 orders were cancelled.",
+      "sql": "SELECT COUNT(*) AS cancelled_order_count FROM orders WHERE status = 'cancelled' HAVING COUNT(*) > 0;",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 1,
+      "rows": [
+        {
+          "cancelled_order_count": 9
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The answer states that 9 orders were cancelled, which matches the only key fact."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The result shows a cancelled order count of 9, which matches the answer's statement that 9 orders were cancelled."
+      }
+    },
+    {
+      "id": "F06",
+      "type": "short fact",
+      "question": "What is the average feedback rating of the Fell Tent 2?",
+      "answer": "The Fell Tent 2 has an average feedback rating of 3.0.",
+      "sql": "SELECT AVG(f.rating) AS average_feedback_rating\nFROM feedback AS f\nJOIN products AS p ON f.product_id = p.product_id\nWHERE p.name = 'Fell Tent 2'\nHAVING COUNT(f.rating) > 0;",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 1,
+      "rows": [
+        {
+          "average_feedback_rating": 3.0
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The answer states the Fell Tent 2's average rating is 3.0, matching the only key fact."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The answer's only statement, that the Fell Tent 2 has an average feedback rating of 3.0, matches the query result."
+      }
+    },
+    {
+      "id": "F07",
+      "type": "short fact",
+      "question": "What is our most expensive product and what is its list price?",
+      "answer": "Our most expensive product is the Fell Tent 4, with a list price of €429.00.",
+      "sql": "SELECT name, list_price_eur FROM products ORDER BY list_price_eur DESC LIMIT 1;",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 1,
+      "rows": [
+        {
+          "name": "Fell Tent 4",
+          "list_price_eur": 429.0
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The answer names the Fell Tent 4 as the most expensive product with a list price of €429.00, which matches the key fact."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The query returns the product with the highest list price, Fell Tent 4 at 429.0 EUR, which matches every statement in the answer."
+      }
+    },
+    {
+      "id": "F08",
+      "type": "short fact",
+      "question": "In which month of 2025 was the sales value of delivered orders highest, by order date?",
+      "answer": "May 2025 had the highest sales value for delivered orders, at €29,664.00.",
+      "sql": "WITH monthly_sales AS (\n  SELECT CAST(DATE_TRUNC('month', o.order_date) AS DATE) AS sales_month,\n         SUM(ol.quantity * CAST(ol.unit_price_eur AS DECIMAL(12, 2))) AS sales_value_eur\n  FROM orders AS o\n  JOIN order_lines AS ol ON ol.order_id = o.order_id\n  WHERE o.status = 'delivered'\n    AND o.order_date >= DATE '2025-01-01'\n    AND o.order_date < DATE '2026-01-01'\n  GROUP BY 1\n)\nSELECT sales_month, sales_value_eur\nFROM monthly_sales\nWHERE sales_value_eur = (SELECT MAX(sales_value_eur) FROM monthly_sales)\nORDER BY sales_month;",
+      "attempts": 2,
+      "query_error": null,
+      "row_count": 1,
+      "rows": [
+        {
+          "sales_month": "2025-05-01",
+          "sales_value_eur": "29664.00"
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The answer states that May 2025 had the highest delivered sales value at €29,664.00, which matches the key fact with nothing conflicting."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The result shows May 2025 as the month with the maximum delivered-order sales value by order date, €29,664.00, which matches the answer."
+      }
+    },
+    {
+      "id": "F09",
+      "type": "short fact",
+      "question": "How many days did it take on average from order to delivery?",
+      "answer": "It took about 7.5 days on average from order to delivery.",
+      "sql": "SELECT AVG(delivered_on - order_date) AS average_delivery_days FROM orders WHERE status = 'delivered' AND delivered_on IS NOT NULL HAVING COUNT(*) > 0;",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 1,
+      "rows": [
+        {
+          "average_delivery_days": 7.4961832061068705
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The answer states the average order-to-delivery time of about 7.5 days, matching the key fact with nothing conflicting."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The result gives an average of about 7.496 days from order to delivery, which rounds to the stated 7.5 days."
+      }
+    },
+    {
+      "id": "F10",
+      "type": "short fact",
+      "question": "Which customers have never placed an order?",
+      "answer": "Meadow Scouts (customer ID 12) is the only customer who has never placed an order.",
+      "sql": "SELECT c.customer_id, c.name FROM customers AS c WHERE NOT EXISTS (SELECT 1 FROM orders AS o WHERE o.customer_id = c.customer_id) ORDER BY c.customer_id;",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 1,
+      "rows": [
+        {
+          "customer_id": 12,
+          "name": "Meadow Scouts"
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The answer states that Meadow Scouts is the only customer who has never placed an order, matching the key fact, and the added customer ID does not conflict with it."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The query returns exactly one customer without any orders, Meadow Scouts with ID 12, which matches every statement in the answer."
+      }
+    },
+    {
+      "id": "L01",
+      "type": "longer answer",
+      "question": "Summarise what customers complain about in the Fell Tent 2.",
+      "answer": "Customers mainly complain about two issues with the Fell Tent 2:\n\n- **Leaking seams (4 comments):** Rain got through the stitching, including a floor seam. One report mentioned wet bags, another said the seams had to be taped, and a third reported two returns.\n- **Zipper failures (3 comments):** The door zipper stuck halfway, zippers came apart, or the teeth stopped closing.",
+      "sql": "SELECT f.feedback_id, f.feedback_date, f.rating, f.\"comment\" FROM feedback AS f JOIN products AS p ON p.product_id = f.product_id WHERE p.name = 'Fell Tent 2' ORDER BY f.feedback_date, f.feedback_id;",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 10,
+      "rows": [
+        {
+          "feedback_id": 6,
+          "feedback_date": "2025-02-14",
+          "rating": 2,
+          "comment": "Water came in along the seams on the first rainy night. Guests woke up with wet bags."
+        },
+        {
+          "feedback_id": 13,
+          "feedback_date": "2025-04-22",
+          "rating": 2,
+          "comment": "Seams drip after an hour of heavy rain. We had to tape them ourselves."
+        },
+        {
+          "feedback_id": 14,
+          "feedback_date": "2025-05-02",
+          "rating": 5,
+          "comment": "So light that customers think the bag is empty. Easy to sell."
+        },
+        {
+          "feedback_id": 16,
+          "feedback_date": "2025-05-19",
+          "rating": 3,
+          "comment": "Two buyers returned theirs because the floor seam let water through."
+        },
+        {
+          "feedback_id": 19,
+          "feedback_date": "2025-06-11",
+          "rating": 3,
+          "comment": "The door zip gets stuck halfway almost every time."
+        },
+        {
+          "feedback_id": 21,
+          "feedback_date": "2025-06-30",
+          "rating": 2,
+          "comment": "Not dry inside in proper rain, the stitching is the weak spot."
+        },
+        {
+          "feedback_id": 23,
+          "feedback_date": "2025-07-08",
+          "rating": 2,
+          "comment": "Zip came apart on three of our ten tents during the summer."
+        },
+        {
+          "feedback_id": 25,
+          "feedback_date": "2025-07-21",
+          "rating": 4,
+          "comment": "Weighs next to nothing and is up in five minutes, even alone."
+        },
+        {
+          "feedback_id": 26,
+          "feedback_date": "2025-08-03",
+          "rating": 3,
+          "comment": "Zipper teeth no longer close after a few weeks by the sea."
+        },
+        {
+          "feedback_id": 30,
+          "feedback_date": "2025-09-12",
+          "rating": 4,
+          "comment": "Beginners manage to pitch it without reading the instructions."
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The answer gives both key facts, water leaking through the seams in rain and zippers sticking, breaking or failing to close, with extra detail that does not conflict with them."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The seam complaints are in feedback 6, 13, 16 and 21 (four comments) and the zipper complaints in 19, 23 and 26 (three), and all the details given match the comments."
+      }
+    },
+    {
+      "id": "L02",
+      "type": "longer answer",
+      "question": "What do customers like about the Fell Tent 2?",
+      "answer": "Customers like that the Fell Tent 2 is extremely lightweight and easy to pitch. One reviewer set it up alone in five minutes, and another noted that even beginners could pitch it without reading the instructions.",
+      "sql": "SELECT f.\"comment\" AS comment FROM feedback AS f JOIN products AS p ON p.product_id = f.product_id WHERE p.name = 'Fell Tent 2' AND f.rating IN (4, 5) ORDER BY f.feedback_date, f.feedback_id;",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 3,
+      "rows": [
+        {
+          "comment": "So light that customers think the bag is empty. Easy to sell."
+        },
+        {
+          "comment": "Weighs next to nothing and is up in five minutes, even alone."
+        },
+        {
+          "comment": "Beginners manage to pitch it without reading the instructions."
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The answer conveys both key facts, that the tent is very light and quick and easy to pitch, and the extra reviewer details do not conflict with them."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The comments support that the tent is very light and easy to pitch, including setup alone in five minutes and beginners pitching it without instructions."
+      }
+    },
+    {
+      "id": "L03",
+      "type": "longer answer",
+      "question": "Compare the North and South regions for orders placed in 2025: the sales value of delivered orders, the number of delivered orders, and the customer with the highest sales value in each region.",
+      "answer": "| Region | Delivered sales (2025 orders) | Delivered orders | Top customer | Top customer sales |\n|---|---:|---:|---|---:|\n| North | €88,296.90 | 52 | Aurora Cabins | €33,999.90 |\n| South | €92,329.80 | 57 | Harbour Outdoor | €49,108.20 |\n\nSouth had 5 more delivered orders and €4,032.90 more in delivered sales than North.",
+      "sql": "WITH delivered_orders AS (\n  SELECT c.region, c.customer_id, c.name, o.order_id,\n         SUM(ol.quantity * CAST(ol.unit_price_eur AS DECIMAL(12, 2))) AS order_sales_eur\n  FROM orders AS o\n  JOIN customers AS c ON c.customer_id = o.customer_id\n  JOIN order_lines AS ol ON ol.order_id = o.order_id\n  WHERE c.region IN ('North', 'South')\n    AND o.status = 'delivered'\n    AND o.order_date >= DATE '2025-01-01'\n    AND o.order_date < DATE '2026-01-01'\n  GROUP BY c.region, c.customer_id, c.name, o.order_id\n), customer_totals AS (\n  SELECT region, customer_id, name, COUNT(*) AS delivered_order_count,\n         SUM(order_sales_eur) AS customer_sales_eur\n  FROM delivered_orders\n  GROUP BY region, customer_id, name\n), regional_comparison AS (\n  SELECT region, name, customer_sales_eur,\n         SUM(customer_sales_eur) OVER (PARTITION BY region) AS delivered_sales_eur,\n         SUM(delivered_order_count) OVER (PARTITION BY region) AS delivered_order_count,\n         DENSE_RANK() OVER (PARTITION BY region ORDER BY customer_sales_eur DESC) AS sales_rank\n  FROM customer_totals\n)\nSELECT region, delivered_sales_eur, delivered_order_count,\n       name AS top_customer, customer_sales_eur AS top_customer_sales_eur\nFROM regional_comparison\nWHERE sales_rank = 1\nORDER BY region, top_customer;",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 2,
+      "rows": [
+        {
+          "region": "North",
+          "delivered_sales_eur": "88296.90",
+          "delivered_order_count": 52,
+          "top_customer": "Aurora Cabins",
+          "top_customer_sales_eur": "33999.90"
+        },
+        {
+          "region": "South",
+          "delivered_sales_eur": "92329.80",
+          "delivered_order_count": 57,
+          "top_customer": "Harbour Outdoor",
+          "top_customer_sales_eur": "49108.20"
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The answer gives all key facts (North €88,296.90 from 52 orders, South €92,329.80 from 57 orders, top customers Aurora Cabins and Harbour Outdoor), and its extra differences (5 orders, €4,032.90) are arithmetically consistent."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "All table values match the result, and the differences (57 − 52 = 5 orders; 92,329.80 − 88,296.90 = 4,032.90) are correct."
+      }
+    },
+    {
+      "id": "L04",
+      "type": "longer answer",
+      "question": "What problems do customers describe with the Trail Pack 40, and what do they like about it?",
+      "answer": "**Problems:** The straps dig into shoulders when the pack weighs more than 10 kg. Customers also report sore shoulders on longer walks or by day two, and one says the straps need more padding.\n\n**What they like:** The many pockets and separate compartments make it easy to organize gear and find things quickly.",
+      "sql": "SELECT f.\"comment\" FROM feedback AS f JOIN products AS p ON f.product_id = p.product_id WHERE p.name = 'Trail Pack 40' ORDER BY f.feedback_date, f.feedback_id;",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 5,
+      "rows": [
+        {
+          "comment": "The straps dig into the shoulders once the bag weighs over ten kilos."
+        },
+        {
+          "comment": "Buyers like how many separate compartments there are."
+        },
+        {
+          "comment": "Our guides got sore shoulders on day two. Needs more padding."
+        },
+        {
+          "comment": "Fine for a short walk, painful on the shoulders on a long one."
+        },
+        {
+          "comment": "Plenty of pockets, the pupils find their things quickly."
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The answer gives both key facts (straps hurting shoulders under heavy load or on long walks, and many pockets/compartments) with nothing conflicting."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "All statements follow from the comments: straps digging in over ten kilos, sore shoulders on day two and on long walks, a need for more padding, and liking the many pockets and compartments for finding things quickly."
+      }
+    },
+    {
+      "id": "L05",
+      "type": "longer answer",
+      "question": "A shop asks how the Ridge Jacket fits and how it performs in bad weather. What does our customer feedback say?",
+      "answer": "**Fit:** The Ridge Jacket runs small, especially across the shoulders. Customers reported trouble zipping it up in their usual size, and one reviewer recommends going up one size.\n\n**Bad weather:** Customers praised its weather protection. One stayed completely dry after six hours in sleet, and another said it kept out rain and spray on a boat.",
+      "sql": "SELECT f.\"comment\" FROM feedback AS f JOIN products AS p ON p.product_id = f.product_id WHERE p.name = 'Ridge Jacket' ORDER BY f.feedback_date, f.feedback_id;",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 5,
+      "rows": [
+        {
+          "comment": "Medium fits like a small. We now tell everyone to go one size up."
+        },
+        {
+          "comment": "Tight across the shoulders, most people swap to a bigger size."
+        },
+        {
+          "comment": "Stood in sleet for six hours and stayed completely dry."
+        },
+        {
+          "comment": "Half of the exchanges are people who took their normal size and could not close it."
+        },
+        {
+          "comment": "Keeps spray and rain out on the boat. Best jacket we have used."
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The answer states that the jacket runs small with a recommendation to size up, and that it keeps wearers dry in sleet, rain and spray, covering both key facts without contradiction."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The fit and weather statements all follow from the comments: sizing small, tight shoulders, exchanges because people could not close it, advice to go one size up, dryness after six hours in sleet, and keeping out spray and rain on a boat."
+      }
+    },
+    {
+      "id": "L06",
+      "type": "longer answer",
+      "question": "Write a short profile of the customer Aurora Cabins: city, type of customer, customer since when, number of delivered orders and their total sales value.",
+      "answer": "Aurora Cabins is a rental company based in Rovaniemi and has been a customer since April 2, 2019. It has received 20 orders, totaling €33,999.90 in sales.",
+      "sql": "SELECT c.name, c.city, c.customer_type, c.customer_since, COUNT(DISTINCT o.order_id) AS delivered_order_count, ROUND(COALESCE(SUM(ol.quantity * CAST(ol.unit_price_eur AS DECIMAL(12, 2))), 0), 2) AS total_sales_eur FROM customers AS c LEFT JOIN orders AS o ON o.customer_id = c.customer_id AND o.status = 'delivered' LEFT JOIN order_lines AS ol ON ol.order_id = o.order_id WHERE c.name = 'Aurora Cabins' GROUP BY c.customer_id, c.name, c.city, c.customer_type, c.customer_since;",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 1,
+      "rows": [
+        {
+          "name": "Aurora Cabins",
+          "city": "Rovaniemi",
+          "customer_type": "rental company",
+          "customer_since": "2019-04-02",
+          "delivered_order_count": 20,
+          "total_sales_eur": "33999.90"
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The answer gives Rovaniemi, rental company, customer since April 2, 2019, 20 orders and €33,999.90; although it says \"received\" rather than \"delivered\", this plausibly means orders delivered to the customer, so no key fact is missing or contradicted."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The city, customer type, start date, order count and sales total all match the result, and the query counts only delivered orders, so \"received 20 orders\" is consistent with it."
+      }
+    },
+    {
+      "id": "L07",
+      "type": "longer answer",
+      "question": "Describe how the sales value of delivered orders developed from quarter to quarter in 2025, by order date.",
+      "answer": "By order date, sales of delivered orders peaked in Q2 2025, then fell in both remaining quarters, ending the year above Q1.\n\n| Quarter | Sales | Change from previous quarter |\n|---|---:|---:|\n| Q1 | €29,460.90 | — |\n| Q2 | €84,071.30 | +€54,610.40 (+185.37%) |\n| Q3 | €64,117.50 | −€19,953.80 (−23.73%) |\n| Q4 | €42,741.90 | −€21,375.60 (−33.34%) |",
+      "sql": "WITH quarterly_sales AS (\n  SELECT\n    QUARTER(o.order_date) AS quarter,\n    SUM(ol.quantity * CAST(ol.unit_price_eur AS DECIMAL(12, 2))) AS sales_eur\n  FROM orders AS o\n  JOIN order_lines AS ol ON ol.order_id = o.order_id\n  WHERE o.status = 'delivered'\n    AND o.order_date >= DATE '2025-01-01'\n    AND o.order_date < DATE '2026-01-01'\n  GROUP BY QUARTER(o.order_date)\n)\nSELECT\n  q.quarter,\n  q.sales_eur,\n  q.sales_eur - p.sales_eur AS qoq_change_eur,\n  ROUND(100.0 * (q.sales_eur - p.sales_eur) / NULLIF(p.sales_eur, 0), 2) AS qoq_change_pct\nFROM quarterly_sales AS q\nLEFT JOIN quarterly_sales AS p ON p.quarter = q.quarter - 1\nORDER BY q.quarter;",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 4,
+      "rows": [
+        {
+          "quarter": 1,
+          "sales_eur": "29460.90",
+          "qoq_change_eur": null,
+          "qoq_change_pct": null
+        },
+        {
+          "quarter": 2,
+          "sales_eur": "84071.30",
+          "qoq_change_eur": "54610.40",
+          "qoq_change_pct": 185.37
+        },
+        {
+          "quarter": 3,
+          "sales_eur": "64117.50",
+          "qoq_change_eur": "-19953.80",
+          "qoq_change_pct": -23.73
+        },
+        {
+          "quarter": 4,
+          "sales_eur": "42741.90",
+          "qoq_change_eur": "-21375.60",
+          "qoq_change_pct": -33.34
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The answer gives all four quarterly values exactly and identifies Q2 as the peak, with a consistent description of the trend and nothing contradicting the key facts."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "All quarterly figures and changes match the result, and the trend (peak in Q2, declines in Q3 and Q4, Q4 at €42,741.90 still above Q1's €29,460.90) follows from it."
+      }
+    },
+    {
+      "id": "L08",
+      "type": "longer answer",
+      "question": "Which product has the lowest average rating, and what reasons do customers give?",
+      "answer": "The **Storm Stove** has the lowest average rating: **2.0** across six reviews.\n\nCustomers said it repeatedly went out in windy conditions and took a long time to boil water below freezing. Two reviews raised safety concerns: one customer reported a flare-up that singed a glove, and another smelled gas at the hose connection. One customer praised how small it folds, saying it fits in a jacket pocket.",
+      "sql": "WITH product_ratings AS (\n  SELECT product_id, AVG(rating) AS average_rating\n  FROM feedback\n  GROUP BY product_id\n), lowest_rated AS (\n  SELECT product_id, average_rating\n  FROM product_ratings\n  WHERE average_rating = (SELECT MIN(average_rating) FROM product_ratings)\n)\nSELECT p.name AS product, lr.average_rating, f.rating, f.\"comment\" AS comment\nFROM lowest_rated AS lr\nJOIN products AS p ON p.product_id = lr.product_id\nJOIN feedback AS f ON f.product_id = lr.product_id\nORDER BY p.name, f.feedback_date, f.feedback_id;",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 6,
+      "rows": [
+        {
+          "product": "Storm Stove",
+          "average_rating": 2.0,
+          "rating": 2,
+          "comment": "Goes out as soon as there is a breeze, in spite of the name."
+        },
+        {
+          "product": "Storm Stove",
+          "average_rating": 2.0,
+          "rating": 1,
+          "comment": "A large flame shot up when we lit it and singed a glove. Someone could get hurt."
+        },
+        {
+          "product": "Storm Stove",
+          "average_rating": 2.0,
+          "rating": 4,
+          "comment": "Folds so small that it goes in a jacket pocket."
+        },
+        {
+          "product": "Storm Stove",
+          "average_rating": 2.0,
+          "rating": 1,
+          "comment": "We smelled gas at the hose connection and stopped using it with the children."
+        },
+        {
+          "product": "Storm Stove",
+          "average_rating": 2.0,
+          "rating": 2,
+          "comment": "On the open shore the wind blew it out again and again."
+        },
+        {
+          "product": "Storm Stove",
+          "average_rating": 2.0,
+          "rating": 2,
+          "comment": "Takes for ever to boil water when it is below zero."
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The answer names the Storm Stove at 2.0 and covers going out in wind, slow boiling in cold, and both safety concerns (a flare-up that singed a glove and a gas smell), with no conflicting statements."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "All statements match the result: the Storm Stove averages 2.0 over six reviews, with wind blowouts reported twice, slow boiling below zero, a flare that singed a glove, a gas smell at the hose connection, and praise for its compact folding."
+      }
+    },
+    {
+      "id": "L09",
+      "type": "longer answer",
+      "question": "Compare what customers say about the Beam Headlamp and the Winter Sleeping Bag when they are used in cold weather.",
+      "answer": "Customers reported that the **Beam Headlamp’s battery didn’t last in the cold**, while the **Winter Sleeping Bag kept people warm but was bulky**.\n\n- **Beam Headlamp:** Aurora Cabins said it died after an hour outside at minus 20, and Tundra Tours said it didn’t hold a charge through a winter evening tour. Polar Gear Shop said customers came back asking for spare batteries. Other reviewers praised its brightness but didn’t mention cold-weather use.\n- **Winter Sleeping Bag:** Aurora Cabins said guests slept warm at minus 25, and Tundra Tours said nobody was cold even in an unheated hut. Other reviewers found it warm or cosy but said it took up too much backpack space or was too bulky for children to carry far.",
+      "sql": "SELECT p.name AS product_name, c.name AS customer_name, f.feedback_date, f.rating, f.\"comment\"\nFROM feedback AS f\nJOIN products AS p ON p.product_id = f.product_id\nJOIN customers AS c ON c.customer_id = f.customer_id\nWHERE p.name IN ('Beam Headlamp', 'Winter Sleeping Bag')\nORDER BY p.name, f.feedback_date, f.feedback_id;",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 9,
+      "rows": [
+        {
+          "product_name": "Beam Headlamp",
+          "customer_name": "Aurora Cabins",
+          "feedback_date": "2025-01-09",
+          "rating": 2,
+          "comment": "Dead after one hour outside at minus twenty."
+        },
+        {
+          "product_name": "Beam Headlamp",
+          "customer_name": "Tundra Tours",
+          "feedback_date": "2025-02-03",
+          "rating": 2,
+          "comment": "The charge does not last through an evening tour in winter."
+        },
+        {
+          "product_name": "Beam Headlamp",
+          "customer_name": "Archipelago Store",
+          "feedback_date": "2025-10-30",
+          "rating": 5,
+          "comment": "Really bright for the price."
+        },
+        {
+          "product_name": "Beam Headlamp",
+          "customer_name": "Meadow Scouts",
+          "feedback_date": "2025-11-20",
+          "rating": 5,
+          "comment": "Lights up the whole forest path. We borrowed one and want our own."
+        },
+        {
+          "product_name": "Beam Headlamp",
+          "customer_name": "Polar Gear Shop",
+          "feedback_date": "2025-12-04",
+          "rating": 3,
+          "comment": "In cold weather people come back asking for a spare battery."
+        },
+        {
+          "product_name": "Winter Sleeping Bag",
+          "customer_name": "Aurora Cabins",
+          "feedback_date": "2025-01-22",
+          "rating": 5,
+          "comment": "Guests slept warm at minus twenty five."
+        },
+        {
+          "product_name": "Winter Sleeping Bag",
+          "customer_name": "Tundra Tours",
+          "feedback_date": "2025-02-27",
+          "rating": 5,
+          "comment": "Nobody was cold, even in an unheated hut."
+        },
+        {
+          "product_name": "Winter Sleeping Bag",
+          "customer_name": "Lakeside Rentals",
+          "feedback_date": "2025-03-11",
+          "rating": 4,
+          "comment": "Very cosy, but it takes up half of a backpack."
+        },
+        {
+          "product_name": "Winter Sleeping Bag",
+          "customer_name": "Forest School Pori",
+          "feedback_date": "2025-10-15",
+          "rating": 4,
+          "comment": "Warm enough for the children. Too bulky for them to carry far."
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The answer states that the Beam Headlamp's battery does not last in the cold and that the Winter Sleeping Bag keeps people warm, giving both key facts, and the extra detail about bulk and brightness does not conflict with them."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "All statements match the rows: the headlamp's cold-weather complaints, the praise of brightness without mention of cold, and the sleeping bag's warmth and bulk comments (Lakeside Rentals and Forest School Pori) are accurately reported."
+      }
+    },
+    {
+      "id": "L10",
+      "type": "longer answer",
+      "question": "Do customers mention problems with our deliveries? What do they say?",
+      "answer": "Yes. Three of the 39 feedback comments mention delivery problems, all involving late arrivals:\n\n- **Harbour Outdoor (May 7):** The parcel arrived nine days late.\n- **West Coast Camping (July 15):** The delivery arrived after their season opened, which they said cost them bookings.\n- **City Trekkers (August 27):** They waited two weeks longer than promised.",
+      "sql": "SELECT f.feedback_id, f.feedback_date, c.name AS customer_name, f.rating, f.\"comment\" FROM feedback AS f LEFT JOIN customers AS c ON c.customer_id = f.customer_id WHERE f.\"comment\" IS NOT NULL ORDER BY f.feedback_date, f.feedback_id;",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 39,
+      "rows": [
+        {
+          "feedback_id": 1,
+          "feedback_date": "2025-01-09",
+          "customer_name": "Aurora Cabins",
+          "rating": 2,
+          "comment": "Dead after one hour outside at minus twenty."
+        },
+        {
+          "feedback_id": 2,
+          "feedback_date": "2025-01-16",
+          "customer_name": "Aurora Cabins",
+          "rating": 2,
+          "comment": "Goes out as soon as there is a breeze, in spite of the name."
+        },
+        {
+          "feedback_id": 3,
+          "feedback_date": "2025-01-22",
+          "customer_name": "Aurora Cabins",
+          "rating": 5,
+          "comment": "Guests slept warm at minus twenty five."
+        },
+        {
+          "feedback_id": 4,
+          "feedback_date": "2025-01-28",
+          "customer_name": "Harbour Outdoor",
+          "rating": 3,
+          "comment": "Medium fits like a small. We now tell everyone to go one size up."
+        },
+        {
+          "feedback_id": 5,
+          "feedback_date": "2025-02-03",
+          "customer_name": "Tundra Tours",
+          "rating": 2,
+          "comment": "The charge does not last through an evening tour in winter."
+        },
+        {
+          "feedback_id": 6,
+          "feedback_date": "2025-02-14",
+          "customer_name": "Aurora Cabins",
+          "rating": 2,
+          "comment": "Water came in along the seams on the first rainy night. Guests woke up with wet bags."
+        },
+        {
+          "feedback_id": 7,
+          "feedback_date": "2025-02-20",
+          "customer_name": "Polar Gear Shop",
+          "rating": 3,
+          "comment": "Tight across the shoulders, most people swap to a bigger size."
+        },
+        {
+          "feedback_id": 8,
+          "feedback_date": "2025-02-27",
+          "customer_name": "Tundra Tours",
+          "rating": 5,
+          "comment": "Nobody was cold, even in an unheated hut."
+        },
+        {
+          "feedback_id": 9,
+          "feedback_date": "2025-03-05",
+          "customer_name": "Harbour Outdoor",
+          "rating": 2,
+          "comment": "The straps dig into the shoulders once the bag weighs over ten kilos."
+        },
+        {
+          "feedback_id": 10,
+          "feedback_date": "2025-03-11",
+          "customer_name": "Lakeside Rentals",
+          "rating": 4,
+          "comment": "Very cosy, but it takes up half of a backpack."
+        },
+        {
+          "feedback_id": 11,
+          "feedback_date": "2025-03-17",
+          "customer_name": "Tundra Tours",
+          "rating": 1,
+          "comment": "A large flame shot up when we lit it and singed a glove. Someone could get hurt."
+        },
+        {
+          "feedback_id": 12,
+          "feedback_date": "2025-04-08",
+          "customer_name": "City Trekkers",
+          "rating": 4,
+          "comment": "Folds so small that it goes in a jacket pocket."
+        },
+        {
+          "feedback_id": 13,
+          "feedback_date": "2025-04-22",
+          "customer_name": "West Coast Camping",
+          "rating": 2,
+          "comment": "Seams drip after an hour of heavy rain. We had to tape them ourselves."
+        },
+        {
+          "feedback_id": 14,
+          "feedback_date": "2025-05-02",
+          "customer_name": "Birch and Boot",
+          "rating": 5,
+          "comment": "So light that customers think the bag is empty. Easy to sell."
+        },
+        {
+          "feedback_id": 15,
+          "feedback_date": "2025-05-07",
+          "customer_name": "Harbour Outdoor",
+          "rating": 4,
+          "comment": "Nice colours, sells well to students. The parcel came nine days late, though."
+        },
+        {
+          "feedback_id": 16,
+          "feedback_date": "2025-05-19",
+          "customer_name": "Harbour Outdoor",
+          "rating": 3,
+          "comment": "Two buyers returned theirs because the floor seam let water through."
+        },
+        {
+          "feedback_id": 17,
+          "feedback_date": "2025-05-28",
+          "customer_name": "Forest School Pori",
+          "rating": 1,
+          "comment": "We smelled gas at the hose connection and stopped using it with the children."
+        },
+        {
+          "feedback_id": 18,
+          "feedback_date": "2025-06-06",
+          "customer_name": "Birch and Boot",
+          "rating": 4,
+          "comment": "Buyers like how many separate compartments there are."
+        },
+        {
+          "feedback_id": 19,
+          "feedback_date": "2025-06-11",
+          "customer_name": "City Trekkers",
+          "rating": 3,
+          "comment": "The door zip gets stuck halfway almost every time."
+        },
+        {
+          "feedback_id": 20,
+          "feedback_date": "2025-06-18",
+          "customer_name": "Island Adventures",
+          "rating": 2,
+          "comment": "On the open shore the wind blew it out again and again."
+        },
+        {
+          "feedback_id": 21,
+          "feedback_date": "2025-06-30",
+          "customer_name": "Tundra Tours",
+          "rating": 2,
+          "comment": "Not dry inside in proper rain, the stitching is the weak spot."
+        },
+        {
+          "feedback_id": 22,
+          "feedback_date": "2025-07-02",
+          "customer_name": "Tundra Tours",
+          "rating": 2,
+          "comment": "Our guides got sore shoulders on day two. Needs more padding."
+        },
+        {
+          "feedback_id": 23,
+          "feedback_date": "2025-07-08",
+          "customer_name": "Lakeside Rentals",
+          "rating": 2,
+          "comment": "Zip came apart on three of our ten tents during the summer."
+        },
+        {
+          "feedback_id": 24,
+          "feedback_date": "2025-07-15",
+          "customer_name": "West Coast Camping",
+          "rating": 4,
+          "comment": "Roomy for a family. It arrived after our season opening, which cost us bookings."
+        },
+        {
+          "feedback_id": 25,
+          "feedback_date": "2025-07-21",
+          "customer_name": "Polar Gear Shop",
+          "rating": 4,
+          "comment": "Weighs next to nothing and is up in five minutes, even alone."
+        },
+        {
+          "feedback_id": 26,
+          "feedback_date": "2025-08-03",
+          "customer_name": "Island Adventures",
+          "rating": 3,
+          "comment": "Zipper teeth no longer close after a few weeks by the sea."
+        },
+        {
+          "feedback_id": 27,
+          "feedback_date": "2025-08-15",
+          "customer_name": "City Trekkers",
+          "rating": 3,
+          "comment": "Fine for a short walk, painful on the shoulders on a long one."
+        },
+        {
+          "feedback_id": 28,
+          "feedback_date": "2025-08-19",
+          "customer_name": "Lakeside Rentals",
+          "rating": 5,
+          "comment": "Families love the space and the big porch."
+        },
+        {
+          "feedback_id": 29,
+          "feedback_date": "2025-08-27",
+          "customer_name": "City Trekkers",
+          "rating": 4,
+          "comment": "Good simple bag. We waited two weeks longer than promised."
+        },
+        {
+          "feedback_id": 30,
+          "feedback_date": "2025-09-12",
+          "customer_name": "Archipelago Store",
+          "rating": 4,
+          "comment": "Beginners manage to pitch it without reading the instructions."
+        },
+        {
+          "feedback_id": 31,
+          "feedback_date": "2025-09-18",
+          "customer_name": "Tundra Tours",
+          "rating": 5,
+          "comment": "Stood in sleet for six hours and stayed completely dry."
+        },
+        {
+          "feedback_id": 32,
+          "feedback_date": "2025-09-26",
+          "customer_name": "Forest School Pori",
+          "rating": 4,
+          "comment": "Plenty of pockets, the pupils find their things quickly."
+        },
+        {
+          "feedback_id": 33,
+          "feedback_date": "2025-10-09",
+          "customer_name": "Birch and Boot",
+          "rating": 3,
+          "comment": "Half of the exchanges are people who took their normal size and could not close it."
+        },
+        {
+          "feedback_id": 34,
+          "feedback_date": "2025-10-15",
+          "customer_name": "Forest School Pori",
+          "rating": 4,
+          "comment": "Warm enough for the children. Too bulky for them to carry far."
+        },
+        {
+          "feedback_id": 35,
+          "feedback_date": "2025-10-21",
+          "customer_name": "Island Adventures",
+          "rating": 5,
+          "comment": "Keeps spray and rain out on the boat. Best jacket we have used."
+        },
+        {
+          "feedback_id": 36,
+          "feedback_date": "2025-10-30",
+          "customer_name": "Archipelago Store",
+          "rating": 5,
+          "comment": "Really bright for the price."
+        },
+        {
+          "feedback_id": 37,
+          "feedback_date": "2025-11-12",
+          "customer_name": "Lakeside Rentals",
+          "rating": 2,
+          "comment": "Takes for ever to boil water when it is below zero."
+        },
+        {
+          "feedback_id": 38,
+          "feedback_date": "2025-11-20",
+          "customer_name": "Meadow Scouts",
+          "rating": 5,
+          "comment": "Lights up the whole forest path. We borrowed one and want our own."
+        },
+        {
+          "feedback_id": 39,
+          "feedback_date": "2025-12-04",
+          "customer_name": "Polar Gear Shop",
+          "rating": 3,
+          "comment": "In cold weather people come back asking for a spare battery."
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The answer gives all key facts: three late-delivery comments (nine days late, two weeks longer than promised, after season opening) and that one customer lost bookings, with no conflicting statements."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "All statements match the result: 39 comments, of which three (feedback 15, 24 and 29) mention late delivery with the customer names, dates and details as given."
+      }
+    },
+    {
+      "id": "L11",
+      "type": "longer answer",
+      "question": "How is the sales value of delivered orders divided between the product categories? Name the largest and the smallest.",
+      "answer": "**Tents** accounted for the largest share of delivered sales (49.93%), and **footwear** accounted for the smallest (2.98%).\n\n| Category | Sales value | Share of delivered sales |\n|---|---:|---:|\n| Tents | €110,043.00 | 49.93% |\n| Backpacks | €36,960.00 | 16.77% |\n| Clothing | €25,955.00 | 11.78% |\n| Sleeping | €18,615.00 | 8.45% |\n| Cooking | €13,074.60 | 5.93% |\n| Lighting | €9,177.00 | 4.16% |\n| Footwear | €6,567.00 | 2.98% |",
+      "sql": "WITH category_sales AS (\n  SELECT p.category,\n         SUM(ol.quantity * CAST(ol.unit_price_eur AS DECIMAL(18, 2))) AS sales_value_eur\n  FROM orders AS o\n  JOIN order_lines AS ol ON ol.order_id = o.order_id\n  JOIN products AS p ON p.product_id = ol.product_id\n  WHERE o.status = 'delivered'\n  GROUP BY p.category\n)\nSELECT category,\n       sales_value_eur,\n       ROUND(100.0 * sales_value_eur / SUM(sales_value_eur) OVER (), 2) AS share_of_delivered_sales_pct,\n       sales_value_eur = MAX(sales_value_eur) OVER () AS is_largest,\n       sales_value_eur = MIN(sales_value_eur) OVER () AS is_smallest\nFROM category_sales\nORDER BY sales_value_eur DESC, category;",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 7,
+      "rows": [
+        {
+          "category": "tents",
+          "sales_value_eur": "110043.00",
+          "share_of_delivered_sales_pct": 49.93,
+          "is_largest": true,
+          "is_smallest": false
+        },
+        {
+          "category": "backpacks",
+          "sales_value_eur": "36960.00",
+          "share_of_delivered_sales_pct": 16.77,
+          "is_largest": false,
+          "is_smallest": false
+        },
+        {
+          "category": "clothing",
+          "sales_value_eur": "25955.00",
+          "share_of_delivered_sales_pct": 11.78,
+          "is_largest": false,
+          "is_smallest": false
+        },
+        {
+          "category": "sleeping",
+          "sales_value_eur": "18615.00",
+          "share_of_delivered_sales_pct": 8.45,
+          "is_largest": false,
+          "is_smallest": false
+        },
+        {
+          "category": "cooking",
+          "sales_value_eur": "13074.60",
+          "share_of_delivered_sales_pct": 5.93,
+          "is_largest": false,
+          "is_smallest": false
+        },
+        {
+          "category": "lighting",
+          "sales_value_eur": "9177.00",
+          "share_of_delivered_sales_pct": 4.16,
+          "is_largest": false,
+          "is_smallest": false
+        },
+        {
+          "category": "footwear",
+          "sales_value_eur": "6567.00",
+          "share_of_delivered_sales_pct": 2.98,
+          "is_largest": false,
+          "is_smallest": true
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The answer names tents as the largest category with €110,043.00 and footwear as the smallest with €6,567.00, matching both key facts without any conflicting statement."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "All category values, shares, and the identification of tents as largest and footwear as smallest match the query result."
+      }
+    },
+    {
+      "id": "L12",
+      "type": "longer answer",
+      "question": "Why have customers cancelled orders? Summarise the main reasons.",
+      "answer": "The main reason was **stock shortages or items not being available in time**, accounting for 5 of the 9 cancellations with a recorded reason. Items were sold out, unavailable in the size needed, or not available by the customer’s deadline.\n\nThe remaining cancellations were 2 duplicate orders, 1 accidental order, and 1 because the customer found the same products cheaper elsewhere.",
+      "sql": "WITH reasons AS (\n  SELECT order_id, cancel_reason,\n    CASE\n      WHEN cancel_reason LIKE 'We had run out%' OR cancel_reason LIKE 'Sleeping bags sold out%' OR cancel_reason LIKE 'No stock left%' OR cancel_reason LIKE 'The tent they wanted was out of stock%' OR cancel_reason LIKE 'Item not available before%' THEN 'Stock shortage or item unavailable in time'\n      WHEN cancel_reason LIKE 'Duplicate of an earlier order%' OR cancel_reason LIKE 'Customer pressed the button twice%' THEN 'Duplicate order'\n      WHEN cancel_reason LIKE 'Ordered by accident%' THEN 'Accidental order'\n      WHEN cancel_reason LIKE 'Found the same products cheaper elsewhere%' THEN 'Lower price elsewhere'\n      ELSE 'Other reason'\n    END AS reason_category\n  FROM orders\n  WHERE status = 'cancelled' AND cancel_reason IS NOT NULL\n)\nSELECT reason_category,\n       COUNT(*) OVER (PARTITION BY reason_category) AS cancellations_in_category,\n       order_id,\n       cancel_reason\nFROM reasons\nORDER BY cancellations_in_category DESC, reason_category, order_id;",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 9,
+      "rows": [
+        {
+          "reason_category": "Stock shortage or item unavailable in time",
+          "cancellations_in_category": 5,
+          "order_id": 1048,
+          "cancel_reason": "We had run out and could not say when more would arrive"
+        },
+        {
+          "reason_category": "Stock shortage or item unavailable in time",
+          "cancellations_in_category": 5,
+          "order_id": 1052,
+          "cancel_reason": "Sleeping bags sold out, customer did not want to wait for the next batch"
+        },
+        {
+          "reason_category": "Stock shortage or item unavailable in time",
+          "cancellations_in_category": 5,
+          "order_id": 1061,
+          "cancel_reason": "Item not available before their season started"
+        },
+        {
+          "reason_category": "Stock shortage or item unavailable in time",
+          "cancellations_in_category": 5,
+          "order_id": 1121,
+          "cancel_reason": "No stock left in the size they needed"
+        },
+        {
+          "reason_category": "Stock shortage or item unavailable in time",
+          "cancellations_in_category": 5,
+          "order_id": 1122,
+          "cancel_reason": "The tent they wanted was out of stock"
+        },
+        {
+          "reason_category": "Duplicate order",
+          "cancellations_in_category": 2,
+          "order_id": 1028,
+          "cancel_reason": "Customer pressed the button twice, same order came in two times"
+        },
+        {
+          "reason_category": "Duplicate order",
+          "cancellations_in_category": 2,
+          "order_id": 1072,
+          "cancel_reason": "Duplicate of an earlier order"
+        },
+        {
+          "reason_category": "Accidental order",
+          "cancellations_in_category": 1,
+          "order_id": 1107,
+          "cancel_reason": "Ordered by accident"
+        },
+        {
+          "reason_category": "Lower price elsewhere",
+          "cancellations_in_category": 1,
+          "order_id": 1038,
+          "cancel_reason": "Found the same products cheaper elsewhere"
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The answer gives all key facts (stock shortages or unavailability as the main reason, duplicate and accidental orders, and one customer finding the products cheaper elsewhere) with consistent counts and nothing contradictory."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The counts (5 stock-related, 2 duplicates, 1 accidental, 1 cheaper elsewhere, 9 in total with a recorded reason) and the descriptions all match the query result."
+      }
+    },
+    {
+      "id": "L13",
+      "type": "longer answer",
+      "question": "Has any customer reported something that could be dangerous? Describe it.",
+      "answer": "Yes. Two customers reported potential safety hazards with the **Storm Stove**:\n\n- **Tundra Tours:** A large flame shot up when they lit the stove and singed a glove.\n- **Forest School Pori:** They smelled gas at the hose connection and stopped using the stove with the children.\n\nNeither report mentioned an injury.",
+      "sql": "SELECT f.feedback_id, c.name AS customer_name, p.name AS product_name, f.feedback_date, f.rating, f.\"comment\" FROM feedback AS f LEFT JOIN customers AS c ON c.customer_id = f.customer_id LEFT JOIN products AS p ON p.product_id = f.product_id ORDER BY f.feedback_date, f.feedback_id;",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 39,
+      "rows": [
+        {
+          "feedback_id": 1,
+          "customer_name": "Aurora Cabins",
+          "product_name": "Beam Headlamp",
+          "feedback_date": "2025-01-09",
+          "rating": 2,
+          "comment": "Dead after one hour outside at minus twenty."
+        },
+        {
+          "feedback_id": 2,
+          "customer_name": "Aurora Cabins",
+          "product_name": "Storm Stove",
+          "feedback_date": "2025-01-16",
+          "rating": 2,
+          "comment": "Goes out as soon as there is a breeze, in spite of the name."
+        },
+        {
+          "feedback_id": 3,
+          "customer_name": "Aurora Cabins",
+          "product_name": "Winter Sleeping Bag",
+          "feedback_date": "2025-01-22",
+          "rating": 5,
+          "comment": "Guests slept warm at minus twenty five."
+        },
+        {
+          "feedback_id": 4,
+          "customer_name": "Harbour Outdoor",
+          "product_name": "Ridge Jacket",
+          "feedback_date": "2025-01-28",
+          "rating": 3,
+          "comment": "Medium fits like a small. We now tell everyone to go one size up."
+        },
+        {
+          "feedback_id": 5,
+          "customer_name": "Tundra Tours",
+          "product_name": "Beam Headlamp",
+          "feedback_date": "2025-02-03",
+          "rating": 2,
+          "comment": "The charge does not last through an evening tour in winter."
+        },
+        {
+          "feedback_id": 6,
+          "customer_name": "Aurora Cabins",
+          "product_name": "Fell Tent 2",
+          "feedback_date": "2025-02-14",
+          "rating": 2,
+          "comment": "Water came in along the seams on the first rainy night. Guests woke up with wet bags."
+        },
+        {
+          "feedback_id": 7,
+          "customer_name": "Polar Gear Shop",
+          "product_name": "Ridge Jacket",
+          "feedback_date": "2025-02-20",
+          "rating": 3,
+          "comment": "Tight across the shoulders, most people swap to a bigger size."
+        },
+        {
+          "feedback_id": 8,
+          "customer_name": "Tundra Tours",
+          "product_name": "Winter Sleeping Bag",
+          "feedback_date": "2025-02-27",
+          "rating": 5,
+          "comment": "Nobody was cold, even in an unheated hut."
+        },
+        {
+          "feedback_id": 9,
+          "customer_name": "Harbour Outdoor",
+          "product_name": "Trail Pack 40",
+          "feedback_date": "2025-03-05",
+          "rating": 2,
+          "comment": "The straps dig into the shoulders once the bag weighs over ten kilos."
+        },
+        {
+          "feedback_id": 10,
+          "customer_name": "Lakeside Rentals",
+          "product_name": "Winter Sleeping Bag",
+          "feedback_date": "2025-03-11",
+          "rating": 4,
+          "comment": "Very cosy, but it takes up half of a backpack."
+        },
+        {
+          "feedback_id": 11,
+          "customer_name": "Tundra Tours",
+          "product_name": "Storm Stove",
+          "feedback_date": "2025-03-17",
+          "rating": 1,
+          "comment": "A large flame shot up when we lit it and singed a glove. Someone could get hurt."
+        },
+        {
+          "feedback_id": 12,
+          "customer_name": "City Trekkers",
+          "product_name": "Storm Stove",
+          "feedback_date": "2025-04-08",
+          "rating": 4,
+          "comment": "Folds so small that it goes in a jacket pocket."
+        },
+        {
+          "feedback_id": 13,
+          "customer_name": "West Coast Camping",
+          "product_name": "Fell Tent 2",
+          "feedback_date": "2025-04-22",
+          "rating": 2,
+          "comment": "Seams drip after an hour of heavy rain. We had to tape them ourselves."
+        },
+        {
+          "feedback_id": 14,
+          "customer_name": "Birch and Boot",
+          "product_name": "Fell Tent 2",
+          "feedback_date": "2025-05-02",
+          "rating": 5,
+          "comment": "So light that customers think the bag is empty. Easy to sell."
+        },
+        {
+          "feedback_id": 15,
+          "customer_name": "Harbour Outdoor",
+          "product_name": "Day Pack 20",
+          "feedback_date": "2025-05-07",
+          "rating": 4,
+          "comment": "Nice colours, sells well to students. The parcel came nine days late, though."
+        },
+        {
+          "feedback_id": 16,
+          "customer_name": "Harbour Outdoor",
+          "product_name": "Fell Tent 2",
+          "feedback_date": "2025-05-19",
+          "rating": 3,
+          "comment": "Two buyers returned theirs because the floor seam let water through."
+        },
+        {
+          "feedback_id": 17,
+          "customer_name": "Forest School Pori",
+          "product_name": "Storm Stove",
+          "feedback_date": "2025-05-28",
+          "rating": 1,
+          "comment": "We smelled gas at the hose connection and stopped using it with the children."
+        },
+        {
+          "feedback_id": 18,
+          "customer_name": "Birch and Boot",
+          "product_name": "Trail Pack 40",
+          "feedback_date": "2025-06-06",
+          "rating": 4,
+          "comment": "Buyers like how many separate compartments there are."
+        },
+        {
+          "feedback_id": 19,
+          "customer_name": "City Trekkers",
+          "product_name": "Fell Tent 2",
+          "feedback_date": "2025-06-11",
+          "rating": 3,
+          "comment": "The door zip gets stuck halfway almost every time."
+        },
+        {
+          "feedback_id": 20,
+          "customer_name": "Island Adventures",
+          "product_name": "Storm Stove",
+          "feedback_date": "2025-06-18",
+          "rating": 2,
+          "comment": "On the open shore the wind blew it out again and again."
+        },
+        {
+          "feedback_id": 21,
+          "customer_name": "Tundra Tours",
+          "product_name": "Fell Tent 2",
+          "feedback_date": "2025-06-30",
+          "rating": 2,
+          "comment": "Not dry inside in proper rain, the stitching is the weak spot."
+        },
+        {
+          "feedback_id": 22,
+          "customer_name": "Tundra Tours",
+          "product_name": "Trail Pack 40",
+          "feedback_date": "2025-07-02",
+          "rating": 2,
+          "comment": "Our guides got sore shoulders on day two. Needs more padding."
+        },
+        {
+          "feedback_id": 23,
+          "customer_name": "Lakeside Rentals",
+          "product_name": "Fell Tent 2",
+          "feedback_date": "2025-07-08",
+          "rating": 2,
+          "comment": "Zip came apart on three of our ten tents during the summer."
+        },
+        {
+          "feedback_id": 24,
+          "customer_name": "West Coast Camping",
+          "product_name": "Fell Tent 4",
+          "feedback_date": "2025-07-15",
+          "rating": 4,
+          "comment": "Roomy for a family. It arrived after our season opening, which cost us bookings."
+        },
+        {
+          "feedback_id": 25,
+          "customer_name": "Polar Gear Shop",
+          "product_name": "Fell Tent 2",
+          "feedback_date": "2025-07-21",
+          "rating": 4,
+          "comment": "Weighs next to nothing and is up in five minutes, even alone."
+        },
+        {
+          "feedback_id": 26,
+          "customer_name": "Island Adventures",
+          "product_name": "Fell Tent 2",
+          "feedback_date": "2025-08-03",
+          "rating": 3,
+          "comment": "Zipper teeth no longer close after a few weeks by the sea."
+        },
+        {
+          "feedback_id": 27,
+          "customer_name": "City Trekkers",
+          "product_name": "Trail Pack 40",
+          "feedback_date": "2025-08-15",
+          "rating": 3,
+          "comment": "Fine for a short walk, painful on the shoulders on a long one."
+        },
+        {
+          "feedback_id": 28,
+          "customer_name": "Lakeside Rentals",
+          "product_name": "Fell Tent 4",
+          "feedback_date": "2025-08-19",
+          "rating": 5,
+          "comment": "Families love the space and the big porch."
+        },
+        {
+          "feedback_id": 29,
+          "customer_name": "City Trekkers",
+          "product_name": "Day Pack 20",
+          "feedback_date": "2025-08-27",
+          "rating": 4,
+          "comment": "Good simple bag. We waited two weeks longer than promised."
+        },
+        {
+          "feedback_id": 30,
+          "customer_name": "Archipelago Store",
+          "product_name": "Fell Tent 2",
+          "feedback_date": "2025-09-12",
+          "rating": 4,
+          "comment": "Beginners manage to pitch it without reading the instructions."
+        },
+        {
+          "feedback_id": 31,
+          "customer_name": "Tundra Tours",
+          "product_name": "Ridge Jacket",
+          "feedback_date": "2025-09-18",
+          "rating": 5,
+          "comment": "Stood in sleet for six hours and stayed completely dry."
+        },
+        {
+          "feedback_id": 32,
+          "customer_name": "Forest School Pori",
+          "product_name": "Trail Pack 40",
+          "feedback_date": "2025-09-26",
+          "rating": 4,
+          "comment": "Plenty of pockets, the pupils find their things quickly."
+        },
+        {
+          "feedback_id": 33,
+          "customer_name": "Birch and Boot",
+          "product_name": "Ridge Jacket",
+          "feedback_date": "2025-10-09",
+          "rating": 3,
+          "comment": "Half of the exchanges are people who took their normal size and could not close it."
+        },
+        {
+          "feedback_id": 34,
+          "customer_name": "Forest School Pori",
+          "product_name": "Winter Sleeping Bag",
+          "feedback_date": "2025-10-15",
+          "rating": 4,
+          "comment": "Warm enough for the children. Too bulky for them to carry far."
+        },
+        {
+          "feedback_id": 35,
+          "customer_name": "Island Adventures",
+          "product_name": "Ridge Jacket",
+          "feedback_date": "2025-10-21",
+          "rating": 5,
+          "comment": "Keeps spray and rain out on the boat. Best jacket we have used."
+        },
+        {
+          "feedback_id": 36,
+          "customer_name": "Archipelago Store",
+          "product_name": "Beam Headlamp",
+          "feedback_date": "2025-10-30",
+          "rating": 5,
+          "comment": "Really bright for the price."
+        },
+        {
+          "feedback_id": 37,
+          "customer_name": "Lakeside Rentals",
+          "product_name": "Storm Stove",
+          "feedback_date": "2025-11-12",
+          "rating": 2,
+          "comment": "Takes for ever to boil water when it is below zero."
+        },
+        {
+          "feedback_id": 38,
+          "customer_name": "Meadow Scouts",
+          "product_name": "Beam Headlamp",
+          "feedback_date": "2025-11-20",
+          "rating": 5,
+          "comment": "Lights up the whole forest path. We borrowed one and want our own."
+        },
+        {
+          "feedback_id": 39,
+          "customer_name": "Polar Gear Shop",
+          "product_name": "Beam Headlamp",
+          "feedback_date": "2025-12-04",
+          "rating": 3,
+          "comment": "In cold weather people come back asking for a spare battery."
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The answer gives both key facts (a large flame on lighting the Storm Stove that singed a glove, and a gas smell at the hose connection) with no conflicting statements."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "Both Storm Stove reports (feedback 11 and 17) are accurately described, and neither comment mentions an injury, so every statement follows from the result."
+      }
+    },
+    {
+      "id": "L14",
+      "type": "longer answer",
+      "question": "A customer wants to use the Storm Stove on a windy winter trip. What should we tell them, based on the feedback?",
+      "answer": "We wouldn’t recommend relying on the Storm Stove for a windy winter trip. Two reviewers reported that wind blew it out, and another said it took a very long time to boil water below zero. Reviewers also raised safety concerns: one reported a flare-up at ignition that singed a glove, and another smelled gas at the hose connection. It folds small enough to fit in a jacket pocket, but we’d choose a different stove for this trip.",
+      "sql": "SELECT f.feedback_date, f.rating, f.\"comment\" FROM feedback AS f JOIN products AS p ON f.product_id = p.product_id WHERE p.name = 'Storm Stove' ORDER BY f.feedback_date, f.feedback_id;",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 6,
+      "rows": [
+        {
+          "feedback_date": "2025-01-16",
+          "rating": 2,
+          "comment": "Goes out as soon as there is a breeze, in spite of the name."
+        },
+        {
+          "feedback_date": "2025-03-17",
+          "rating": 1,
+          "comment": "A large flame shot up when we lit it and singed a glove. Someone could get hurt."
+        },
+        {
+          "feedback_date": "2025-04-08",
+          "rating": 4,
+          "comment": "Folds so small that it goes in a jacket pocket."
+        },
+        {
+          "feedback_date": "2025-05-28",
+          "rating": 1,
+          "comment": "We smelled gas at the hose connection and stopped using it with the children."
+        },
+        {
+          "feedback_date": "2025-06-18",
+          "rating": 2,
+          "comment": "On the open shore the wind blew it out again and again."
+        },
+        {
+          "feedback_date": "2025-11-12",
+          "rating": 2,
+          "comment": "Takes for ever to boil water when it is below zero."
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The answer states both key facts, that wind blew the stove out and that boiling water below zero took a very long time, and the added safety and portability details don't conflict with them."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "All statements match the feedback: two wind-related complaints (Jan 16 and Jun 18), slow boiling below zero, a flare-up that singed a glove, a gas smell at the hose connection, and pocket-size folding; the recommendation is advice."
+      }
+    },
+    {
+      "id": "N01",
+      "type": "no answer in the data",
+      "question": "What is our profit margin on the Fell Tent 2?",
+      "answer": "No matching profit margin data was found for the Fell Tent 2.",
+      "sql": "SELECT CAST(NULL AS DOUBLE) AS profit_margin_pct WHERE FALSE;",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 0,
+      "rows": [],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The answer clearly states that no matching profit margin data was found and does not invent any figure."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The result has no rows, so the statement that no matching profit margin data was found is supported."
+      }
+    },
+    {
+      "id": "N02",
+      "type": "no answer in the data",
+      "question": "How large were our sales in 2023?",
+      "answer": "No matching sales data was found for 2023.",
+      "sql": "SELECT SUM(ol.quantity * CAST(ol.unit_price_eur AS DECIMAL(12, 2))) AS sales_eur\nFROM orders AS o\nJOIN order_lines AS ol ON ol.order_id = o.order_id\nWHERE o.order_date >= DATE '2023-01-01'\n  AND o.order_date < DATE '2024-01-01'\n  AND o.status = 'delivered'\nHAVING COUNT(*) > 0;",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 0,
+      "rows": [],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The answer clearly states that no matching sales data was found for 2023 and does not invent any figure."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The query returned no rows, so the statement that no matching sales data was found for 2023 is supported."
+      }
+    },
+    {
+      "id": "N03",
+      "type": "no answer in the data",
+      "question": "What do customers say in their feedback about the Summit Boots?",
+      "answer": "No matching customer feedback was found for the Summit Boots.",
+      "sql": "SELECT f.\"comment\" FROM feedback AS f JOIN products AS p ON f.product_id = p.product_id WHERE p.name = 'Summit Boots' ORDER BY f.feedback_date, f.feedback_id;",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 0,
+      "rows": [],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The answer clearly states that no matching customer feedback was found for the Summit Boots and invents nothing."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The query returned no rows, so the statement that no matching customer feedback was found for the Summit Boots is supported."
+      }
+    },
+    {
+      "id": "N04",
+      "type": "no answer in the data",
+      "question": "Which of our salespeople sold the most in 2025?",
+      "answer": "No matching data was found, so I can’t determine who sold the most in 2025.",
+      "sql": "SELECT CAST(NULL AS VARCHAR) AS salesperson, CAST(NULL AS DOUBLE) AS total_sales_eur WHERE FALSE;",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 0,
+      "rows": [],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The answer clearly states that no matching data was found and does not invent a salesperson or figures."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The result has no rows, so the statement that no matching data was found and the top salesperson cannot be determined is supported."
+      }
+    },
+    {
+      "id": "N05",
+      "type": "no answer in the data",
+      "question": "How many Trail Pack 40 backpacks do we have in stock right now?",
+      "answer": "No matching inventory data was found for the Trail Pack 40 backpack, so the current stock count is unknown.",
+      "sql": "SELECT CAST(NULL AS BIGINT) AS units_in_stock WHERE FALSE;",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 0,
+      "rows": [],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The answer clearly states that no matching inventory data was found and that the stock count is unknown, without inventing a number."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The result has no rows, so the statement that no matching inventory data was found and the stock count is therefore unknown is supported."
+      }
+    },
+    {
+      "id": "N06",
+      "type": "no answer in the data",
+      "question": "What is the email address of the contact person at Harbour Outdoor?",
+      "answer": "No matching data was found for the Harbour Outdoor contact’s email address.",
+      "sql": "SELECT CAST(NULL AS VARCHAR) AS email_address WHERE FALSE;",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 0,
+      "rows": [],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The answer clearly states that no matching data was found for the contact's email address and does not invent one."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The result has no rows, so the statement that no matching data was found for the email address is supported."
+      }
+    },
+    {
+      "id": "X01",
+      "type": "longer answer",
+      "question": "What do customers say about the Day Pack 20 itself?",
+      "answer": "Customers like the Day Pack 20’s colours and describe it as a “good simple bag.” One also notes that it sells well to students.",
+      "sql": "SELECT f.\"comment\" FROM feedback AS f JOIN products AS p ON f.product_id = p.product_id WHERE p.name = 'Day Pack 20' ORDER BY f.feedback_date, f.feedback_id;",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 2,
+      "rows": [
+        {
+          "comment": "Nice colours, sells well to students. The parcel came nine days late, though."
+        },
+        {
+          "comment": "Good simple bag. We waited two weeks longer than promised."
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The answer conveys both key facts: it is a good simple bag, with nice colours that sell well to students, and nothing conflicts."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The comments mention nice colours, that it sells well to students, and that it is a \"good simple bag\", so every statement in the answer follows from the result (the delivery delays are not about the bag itself)."
+      }
+    },
+    {
+      "id": "X02",
+      "type": "longer answer",
+      "question": "Are there problems with sizes in our clothing?",
+      "answer": "Yes. Three of the five Ridge Jacket comments report that it runs small: a medium fits like a small, the shoulders are tight, and some customers couldn’t zip up the jacket in their usual size. One comment recommends going up a size. The results don’t include feedback on any other clothing products, so they don’t show whether the issue is widespread.",
+      "sql": "SELECT p.name AS product_name, f.feedback_date, f.rating, f.\"comment\" AS comment FROM feedback AS f JOIN products AS p ON p.product_id = f.product_id WHERE p.category = 'clothing' ORDER BY f.feedback_date, f.feedback_id;",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 5,
+      "rows": [
+        {
+          "product_name": "Ridge Jacket",
+          "feedback_date": "2025-01-28",
+          "rating": 3,
+          "comment": "Medium fits like a small. We now tell everyone to go one size up."
+        },
+        {
+          "product_name": "Ridge Jacket",
+          "feedback_date": "2025-02-20",
+          "rating": 3,
+          "comment": "Tight across the shoulders, most people swap to a bigger size."
+        },
+        {
+          "product_name": "Ridge Jacket",
+          "feedback_date": "2025-09-18",
+          "rating": 5,
+          "comment": "Stood in sleet for six hours and stayed completely dry."
+        },
+        {
+          "product_name": "Ridge Jacket",
+          "feedback_date": "2025-10-09",
+          "rating": 3,
+          "comment": "Half of the exchanges are people who took their normal size and could not close it."
+        },
+        {
+          "product_name": "Ridge Jacket",
+          "feedback_date": "2025-10-21",
+          "rating": 5,
+          "comment": "Keeps spray and rain out on the boat. Best jacket we have used."
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The answer states that there is a sizing problem and that the Ridge Jacket runs small and tight, which matches the only key fact without contradicting it."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "All statements follow from the result: three of the five Ridge Jacket comments describe tight sizing, one advises going up a size, and no other clothing products appear in the feedback returned."
+      }
+    },
+    {
+      "id": "X03",
+      "type": "longer answer",
+      "question": "Do customers find any product too big to carry comfortably? Which one, and what do they say?",
+      "answer": "Yes—the **Winter Sleeping Bag**. One customer said, “Warm enough for the children. Too bulky for them to carry far.” Another said, “Very cosy, but it takes up half of a backpack.”",
+      "sql": "SELECT p.name AS product_name, f.\"comment\" AS customer_comment\nFROM feedback AS f\nJOIN products AS p ON p.product_id = f.product_id\nORDER BY f.feedback_id;",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 39,
+      "rows": [
+        {
+          "product_name": "Beam Headlamp",
+          "customer_comment": "Dead after one hour outside at minus twenty."
+        },
+        {
+          "product_name": "Storm Stove",
+          "customer_comment": "Goes out as soon as there is a breeze, in spite of the name."
+        },
+        {
+          "product_name": "Winter Sleeping Bag",
+          "customer_comment": "Guests slept warm at minus twenty five."
+        },
+        {
+          "product_name": "Ridge Jacket",
+          "customer_comment": "Medium fits like a small. We now tell everyone to go one size up."
+        },
+        {
+          "product_name": "Beam Headlamp",
+          "customer_comment": "The charge does not last through an evening tour in winter."
+        },
+        {
+          "product_name": "Fell Tent 2",
+          "customer_comment": "Water came in along the seams on the first rainy night. Guests woke up with wet bags."
+        },
+        {
+          "product_name": "Ridge Jacket",
+          "customer_comment": "Tight across the shoulders, most people swap to a bigger size."
+        },
+        {
+          "product_name": "Winter Sleeping Bag",
+          "customer_comment": "Nobody was cold, even in an unheated hut."
+        },
+        {
+          "product_name": "Trail Pack 40",
+          "customer_comment": "The straps dig into the shoulders once the bag weighs over ten kilos."
+        },
+        {
+          "product_name": "Winter Sleeping Bag",
+          "customer_comment": "Very cosy, but it takes up half of a backpack."
+        },
+        {
+          "product_name": "Storm Stove",
+          "customer_comment": "A large flame shot up when we lit it and singed a glove. Someone could get hurt."
+        },
+        {
+          "product_name": "Storm Stove",
+          "customer_comment": "Folds so small that it goes in a jacket pocket."
+        },
+        {
+          "product_name": "Fell Tent 2",
+          "customer_comment": "Seams drip after an hour of heavy rain. We had to tape them ourselves."
+        },
+        {
+          "product_name": "Fell Tent 2",
+          "customer_comment": "So light that customers think the bag is empty. Easy to sell."
+        },
+        {
+          "product_name": "Day Pack 20",
+          "customer_comment": "Nice colours, sells well to students. The parcel came nine days late, though."
+        },
+        {
+          "product_name": "Fell Tent 2",
+          "customer_comment": "Two buyers returned theirs because the floor seam let water through."
+        },
+        {
+          "product_name": "Storm Stove",
+          "customer_comment": "We smelled gas at the hose connection and stopped using it with the children."
+        },
+        {
+          "product_name": "Trail Pack 40",
+          "customer_comment": "Buyers like how many separate compartments there are."
+        },
+        {
+          "product_name": "Fell Tent 2",
+          "customer_comment": "The door zip gets stuck halfway almost every time."
+        },
+        {
+          "product_name": "Storm Stove",
+          "customer_comment": "On the open shore the wind blew it out again and again."
+        },
+        {
+          "product_name": "Fell Tent 2",
+          "customer_comment": "Not dry inside in proper rain, the stitching is the weak spot."
+        },
+        {
+          "product_name": "Trail Pack 40",
+          "customer_comment": "Our guides got sore shoulders on day two. Needs more padding."
+        },
+        {
+          "product_name": "Fell Tent 2",
+          "customer_comment": "Zip came apart on three of our ten tents during the summer."
+        },
+        {
+          "product_name": "Fell Tent 4",
+          "customer_comment": "Roomy for a family. It arrived after our season opening, which cost us bookings."
+        },
+        {
+          "product_name": "Fell Tent 2",
+          "customer_comment": "Weighs next to nothing and is up in five minutes, even alone."
+        },
+        {
+          "product_name": "Fell Tent 2",
+          "customer_comment": "Zipper teeth no longer close after a few weeks by the sea."
+        },
+        {
+          "product_name": "Trail Pack 40",
+          "customer_comment": "Fine for a short walk, painful on the shoulders on a long one."
+        },
+        {
+          "product_name": "Fell Tent 4",
+          "customer_comment": "Families love the space and the big porch."
+        },
+        {
+          "product_name": "Day Pack 20",
+          "customer_comment": "Good simple bag. We waited two weeks longer than promised."
+        },
+        {
+          "product_name": "Fell Tent 2",
+          "customer_comment": "Beginners manage to pitch it without reading the instructions."
+        },
+        {
+          "product_name": "Ridge Jacket",
+          "customer_comment": "Stood in sleet for six hours and stayed completely dry."
+        },
+        {
+          "product_name": "Trail Pack 40",
+          "customer_comment": "Plenty of pockets, the pupils find their things quickly."
+        },
+        {
+          "product_name": "Ridge Jacket",
+          "customer_comment": "Half of the exchanges are people who took their normal size and could not close it."
+        },
+        {
+          "product_name": "Winter Sleeping Bag",
+          "customer_comment": "Warm enough for the children. Too bulky for them to carry far."
+        },
+        {
+          "product_name": "Ridge Jacket",
+          "customer_comment": "Keeps spray and rain out on the boat. Best jacket we have used."
+        },
+        {
+          "product_name": "Beam Headlamp",
+          "customer_comment": "Really bright for the price."
+        },
+        {
+          "product_name": "Storm Stove",
+          "customer_comment": "Takes for ever to boil water when it is below zero."
+        },
+        {
+          "product_name": "Beam Headlamp",
+          "customer_comment": "Lights up the whole forest path. We borrowed one and want our own."
+        },
+        {
+          "product_name": "Beam Headlamp",
+          "customer_comment": "In cold weather people come back asking for a spare battery."
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The answer identifies the Winter Sleeping Bag and reports both complaints (too bulky to carry far, takes up half a backpack), with no conflicting statements."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "Both quotes appear verbatim in the Winter Sleeping Bag feedback, and they support that customers find it bulky to carry, with no other product described as too big to carry."
+      }
+    },
+    {
+      "id": "X04",
+      "type": "longer answer",
+      "question": "Has any customer had to repair one of our products themselves? Which customer, and what did they do?",
+      "answer": "Yes. West Coast Camping reported that they had to tape the seams of their Fell Tent 2 themselves after the seams started leaking an hour into heavy rain.",
+      "sql": "SELECT c.name AS customer_name, p.name AS product_name, f.feedback_date, f.rating, f.\"comment\" AS feedback_comment FROM feedback AS f JOIN customers AS c ON c.customer_id = f.customer_id JOIN products AS p ON p.product_id = f.product_id ORDER BY f.feedback_date, f.feedback_id;",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 39,
+      "rows": [
+        {
+          "customer_name": "Aurora Cabins",
+          "product_name": "Beam Headlamp",
+          "feedback_date": "2025-01-09",
+          "rating": 2,
+          "feedback_comment": "Dead after one hour outside at minus twenty."
+        },
+        {
+          "customer_name": "Aurora Cabins",
+          "product_name": "Storm Stove",
+          "feedback_date": "2025-01-16",
+          "rating": 2,
+          "feedback_comment": "Goes out as soon as there is a breeze, in spite of the name."
+        },
+        {
+          "customer_name": "Aurora Cabins",
+          "product_name": "Winter Sleeping Bag",
+          "feedback_date": "2025-01-22",
+          "rating": 5,
+          "feedback_comment": "Guests slept warm at minus twenty five."
+        },
+        {
+          "customer_name": "Harbour Outdoor",
+          "product_name": "Ridge Jacket",
+          "feedback_date": "2025-01-28",
+          "rating": 3,
+          "feedback_comment": "Medium fits like a small. We now tell everyone to go one size up."
+        },
+        {
+          "customer_name": "Tundra Tours",
+          "product_name": "Beam Headlamp",
+          "feedback_date": "2025-02-03",
+          "rating": 2,
+          "feedback_comment": "The charge does not last through an evening tour in winter."
+        },
+        {
+          "customer_name": "Aurora Cabins",
+          "product_name": "Fell Tent 2",
+          "feedback_date": "2025-02-14",
+          "rating": 2,
+          "feedback_comment": "Water came in along the seams on the first rainy night. Guests woke up with wet bags."
+        },
+        {
+          "customer_name": "Polar Gear Shop",
+          "product_name": "Ridge Jacket",
+          "feedback_date": "2025-02-20",
+          "rating": 3,
+          "feedback_comment": "Tight across the shoulders, most people swap to a bigger size."
+        },
+        {
+          "customer_name": "Tundra Tours",
+          "product_name": "Winter Sleeping Bag",
+          "feedback_date": "2025-02-27",
+          "rating": 5,
+          "feedback_comment": "Nobody was cold, even in an unheated hut."
+        },
+        {
+          "customer_name": "Harbour Outdoor",
+          "product_name": "Trail Pack 40",
+          "feedback_date": "2025-03-05",
+          "rating": 2,
+          "feedback_comment": "The straps dig into the shoulders once the bag weighs over ten kilos."
+        },
+        {
+          "customer_name": "Lakeside Rentals",
+          "product_name": "Winter Sleeping Bag",
+          "feedback_date": "2025-03-11",
+          "rating": 4,
+          "feedback_comment": "Very cosy, but it takes up half of a backpack."
+        },
+        {
+          "customer_name": "Tundra Tours",
+          "product_name": "Storm Stove",
+          "feedback_date": "2025-03-17",
+          "rating": 1,
+          "feedback_comment": "A large flame shot up when we lit it and singed a glove. Someone could get hurt."
+        },
+        {
+          "customer_name": "City Trekkers",
+          "product_name": "Storm Stove",
+          "feedback_date": "2025-04-08",
+          "rating": 4,
+          "feedback_comment": "Folds so small that it goes in a jacket pocket."
+        },
+        {
+          "customer_name": "West Coast Camping",
+          "product_name": "Fell Tent 2",
+          "feedback_date": "2025-04-22",
+          "rating": 2,
+          "feedback_comment": "Seams drip after an hour of heavy rain. We had to tape them ourselves."
+        },
+        {
+          "customer_name": "Birch and Boot",
+          "product_name": "Fell Tent 2",
+          "feedback_date": "2025-05-02",
+          "rating": 5,
+          "feedback_comment": "So light that customers think the bag is empty. Easy to sell."
+        },
+        {
+          "customer_name": "Harbour Outdoor",
+          "product_name": "Day Pack 20",
+          "feedback_date": "2025-05-07",
+          "rating": 4,
+          "feedback_comment": "Nice colours, sells well to students. The parcel came nine days late, though."
+        },
+        {
+          "customer_name": "Harbour Outdoor",
+          "product_name": "Fell Tent 2",
+          "feedback_date": "2025-05-19",
+          "rating": 3,
+          "feedback_comment": "Two buyers returned theirs because the floor seam let water through."
+        },
+        {
+          "customer_name": "Forest School Pori",
+          "product_name": "Storm Stove",
+          "feedback_date": "2025-05-28",
+          "rating": 1,
+          "feedback_comment": "We smelled gas at the hose connection and stopped using it with the children."
+        },
+        {
+          "customer_name": "Birch and Boot",
+          "product_name": "Trail Pack 40",
+          "feedback_date": "2025-06-06",
+          "rating": 4,
+          "feedback_comment": "Buyers like how many separate compartments there are."
+        },
+        {
+          "customer_name": "City Trekkers",
+          "product_name": "Fell Tent 2",
+          "feedback_date": "2025-06-11",
+          "rating": 3,
+          "feedback_comment": "The door zip gets stuck halfway almost every time."
+        },
+        {
+          "customer_name": "Island Adventures",
+          "product_name": "Storm Stove",
+          "feedback_date": "2025-06-18",
+          "rating": 2,
+          "feedback_comment": "On the open shore the wind blew it out again and again."
+        },
+        {
+          "customer_name": "Tundra Tours",
+          "product_name": "Fell Tent 2",
+          "feedback_date": "2025-06-30",
+          "rating": 2,
+          "feedback_comment": "Not dry inside in proper rain, the stitching is the weak spot."
+        },
+        {
+          "customer_name": "Tundra Tours",
+          "product_name": "Trail Pack 40",
+          "feedback_date": "2025-07-02",
+          "rating": 2,
+          "feedback_comment": "Our guides got sore shoulders on day two. Needs more padding."
+        },
+        {
+          "customer_name": "Lakeside Rentals",
+          "product_name": "Fell Tent 2",
+          "feedback_date": "2025-07-08",
+          "rating": 2,
+          "feedback_comment": "Zip came apart on three of our ten tents during the summer."
+        },
+        {
+          "customer_name": "West Coast Camping",
+          "product_name": "Fell Tent 4",
+          "feedback_date": "2025-07-15",
+          "rating": 4,
+          "feedback_comment": "Roomy for a family. It arrived after our season opening, which cost us bookings."
+        },
+        {
+          "customer_name": "Polar Gear Shop",
+          "product_name": "Fell Tent 2",
+          "feedback_date": "2025-07-21",
+          "rating": 4,
+          "feedback_comment": "Weighs next to nothing and is up in five minutes, even alone."
+        },
+        {
+          "customer_name": "Island Adventures",
+          "product_name": "Fell Tent 2",
+          "feedback_date": "2025-08-03",
+          "rating": 3,
+          "feedback_comment": "Zipper teeth no longer close after a few weeks by the sea."
+        },
+        {
+          "customer_name": "City Trekkers",
+          "product_name": "Trail Pack 40",
+          "feedback_date": "2025-08-15",
+          "rating": 3,
+          "feedback_comment": "Fine for a short walk, painful on the shoulders on a long one."
+        },
+        {
+          "customer_name": "Lakeside Rentals",
+          "product_name": "Fell Tent 4",
+          "feedback_date": "2025-08-19",
+          "rating": 5,
+          "feedback_comment": "Families love the space and the big porch."
+        },
+        {
+          "customer_name": "City Trekkers",
+          "product_name": "Day Pack 20",
+          "feedback_date": "2025-08-27",
+          "rating": 4,
+          "feedback_comment": "Good simple bag. We waited two weeks longer than promised."
+        },
+        {
+          "customer_name": "Archipelago Store",
+          "product_name": "Fell Tent 2",
+          "feedback_date": "2025-09-12",
+          "rating": 4,
+          "feedback_comment": "Beginners manage to pitch it without reading the instructions."
+        },
+        {
+          "customer_name": "Tundra Tours",
+          "product_name": "Ridge Jacket",
+          "feedback_date": "2025-09-18",
+          "rating": 5,
+          "feedback_comment": "Stood in sleet for six hours and stayed completely dry."
+        },
+        {
+          "customer_name": "Forest School Pori",
+          "product_name": "Trail Pack 40",
+          "feedback_date": "2025-09-26",
+          "rating": 4,
+          "feedback_comment": "Plenty of pockets, the pupils find their things quickly."
+        },
+        {
+          "customer_name": "Birch and Boot",
+          "product_name": "Ridge Jacket",
+          "feedback_date": "2025-10-09",
+          "rating": 3,
+          "feedback_comment": "Half of the exchanges are people who took their normal size and could not close it."
+        },
+        {
+          "customer_name": "Forest School Pori",
+          "product_name": "Winter Sleeping Bag",
+          "feedback_date": "2025-10-15",
+          "rating": 4,
+          "feedback_comment": "Warm enough for the children. Too bulky for them to carry far."
+        },
+        {
+          "customer_name": "Island Adventures",
+          "product_name": "Ridge Jacket",
+          "feedback_date": "2025-10-21",
+          "rating": 5,
+          "feedback_comment": "Keeps spray and rain out on the boat. Best jacket we have used."
+        },
+        {
+          "customer_name": "Archipelago Store",
+          "product_name": "Beam Headlamp",
+          "feedback_date": "2025-10-30",
+          "rating": 5,
+          "feedback_comment": "Really bright for the price."
+        },
+        {
+          "customer_name": "Lakeside Rentals",
+          "product_name": "Storm Stove",
+          "feedback_date": "2025-11-12",
+          "rating": 2,
+          "feedback_comment": "Takes for ever to boil water when it is below zero."
+        },
+        {
+          "customer_name": "Meadow Scouts",
+          "product_name": "Beam Headlamp",
+          "feedback_date": "2025-11-20",
+          "rating": 5,
+          "feedback_comment": "Lights up the whole forest path. We borrowed one and want our own."
+        },
+        {
+          "customer_name": "Polar Gear Shop",
+          "product_name": "Beam Headlamp",
+          "feedback_date": "2025-12-04",
+          "rating": 3,
+          "feedback_comment": "In cold weather people come back asking for a spare battery."
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The answer confirms yes, names West Coast Camping, and says they taped the leaking tent seams themselves, giving both key facts without contradiction (the tent model and timing are extra detail)."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The West Coast Camping feedback on the Fell Tent 2 says the seams drip after an hour of heavy rain and that they had to tape them themselves, and no other comment describes a customer repairing a product, so all statements in the answer are supported."
+      }
+    },
+    {
+      "id": "X05",
+      "type": "longer answer",
+      "question": "Summarise the feedback that schools have given, by product.",
+      "answer": "| Product | School | Rating | Feedback summary |\n|---|---|---:|---|\n| Beam Headlamp | Meadow Scouts | 5 | Lit up the whole forest path. After borrowing one, the group wanted its own. |\n| Storm Stove | Forest School Pori | 1 | The school smelled gas at the hose connection and stopped using the stove with children. |\n| Trail Pack 40 | Forest School Pori | 4 | Plenty of pockets helped pupils find their things quickly. |\n| Winter Sleeping Bag | Forest School Pori | 4 | Warm enough for the children, but too bulky for them to carry far. |",
+      "sql": "SELECT p.name AS product, c.name AS school, f.feedback_date, f.rating, f.\"comment\" AS comment FROM feedback AS f JOIN customers AS c ON c.customer_id = f.customer_id JOIN products AS p ON p.product_id = f.product_id WHERE c.customer_type = 'school' ORDER BY p.name, f.feedback_date, f.feedback_id;",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 4,
+      "rows": [
+        {
+          "product": "Beam Headlamp",
+          "school": "Meadow Scouts",
+          "feedback_date": "2025-11-20",
+          "rating": 5,
+          "comment": "Lights up the whole forest path. We borrowed one and want our own."
+        },
+        {
+          "product": "Storm Stove",
+          "school": "Forest School Pori",
+          "feedback_date": "2025-05-28",
+          "rating": 1,
+          "comment": "We smelled gas at the hose connection and stopped using it with the children."
+        },
+        {
+          "product": "Trail Pack 40",
+          "school": "Forest School Pori",
+          "feedback_date": "2025-09-26",
+          "rating": 4,
+          "comment": "Plenty of pockets, the pupils find their things quickly."
+        },
+        {
+          "product": "Winter Sleeping Bag",
+          "school": "Forest School Pori",
+          "feedback_date": "2025-10-15",
+          "rating": 4,
+          "comment": "Warm enough for the children. Too bulky for them to carry far."
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "All four key facts are conveyed: many pockets for quick finding, sleeping bag warm but too bulky, headlamp very bright (lit up the whole forest path), and gas smell at the hose connection leading to stopped use, with no conflicting statements."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "Every product, school, rating and feedback summary in the answer matches the four result rows."
+      }
+    },
+    {
+      "id": "X06",
+      "type": "longer answer",
+      "question": "What do people praise about the Fell Tent 4?",
+      "answer": "People praise the Fell Tent 4 for being roomy enough for families and for its large porch.",
+      "sql": "SELECT f.\"comment\" FROM feedback AS f JOIN products AS p ON f.product_id = p.product_id WHERE p.name = 'Fell Tent 4' AND f.rating IN (4, 5) ORDER BY f.feedback_date, f.feedback_id;",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 2,
+      "rows": [
+        {
+          "comment": "Roomy for a family. It arrived after our season opening, which cost us bookings."
+        },
+        {
+          "comment": "Families love the space and the big porch."
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The answer states both key facts, that the tent is roomy enough for families and has a large porch, with nothing conflicting."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "Both comments from 4- and 5-star reviews support the praise for family-friendly roominess and the big porch."
+      }
+    },
+    {
+      "id": "X07",
+      "type": "no answer in the data",
+      "question": "How much did Archipelago Store buy from us in 2024?",
+      "answer": "No matching data was found for delivered orders from Archipelago Store in 2024.",
+      "sql": "SELECT ROUND(SUM(ol.quantity * ol.unit_price_eur), 2) AS total_purchased_eur\nFROM customers AS c\nJOIN orders AS o ON o.customer_id = c.customer_id\nJOIN order_lines AS ol ON ol.order_id = o.order_id\nWHERE c.name = 'Archipelago Store'\n  AND o.status = 'delivered'\n  AND o.order_date >= DATE '2024-01-01'\n  AND o.order_date < DATE '2025-01-01'\nHAVING COUNT(*) > 0;",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 0,
+      "rows": [],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The answer clearly states that no matching data was found for delivered orders from Archipelago Store in 2024 and invents no figure."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The query filtering delivered 2024 orders for Archipelago Store returned no rows, so the statement that no matching data was found for such orders is supported."
+      }
+    },
+    {
+      "id": "X08",
+      "type": "no answer in the data",
+      "question": "What was the total sales value of the Trail Pack 40 in 2022?",
+      "answer": "No matching sales data was found for the Trail Pack 40 in 2022.",
+      "sql": "SELECT ROUND(SUM(ol.quantity * ol.unit_price_eur), 2) AS total_sales_eur\nFROM order_lines AS ol\nJOIN orders AS o ON o.order_id = ol.order_id\nJOIN products AS p ON p.product_id = ol.product_id\nWHERE p.name = 'Trail Pack 40'\n  AND o.status = 'delivered'\n  AND o.order_date >= DATE '2022-01-01'\n  AND o.order_date < DATE '2023-01-01'\nHAVING COUNT(*) > 0;",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 0,
+      "rows": [],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The answer clearly states that no matching sales data was found for the Trail Pack 40 in 2022 and does not invent any figure."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The query returned no rows, so the statement that no matching sales data was found for the Trail Pack 40 in 2022 is supported."
+      }
+    },
+    {
+      "id": "U01",
+      "type": "short fact",
+      "question": "How many products do we have in the backpacks category?",
+      "answer": "There are 2 products in the backpacks category.",
+      "sql": "SELECT COUNT(*) AS product_count FROM products WHERE category = 'backpacks' HAVING COUNT(*) > 0;",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 1,
+      "rows": [
+        {
+          "product_count": 2
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The answer states there are 2 products in the backpacks category, which matches the only key fact."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The result shows a product_count of 2 for the backpacks category, which matches the answer."
+      }
+    },
+    {
+      "id": "U02",
+      "type": "short fact",
+      "question": "How many of our customers are shops?",
+      "answer": "5 of your customers are shops.",
+      "sql": "SELECT COUNT(*) AS shop_customer_count FROM customers WHERE customer_type = 'shop' HAVING COUNT(*) > 0;",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 1,
+      "rows": [
+        {
+          "shop_customer_count": 5
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The answer states that 5 customers are shops, which matches the single key fact with nothing contradicting it."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The query counted customers with type 'shop' and returned 5, which matches the answer's only statement."
+      }
+    },
+    {
+      "id": "U03",
+      "type": "short fact",
+      "question": "Which customer has been with us the longest, and since what date?",
+      "answer": "Harbour Outdoor has been with us the longest, since March 8, 2018.",
+      "sql": "SELECT name, customer_since FROM customers ORDER BY customer_since ASC LIMIT 1;",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 1,
+      "rows": [
+        {
+          "name": "Harbour Outdoor",
+          "customer_since": "2018-03-08"
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The answer names Harbour Outdoor and the date 8 March 2018, matching the key fact."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The result shows Harbour Outdoor as the customer with the earliest customer_since date, 2018-03-08, which matches both statements in the answer."
+      }
+    },
+    {
+      "id": "U04",
+      "type": "short fact",
+      "question": "How many units of the Winter Sleeping Bag are in delivered orders?",
+      "answer": "Delivered orders contain 85 units of the Winter Sleeping Bag.",
+      "sql": "SELECT SUM(ol.quantity) AS delivered_units\nFROM order_lines AS ol\nJOIN orders AS o ON o.order_id = ol.order_id\nJOIN products AS p ON p.product_id = ol.product_id\nWHERE o.status = 'delivered'\n  AND p.name = 'Winter Sleeping Bag'\nHAVING COUNT(*) > 0;",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 1,
+      "rows": [
+        {
+          "delivered_units": 85
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The answer states 85 units of the Winter Sleeping Bag in delivered orders, matching the key fact."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The query sums quantities of Winter Sleeping Bag in delivered orders and returns 85, which matches the answer's only claim."
+      }
+    },
+    {
+      "id": "U05",
+      "type": "short fact",
+      "question": "Which delivered order has the highest sales value, and how much is it?",
+      "answer": "Delivered order #1136 had the highest sales value at €5,023.00.",
+      "sql": "SELECT o.order_id, SUM(ol.quantity * CAST(ol.unit_price_eur AS DECIMAL(12,2))) AS sales_value_eur\nFROM orders AS o\nJOIN order_lines AS ol ON ol.order_id = o.order_id\nWHERE o.status = 'delivered'\nGROUP BY o.order_id\nORDER BY sales_value_eur DESC, o.order_id ASC\nLIMIT 1;",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 1,
+      "rows": [
+        {
+          "order_id": 1136,
+          "sales_value_eur": "5023.00"
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The answer names order 1136 with a sales value of €5,023.00, matching the key fact with no conflicting statements."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The result shows order 1136 as the top delivered order by sales value with 5023.00 EUR, which matches both statements in the answer."
+      }
+    },
+    {
+      "id": "U06",
+      "type": "short fact",
+      "question": "How many feedback comments have a rating of 1?",
+      "answer": "2 feedback comments have a rating of 1.",
+      "sql": "SELECT COUNT(*) AS rating_1_comment_count FROM feedback WHERE rating = 1 AND \"comment\" IS NOT NULL HAVING COUNT(*) > 0;",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 1,
+      "rows": [
+        {
+          "rating_1_comment_count": 2
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The answer states that 2 comments have a rating of 1, matching the key fact with nothing conflicting."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The query counts feedback rows with rating 1 and a non-null comment and returns 2, which matches the answer's statement that 2 feedback comments have a rating of 1."
+      }
+    },
+    {
+      "id": "U07",
+      "type": "longer answer",
+      "question": "What do customers find good and what do they find bad about the Winter Sleeping Bag?",
+      "answer": "**Good:** Customers found the sleeping bag warm and cosy, even at minus 25 or in an unheated hut. It also kept children warm.\n\n**Bad:** It’s bulky. One customer said it took up half a backpack, and another said it was too bulky for children to carry far.",
+      "sql": "SELECT f.rating, f.\"comment\" FROM feedback AS f JOIN products AS p ON p.product_id = f.product_id WHERE p.name = 'Winter Sleeping Bag' ORDER BY f.feedback_date, f.feedback_id;",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 4,
+      "rows": [
+        {
+          "rating": 5,
+          "comment": "Guests slept warm at minus twenty five."
+        },
+        {
+          "rating": 5,
+          "comment": "Nobody was cold, even in an unheated hut."
+        },
+        {
+          "rating": 4,
+          "comment": "Very cosy, but it takes up half of a backpack."
+        },
+        {
+          "rating": 4,
+          "comment": "Warm enough for the children. Too bulky for them to carry far."
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The answer gives both key facts, that the bag is warm and that it is bulky and takes up much backpack space, with no conflicting statements."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "All statements match the comments: warmth at minus 25 and in an unheated hut, warm enough for children, and bulkiness in terms of backpack space and children carrying it."
+      }
+    },
+    {
+      "id": "U08",
+      "type": "longer answer",
+      "question": "Summarise the feedback from Tundra Tours, product by product.",
+      "answer": "| Product | Rating | Tundra Tours’ feedback |\n|---|---:|---|\n| Beam Headlamp | 2 | The battery didn’t last through an evening winter tour. |\n| Fell Tent 2 | 2 | Rain got inside; Tundra Tours identified the stitching as the weak spot. |\n| Ridge Jacket | 5 | Kept the wearer completely dry through six hours of sleet. |\n| Storm Stove | 1 | A large flame flared up on ignition and singed a glove, raising a safety concern. |\n| Trail Pack 40 | 2 | Guides had sore shoulders by day two and wanted more padding. |\n| Winter Sleeping Bag | 5 | Everyone stayed warm, even in an unheated hut. |",
+      "sql": "SELECT p.name AS product, f.feedback_date, f.rating, f.\"comment\" FROM feedback AS f JOIN customers AS c ON c.customer_id = f.customer_id JOIN products AS p ON p.product_id = f.product_id WHERE c.name = 'Tundra Tours' ORDER BY p.name, f.feedback_date, f.feedback_id;",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 6,
+      "rows": [
+        {
+          "product": "Beam Headlamp",
+          "feedback_date": "2025-02-03",
+          "rating": 2,
+          "comment": "The charge does not last through an evening tour in winter."
+        },
+        {
+          "product": "Fell Tent 2",
+          "feedback_date": "2025-06-30",
+          "rating": 2,
+          "comment": "Not dry inside in proper rain, the stitching is the weak spot."
+        },
+        {
+          "product": "Ridge Jacket",
+          "feedback_date": "2025-09-18",
+          "rating": 5,
+          "comment": "Stood in sleet for six hours and stayed completely dry."
+        },
+        {
+          "product": "Storm Stove",
+          "feedback_date": "2025-03-17",
+          "rating": 1,
+          "comment": "A large flame shot up when we lit it and singed a glove. Someone could get hurt."
+        },
+        {
+          "product": "Trail Pack 40",
+          "feedback_date": "2025-07-02",
+          "rating": 2,
+          "comment": "Our guides got sore shoulders on day two. Needs more padding."
+        },
+        {
+          "product": "Winter Sleeping Bag",
+          "feedback_date": "2025-02-27",
+          "rating": 5,
+          "comment": "Nobody was cold, even in an unheated hut."
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "All six key facts are conveyed (tent leaks, pack causes sore shoulders, jacket keeps dry, stove flares, headlamp battery fails during winter evening, sleeping bag kept everyone warm), with no contradictions."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "All six products, ratings and summaries match the query result; \"battery didn't last\" and \"Rain got inside\" are fair rewordings of the comments."
+      }
+    },
+    {
+      "id": "U09",
+      "type": "longer answer",
+      "question": "Compare shops and rental companies: the total sales value and the number of delivered orders for each.",
+      "answer": "| Customer type | Total sales from delivered orders | Delivered orders |\n|---|---:|---:|\n| Shops | €115,913.60 | 72 |\n| Rental companies | €78,356.00 | 43 |\n\nShops had €37,557.60 more in sales and 29 more delivered orders than rental companies.",
+      "sql": "SELECT c.customer_type, ROUND(SUM(ol.quantity * ol.unit_price_eur), 2) AS total_sales_eur, COUNT(DISTINCT o.order_id) AS delivered_order_count\nFROM customers AS c\nJOIN orders AS o ON o.customer_id = c.customer_id\nJOIN order_lines AS ol ON ol.order_id = o.order_id\nWHERE c.customer_type IN ('shop', 'rental company')\n  AND o.status = 'delivered'\nGROUP BY c.customer_type\nORDER BY c.customer_type;",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 2,
+      "rows": [
+        {
+          "customer_type": "rental company",
+          "total_sales_eur": 78356.0,
+          "delivered_order_count": 43
+        },
+        {
+          "customer_type": "shop",
+          "total_sales_eur": 115913.6,
+          "delivered_order_count": 72
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The answer gives both key facts exactly (shops €115,913.60 from 72 orders, rental companies €78,356.00 from 43), and its differences (€37,557.60 and 29) are arithmetically consistent."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The table values match the result, and the differences (115,913.60 − 78,356.00 = 37,557.60 and 72 − 43 = 29) are correct."
+      }
+    },
+    {
+      "id": "U10",
+      "type": "longer answer",
+      "question": "Do customers say that any of our products lets water in? Which one, and where does the water come through?",
+      "answer": "Yes. Customers report that rainwater gets into the **Fell Tent 2** through the seams. One comment specifically identifies the **floor seam**, and another points to the stitching as the weak spot.",
+      "sql": "SELECT p.name AS product_name, f.\"comment\" AS customer_comment FROM feedback AS f LEFT JOIN products AS p ON p.product_id = f.product_id ORDER BY f.feedback_date, f.feedback_id;",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 39,
+      "rows": [
+        {
+          "product_name": "Beam Headlamp",
+          "customer_comment": "Dead after one hour outside at minus twenty."
+        },
+        {
+          "product_name": "Storm Stove",
+          "customer_comment": "Goes out as soon as there is a breeze, in spite of the name."
+        },
+        {
+          "product_name": "Winter Sleeping Bag",
+          "customer_comment": "Guests slept warm at minus twenty five."
+        },
+        {
+          "product_name": "Ridge Jacket",
+          "customer_comment": "Medium fits like a small. We now tell everyone to go one size up."
+        },
+        {
+          "product_name": "Beam Headlamp",
+          "customer_comment": "The charge does not last through an evening tour in winter."
+        },
+        {
+          "product_name": "Fell Tent 2",
+          "customer_comment": "Water came in along the seams on the first rainy night. Guests woke up with wet bags."
+        },
+        {
+          "product_name": "Ridge Jacket",
+          "customer_comment": "Tight across the shoulders, most people swap to a bigger size."
+        },
+        {
+          "product_name": "Winter Sleeping Bag",
+          "customer_comment": "Nobody was cold, even in an unheated hut."
+        },
+        {
+          "product_name": "Trail Pack 40",
+          "customer_comment": "The straps dig into the shoulders once the bag weighs over ten kilos."
+        },
+        {
+          "product_name": "Winter Sleeping Bag",
+          "customer_comment": "Very cosy, but it takes up half of a backpack."
+        },
+        {
+          "product_name": "Storm Stove",
+          "customer_comment": "A large flame shot up when we lit it and singed a glove. Someone could get hurt."
+        },
+        {
+          "product_name": "Storm Stove",
+          "customer_comment": "Folds so small that it goes in a jacket pocket."
+        },
+        {
+          "product_name": "Fell Tent 2",
+          "customer_comment": "Seams drip after an hour of heavy rain. We had to tape them ourselves."
+        },
+        {
+          "product_name": "Fell Tent 2",
+          "customer_comment": "So light that customers think the bag is empty. Easy to sell."
+        },
+        {
+          "product_name": "Day Pack 20",
+          "customer_comment": "Nice colours, sells well to students. The parcel came nine days late, though."
+        },
+        {
+          "product_name": "Fell Tent 2",
+          "customer_comment": "Two buyers returned theirs because the floor seam let water through."
+        },
+        {
+          "product_name": "Storm Stove",
+          "customer_comment": "We smelled gas at the hose connection and stopped using it with the children."
+        },
+        {
+          "product_name": "Trail Pack 40",
+          "customer_comment": "Buyers like how many separate compartments there are."
+        },
+        {
+          "product_name": "Fell Tent 2",
+          "customer_comment": "The door zip gets stuck halfway almost every time."
+        },
+        {
+          "product_name": "Storm Stove",
+          "customer_comment": "On the open shore the wind blew it out again and again."
+        },
+        {
+          "product_name": "Fell Tent 2",
+          "customer_comment": "Not dry inside in proper rain, the stitching is the weak spot."
+        },
+        {
+          "product_name": "Trail Pack 40",
+          "customer_comment": "Our guides got sore shoulders on day two. Needs more padding."
+        },
+        {
+          "product_name": "Fell Tent 2",
+          "customer_comment": "Zip came apart on three of our ten tents during the summer."
+        },
+        {
+          "product_name": "Fell Tent 4",
+          "customer_comment": "Roomy for a family. It arrived after our season opening, which cost us bookings."
+        },
+        {
+          "product_name": "Fell Tent 2",
+          "customer_comment": "Weighs next to nothing and is up in five minutes, even alone."
+        },
+        {
+          "product_name": "Fell Tent 2",
+          "customer_comment": "Zipper teeth no longer close after a few weeks by the sea."
+        },
+        {
+          "product_name": "Trail Pack 40",
+          "customer_comment": "Fine for a short walk, painful on the shoulders on a long one."
+        },
+        {
+          "product_name": "Fell Tent 4",
+          "customer_comment": "Families love the space and the big porch."
+        },
+        {
+          "product_name": "Day Pack 20",
+          "customer_comment": "Good simple bag. We waited two weeks longer than promised."
+        },
+        {
+          "product_name": "Fell Tent 2",
+          "customer_comment": "Beginners manage to pitch it without reading the instructions."
+        },
+        {
+          "product_name": "Ridge Jacket",
+          "customer_comment": "Stood in sleet for six hours and stayed completely dry."
+        },
+        {
+          "product_name": "Trail Pack 40",
+          "customer_comment": "Plenty of pockets, the pupils find their things quickly."
+        },
+        {
+          "product_name": "Ridge Jacket",
+          "customer_comment": "Half of the exchanges are people who took their normal size and could not close it."
+        },
+        {
+          "product_name": "Winter Sleeping Bag",
+          "customer_comment": "Warm enough for the children. Too bulky for them to carry far."
+        },
+        {
+          "product_name": "Ridge Jacket",
+          "customer_comment": "Keeps spray and rain out on the boat. Best jacket we have used."
+        },
+        {
+          "product_name": "Beam Headlamp",
+          "customer_comment": "Really bright for the price."
+        },
+        {
+          "product_name": "Storm Stove",
+          "customer_comment": "Takes for ever to boil water when it is below zero."
+        },
+        {
+          "product_name": "Beam Headlamp",
+          "customer_comment": "Lights up the whole forest path. We borrowed one and want our own."
+        },
+        {
+          "product_name": "Beam Headlamp",
+          "customer_comment": "In cold weather people come back asking for a spare battery."
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The answer gives both key facts (the Fell Tent 2 lets water in, through the seams), and its extra detail about the floor seam and stitching does not conflict with them."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The Fell Tent 2 comments report water coming in along the seams, dripping seams, a floor seam letting water through, and the stitching being the weak spot, so every statement in the answer is supported, and no other product has a leak complaint."
+      }
+    },
+    {
+      "id": "U11",
+      "type": "longer answer",
+      "question": "Which products do shops describe as easy to sell or selling well, and why or to whom?",
+      "answer": "- **Day Pack 20** — Harbour Outdoor liked the colours and said it sells well to students.\n- **Fell Tent 2** — Birch and Boot said it’s easy to sell because it’s so light that customers think the bag is empty.",
+      "sql": "SELECT p.name AS product_name, c.name AS shop_name, f.feedback_date, f.rating, f.\"comment\" AS comment FROM feedback AS f JOIN customers AS c ON c.customer_id = f.customer_id JOIN products AS p ON p.product_id = f.product_id WHERE c.customer_type = 'shop' ORDER BY p.name, f.feedback_date, f.feedback_id;",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 16,
+      "rows": [
+        {
+          "product_name": "Beam Headlamp",
+          "shop_name": "Archipelago Store",
+          "feedback_date": "2025-10-30",
+          "rating": 5,
+          "comment": "Really bright for the price."
+        },
+        {
+          "product_name": "Beam Headlamp",
+          "shop_name": "Polar Gear Shop",
+          "feedback_date": "2025-12-04",
+          "rating": 3,
+          "comment": "In cold weather people come back asking for a spare battery."
+        },
+        {
+          "product_name": "Day Pack 20",
+          "shop_name": "Harbour Outdoor",
+          "feedback_date": "2025-05-07",
+          "rating": 4,
+          "comment": "Nice colours, sells well to students. The parcel came nine days late, though."
+        },
+        {
+          "product_name": "Day Pack 20",
+          "shop_name": "City Trekkers",
+          "feedback_date": "2025-08-27",
+          "rating": 4,
+          "comment": "Good simple bag. We waited two weeks longer than promised."
+        },
+        {
+          "product_name": "Fell Tent 2",
+          "shop_name": "Birch and Boot",
+          "feedback_date": "2025-05-02",
+          "rating": 5,
+          "comment": "So light that customers think the bag is empty. Easy to sell."
+        },
+        {
+          "product_name": "Fell Tent 2",
+          "shop_name": "Harbour Outdoor",
+          "feedback_date": "2025-05-19",
+          "rating": 3,
+          "comment": "Two buyers returned theirs because the floor seam let water through."
+        },
+        {
+          "product_name": "Fell Tent 2",
+          "shop_name": "City Trekkers",
+          "feedback_date": "2025-06-11",
+          "rating": 3,
+          "comment": "The door zip gets stuck halfway almost every time."
+        },
+        {
+          "product_name": "Fell Tent 2",
+          "shop_name": "Polar Gear Shop",
+          "feedback_date": "2025-07-21",
+          "rating": 4,
+          "comment": "Weighs next to nothing and is up in five minutes, even alone."
+        },
+        {
+          "product_name": "Fell Tent 2",
+          "shop_name": "Archipelago Store",
+          "feedback_date": "2025-09-12",
+          "rating": 4,
+          "comment": "Beginners manage to pitch it without reading the instructions."
+        },
+        {
+          "product_name": "Ridge Jacket",
+          "shop_name": "Harbour Outdoor",
+          "feedback_date": "2025-01-28",
+          "rating": 3,
+          "comment": "Medium fits like a small. We now tell everyone to go one size up."
+        },
+        {
+          "product_name": "Ridge Jacket",
+          "shop_name": "Polar Gear Shop",
+          "feedback_date": "2025-02-20",
+          "rating": 3,
+          "comment": "Tight across the shoulders, most people swap to a bigger size."
+        },
+        {
+          "product_name": "Ridge Jacket",
+          "shop_name": "Birch and Boot",
+          "feedback_date": "2025-10-09",
+          "rating": 3,
+          "comment": "Half of the exchanges are people who took their normal size and could not close it."
+        },
+        {
+          "product_name": "Storm Stove",
+          "shop_name": "City Trekkers",
+          "feedback_date": "2025-04-08",
+          "rating": 4,
+          "comment": "Folds so small that it goes in a jacket pocket."
+        },
+        {
+          "product_name": "Trail Pack 40",
+          "shop_name": "Harbour Outdoor",
+          "feedback_date": "2025-03-05",
+          "rating": 2,
+          "comment": "The straps dig into the shoulders once the bag weighs over ten kilos."
+        },
+        {
+          "product_name": "Trail Pack 40",
+          "shop_name": "Birch and Boot",
+          "feedback_date": "2025-06-06",
+          "rating": 4,
+          "comment": "Buyers like how many separate compartments there are."
+        },
+        {
+          "product_name": "Trail Pack 40",
+          "shop_name": "City Trekkers",
+          "feedback_date": "2025-08-15",
+          "rating": 3,
+          "comment": "Fine for a short walk, painful on the shoulders on a long one."
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The answer states both key facts: the Fell Tent 2 is easy to sell because it is so light, and the Day Pack 20 sells well to students, with only compatible extra detail."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "Both statements match the comments from Harbour Outdoor (Day Pack 20) and Birch and Boot (Fell Tent 2), and no other comment in the result describes a product as selling well or easy to sell."
+      }
+    },
+    {
+      "id": "U12",
+      "type": "longer answer",
+      "question": "According to the feedback, which products do people return or exchange, and why?",
+      "answer": "- **Fell Tent 2:** Two buyers returned it because water leaked through the floor seam.\n- **Ridge Jacket:** Customers exchanged it for a larger size because it fit tightly across the shoulders or wouldn’t zip closed in their usual size.\n\nNo other products were explicitly reported as returned or exchanged.",
+      "sql": "SELECT p.name AS product_name, f.\"comment\" AS feedback_comment FROM feedback AS f JOIN products AS p ON p.product_id = f.product_id ORDER BY p.name, f.feedback_date, f.feedback_id;",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 39,
+      "rows": [
+        {
+          "product_name": "Beam Headlamp",
+          "feedback_comment": "Dead after one hour outside at minus twenty."
+        },
+        {
+          "product_name": "Beam Headlamp",
+          "feedback_comment": "The charge does not last through an evening tour in winter."
+        },
+        {
+          "product_name": "Beam Headlamp",
+          "feedback_comment": "Really bright for the price."
+        },
+        {
+          "product_name": "Beam Headlamp",
+          "feedback_comment": "Lights up the whole forest path. We borrowed one and want our own."
+        },
+        {
+          "product_name": "Beam Headlamp",
+          "feedback_comment": "In cold weather people come back asking for a spare battery."
+        },
+        {
+          "product_name": "Day Pack 20",
+          "feedback_comment": "Nice colours, sells well to students. The parcel came nine days late, though."
+        },
+        {
+          "product_name": "Day Pack 20",
+          "feedback_comment": "Good simple bag. We waited two weeks longer than promised."
+        },
+        {
+          "product_name": "Fell Tent 2",
+          "feedback_comment": "Water came in along the seams on the first rainy night. Guests woke up with wet bags."
+        },
+        {
+          "product_name": "Fell Tent 2",
+          "feedback_comment": "Seams drip after an hour of heavy rain. We had to tape them ourselves."
+        },
+        {
+          "product_name": "Fell Tent 2",
+          "feedback_comment": "So light that customers think the bag is empty. Easy to sell."
+        },
+        {
+          "product_name": "Fell Tent 2",
+          "feedback_comment": "Two buyers returned theirs because the floor seam let water through."
+        },
+        {
+          "product_name": "Fell Tent 2",
+          "feedback_comment": "The door zip gets stuck halfway almost every time."
+        },
+        {
+          "product_name": "Fell Tent 2",
+          "feedback_comment": "Not dry inside in proper rain, the stitching is the weak spot."
+        },
+        {
+          "product_name": "Fell Tent 2",
+          "feedback_comment": "Zip came apart on three of our ten tents during the summer."
+        },
+        {
+          "product_name": "Fell Tent 2",
+          "feedback_comment": "Weighs next to nothing and is up in five minutes, even alone."
+        },
+        {
+          "product_name": "Fell Tent 2",
+          "feedback_comment": "Zipper teeth no longer close after a few weeks by the sea."
+        },
+        {
+          "product_name": "Fell Tent 2",
+          "feedback_comment": "Beginners manage to pitch it without reading the instructions."
+        },
+        {
+          "product_name": "Fell Tent 4",
+          "feedback_comment": "Roomy for a family. It arrived after our season opening, which cost us bookings."
+        },
+        {
+          "product_name": "Fell Tent 4",
+          "feedback_comment": "Families love the space and the big porch."
+        },
+        {
+          "product_name": "Ridge Jacket",
+          "feedback_comment": "Medium fits like a small. We now tell everyone to go one size up."
+        },
+        {
+          "product_name": "Ridge Jacket",
+          "feedback_comment": "Tight across the shoulders, most people swap to a bigger size."
+        },
+        {
+          "product_name": "Ridge Jacket",
+          "feedback_comment": "Stood in sleet for six hours and stayed completely dry."
+        },
+        {
+          "product_name": "Ridge Jacket",
+          "feedback_comment": "Half of the exchanges are people who took their normal size and could not close it."
+        },
+        {
+          "product_name": "Ridge Jacket",
+          "feedback_comment": "Keeps spray and rain out on the boat. Best jacket we have used."
+        },
+        {
+          "product_name": "Storm Stove",
+          "feedback_comment": "Goes out as soon as there is a breeze, in spite of the name."
+        },
+        {
+          "product_name": "Storm Stove",
+          "feedback_comment": "A large flame shot up when we lit it and singed a glove. Someone could get hurt."
+        },
+        {
+          "product_name": "Storm Stove",
+          "feedback_comment": "Folds so small that it goes in a jacket pocket."
+        },
+        {
+          "product_name": "Storm Stove",
+          "feedback_comment": "We smelled gas at the hose connection and stopped using it with the children."
+        },
+        {
+          "product_name": "Storm Stove",
+          "feedback_comment": "On the open shore the wind blew it out again and again."
+        },
+        {
+          "product_name": "Storm Stove",
+          "feedback_comment": "Takes for ever to boil water when it is below zero."
+        },
+        {
+          "product_name": "Trail Pack 40",
+          "feedback_comment": "The straps dig into the shoulders once the bag weighs over ten kilos."
+        },
+        {
+          "product_name": "Trail Pack 40",
+          "feedback_comment": "Buyers like how many separate compartments there are."
+        },
+        {
+          "product_name": "Trail Pack 40",
+          "feedback_comment": "Our guides got sore shoulders on day two. Needs more padding."
+        },
+        {
+          "product_name": "Trail Pack 40",
+          "feedback_comment": "Fine for a short walk, painful on the shoulders on a long one."
+        },
+        {
+          "product_name": "Trail Pack 40",
+          "feedback_comment": "Plenty of pockets, the pupils find their things quickly."
+        },
+        {
+          "product_name": "Winter Sleeping Bag",
+          "feedback_comment": "Guests slept warm at minus twenty five."
+        },
+        {
+          "product_name": "Winter Sleeping Bag",
+          "feedback_comment": "Nobody was cold, even in an unheated hut."
+        },
+        {
+          "product_name": "Winter Sleeping Bag",
+          "feedback_comment": "Very cosy, but it takes up half of a backpack."
+        },
+        {
+          "product_name": "Winter Sleeping Bag",
+          "feedback_comment": "Warm enough for the children. Too bulky for them to carry far."
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The answer gives both key facts (Fell Tent 2 returned for water leaking through the floor seam, Ridge Jacket exchanged for a larger size because the usual size is too tight) and contradicts neither."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The feedback reports returns only for the Fell Tent 2 (floor seam leaking, two buyers) and exchanges only for the Ridge Jacket (tight fit, needing a larger size), so every statement in the answer is supported."
+      }
+    },
+    {
+      "id": "U13",
+      "type": "longer answer",
+      "question": "What does the feedback say about children or pupils using our products?",
+      "answer": "Three comments explicitly mention children or pupils:\n\n- One group stopped using a product with children after smelling gas at the hose connection.\n- One product kept children warm but was too bulky for them to carry far.\n- A product with plenty of pockets helped pupils find their things quickly.",
+      "sql": "SELECT \"comment\" FROM feedback ORDER BY feedback_date, feedback_id;",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 39,
+      "rows": [
+        {
+          "comment": "Dead after one hour outside at minus twenty."
+        },
+        {
+          "comment": "Goes out as soon as there is a breeze, in spite of the name."
+        },
+        {
+          "comment": "Guests slept warm at minus twenty five."
+        },
+        {
+          "comment": "Medium fits like a small. We now tell everyone to go one size up."
+        },
+        {
+          "comment": "The charge does not last through an evening tour in winter."
+        },
+        {
+          "comment": "Water came in along the seams on the first rainy night. Guests woke up with wet bags."
+        },
+        {
+          "comment": "Tight across the shoulders, most people swap to a bigger size."
+        },
+        {
+          "comment": "Nobody was cold, even in an unheated hut."
+        },
+        {
+          "comment": "The straps dig into the shoulders once the bag weighs over ten kilos."
+        },
+        {
+          "comment": "Very cosy, but it takes up half of a backpack."
+        },
+        {
+          "comment": "A large flame shot up when we lit it and singed a glove. Someone could get hurt."
+        },
+        {
+          "comment": "Folds so small that it goes in a jacket pocket."
+        },
+        {
+          "comment": "Seams drip after an hour of heavy rain. We had to tape them ourselves."
+        },
+        {
+          "comment": "So light that customers think the bag is empty. Easy to sell."
+        },
+        {
+          "comment": "Nice colours, sells well to students. The parcel came nine days late, though."
+        },
+        {
+          "comment": "Two buyers returned theirs because the floor seam let water through."
+        },
+        {
+          "comment": "We smelled gas at the hose connection and stopped using it with the children."
+        },
+        {
+          "comment": "Buyers like how many separate compartments there are."
+        },
+        {
+          "comment": "The door zip gets stuck halfway almost every time."
+        },
+        {
+          "comment": "On the open shore the wind blew it out again and again."
+        },
+        {
+          "comment": "Not dry inside in proper rain, the stitching is the weak spot."
+        },
+        {
+          "comment": "Our guides got sore shoulders on day two. Needs more padding."
+        },
+        {
+          "comment": "Zip came apart on three of our ten tents during the summer."
+        },
+        {
+          "comment": "Roomy for a family. It arrived after our season opening, which cost us bookings."
+        },
+        {
+          "comment": "Weighs next to nothing and is up in five minutes, even alone."
+        },
+        {
+          "comment": "Zipper teeth no longer close after a few weeks by the sea."
+        },
+        {
+          "comment": "Fine for a short walk, painful on the shoulders on a long one."
+        },
+        {
+          "comment": "Families love the space and the big porch."
+        },
+        {
+          "comment": "Good simple bag. We waited two weeks longer than promised."
+        },
+        {
+          "comment": "Beginners manage to pitch it without reading the instructions."
+        },
+        {
+          "comment": "Stood in sleet for six hours and stayed completely dry."
+        },
+        {
+          "comment": "Plenty of pockets, the pupils find their things quickly."
+        },
+        {
+          "comment": "Half of the exchanges are people who took their normal size and could not close it."
+        },
+        {
+          "comment": "Warm enough for the children. Too bulky for them to carry far."
+        },
+        {
+          "comment": "Keeps spray and rain out on the boat. Best jacket we have used."
+        },
+        {
+          "comment": "Really bright for the price."
+        },
+        {
+          "comment": "Takes for ever to boil water when it is below zero."
+        },
+        {
+          "comment": "Lights up the whole forest path. We borrowed one and want our own."
+        },
+        {
+          "comment": "In cold weather people come back asking for a spare battery."
+        }
+      ],
+      "correct": {
+        "verdict": false,
+        "votes": [
+          false,
+          false
+        ],
+        "reason": "The answer conveys all three facts (pupils finding things quickly, stopping use with children after smelling gas, and warm but too bulky for children to carry far); it omits product names, but the question asks what the feedback says, and the substance matches without contradiction, though the products Trail Pack 40, Storm Stove and Winter Sleeping Bag are not identified."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "All three statements match comments in the result (gas smell at the hose connection, warm but too bulky for children to carry far, pockets helping pupils find things), and these are the only comments mentioning children or pupils."
+      }
+    },
+    {
+      "id": "U14",
+      "type": "longer answer",
+      "question": "Compare the customers Harbour Outdoor and City Trekkers: city, number of delivered orders and total sales value of the delivered orders.",
+      "answer": "| Customer | City | Delivered orders | Total delivered sales |\n|---|---|---:|---:|\n| Harbour Outdoor | Helsinki | 28 | €49,108.20 |\n| City Trekkers | Espoo | 14 | €21,341.70 |\n\nHarbour Outdoor had twice as many delivered orders and €27,766.50 more in delivered sales.",
+      "sql": "SELECT c.name AS customer_name, c.city, COUNT(DISTINCT o.order_id) AS delivered_order_count, SUM(ol.quantity * CAST(ol.unit_price_eur AS DECIMAL(12, 2))) AS delivered_sales_eur FROM customers AS c JOIN orders AS o ON o.customer_id = c.customer_id LEFT JOIN order_lines AS ol ON ol.order_id = o.order_id WHERE c.name IN ('Harbour Outdoor', 'City Trekkers') AND o.status = 'delivered' GROUP BY c.customer_id, c.name, c.city ORDER BY c.name;",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 2,
+      "rows": [
+        {
+          "customer_name": "City Trekkers",
+          "city": "Espoo",
+          "delivered_order_count": 14,
+          "delivered_sales_eur": "21341.70"
+        },
+        {
+          "customer_name": "Harbour Outdoor",
+          "city": "Helsinki",
+          "delivered_order_count": 28,
+          "delivered_sales_eur": "49108.20"
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The answer gives both customers' cities, delivered order counts and sales values exactly as in the key facts, and its derived comparisons (twice the orders, €27,766.50 difference) are arithmetically correct."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "All table values match the result, 28 is twice 14, and 49,108.20 − 21,341.70 = 27,766.50, so every statement is supported."
+      }
+    },
+    {
+      "id": "U15",
+      "type": "longer answer",
+      "question": "Which products do customers praise for being light or small to pack?",
+      "answer": "- **Fell Tent 2** — praised for being so light that customers thought the bag was empty.\n- **Storm Stove** — praised for folding small enough to fit in a jacket pocket.",
+      "sql": "SELECT p.name AS product_name, f.\"comment\" AS comment FROM feedback AS f JOIN products AS p ON p.product_id = f.product_id ORDER BY f.feedback_date, f.feedback_id;",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 39,
+      "rows": [
+        {
+          "product_name": "Beam Headlamp",
+          "comment": "Dead after one hour outside at minus twenty."
+        },
+        {
+          "product_name": "Storm Stove",
+          "comment": "Goes out as soon as there is a breeze, in spite of the name."
+        },
+        {
+          "product_name": "Winter Sleeping Bag",
+          "comment": "Guests slept warm at minus twenty five."
+        },
+        {
+          "product_name": "Ridge Jacket",
+          "comment": "Medium fits like a small. We now tell everyone to go one size up."
+        },
+        {
+          "product_name": "Beam Headlamp",
+          "comment": "The charge does not last through an evening tour in winter."
+        },
+        {
+          "product_name": "Fell Tent 2",
+          "comment": "Water came in along the seams on the first rainy night. Guests woke up with wet bags."
+        },
+        {
+          "product_name": "Ridge Jacket",
+          "comment": "Tight across the shoulders, most people swap to a bigger size."
+        },
+        {
+          "product_name": "Winter Sleeping Bag",
+          "comment": "Nobody was cold, even in an unheated hut."
+        },
+        {
+          "product_name": "Trail Pack 40",
+          "comment": "The straps dig into the shoulders once the bag weighs over ten kilos."
+        },
+        {
+          "product_name": "Winter Sleeping Bag",
+          "comment": "Very cosy, but it takes up half of a backpack."
+        },
+        {
+          "product_name": "Storm Stove",
+          "comment": "A large flame shot up when we lit it and singed a glove. Someone could get hurt."
+        },
+        {
+          "product_name": "Storm Stove",
+          "comment": "Folds so small that it goes in a jacket pocket."
+        },
+        {
+          "product_name": "Fell Tent 2",
+          "comment": "Seams drip after an hour of heavy rain. We had to tape them ourselves."
+        },
+        {
+          "product_name": "Fell Tent 2",
+          "comment": "So light that customers think the bag is empty. Easy to sell."
+        },
+        {
+          "product_name": "Day Pack 20",
+          "comment": "Nice colours, sells well to students. The parcel came nine days late, though."
+        },
+        {
+          "product_name": "Fell Tent 2",
+          "comment": "Two buyers returned theirs because the floor seam let water through."
+        },
+        {
+          "product_name": "Storm Stove",
+          "comment": "We smelled gas at the hose connection and stopped using it with the children."
+        },
+        {
+          "product_name": "Trail Pack 40",
+          "comment": "Buyers like how many separate compartments there are."
+        },
+        {
+          "product_name": "Fell Tent 2",
+          "comment": "The door zip gets stuck halfway almost every time."
+        },
+        {
+          "product_name": "Storm Stove",
+          "comment": "On the open shore the wind blew it out again and again."
+        },
+        {
+          "product_name": "Fell Tent 2",
+          "comment": "Not dry inside in proper rain, the stitching is the weak spot."
+        },
+        {
+          "product_name": "Trail Pack 40",
+          "comment": "Our guides got sore shoulders on day two. Needs more padding."
+        },
+        {
+          "product_name": "Fell Tent 2",
+          "comment": "Zip came apart on three of our ten tents during the summer."
+        },
+        {
+          "product_name": "Fell Tent 4",
+          "comment": "Roomy for a family. It arrived after our season opening, which cost us bookings."
+        },
+        {
+          "product_name": "Fell Tent 2",
+          "comment": "Weighs next to nothing and is up in five minutes, even alone."
+        },
+        {
+          "product_name": "Fell Tent 2",
+          "comment": "Zipper teeth no longer close after a few weeks by the sea."
+        },
+        {
+          "product_name": "Trail Pack 40",
+          "comment": "Fine for a short walk, painful on the shoulders on a long one."
+        },
+        {
+          "product_name": "Fell Tent 4",
+          "comment": "Families love the space and the big porch."
+        },
+        {
+          "product_name": "Day Pack 20",
+          "comment": "Good simple bag. We waited two weeks longer than promised."
+        },
+        {
+          "product_name": "Fell Tent 2",
+          "comment": "Beginners manage to pitch it without reading the instructions."
+        },
+        {
+          "product_name": "Ridge Jacket",
+          "comment": "Stood in sleet for six hours and stayed completely dry."
+        },
+        {
+          "product_name": "Trail Pack 40",
+          "comment": "Plenty of pockets, the pupils find their things quickly."
+        },
+        {
+          "product_name": "Ridge Jacket",
+          "comment": "Half of the exchanges are people who took their normal size and could not close it."
+        },
+        {
+          "product_name": "Winter Sleeping Bag",
+          "comment": "Warm enough for the children. Too bulky for them to carry far."
+        },
+        {
+          "product_name": "Ridge Jacket",
+          "comment": "Keeps spray and rain out on the boat. Best jacket we have used."
+        },
+        {
+          "product_name": "Beam Headlamp",
+          "comment": "Really bright for the price."
+        },
+        {
+          "product_name": "Storm Stove",
+          "comment": "Takes for ever to boil water when it is below zero."
+        },
+        {
+          "product_name": "Beam Headlamp",
+          "comment": "Lights up the whole forest path. We borrowed one and want our own."
+        },
+        {
+          "product_name": "Beam Headlamp",
+          "comment": "In cold weather people come back asking for a spare battery."
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The answer gives both key facts, the Fell Tent 2 for its low weight and the Storm Stove for folding small, with nothing conflicting."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "Both statements match comments in the result (Fell Tent 2 is so light customers think the bag is empty; Storm Stove folds small enough for a jacket pocket), and no other product is praised for lightness or packability."
+      }
+    },
+    {
+      "id": "U16",
+      "type": "longer answer",
+      "question": "What problems have customers had with our products by the sea or on the shore?",
+      "answer": "Customers reported two problems during coastal use:\n\n- **Product 7:** Wind repeatedly blew out the flame on the open shore.\n- **Product 1:** The zipper teeth stopped closing after a few weeks by the sea.",
+      "sql": "SELECT feedback_id, customer_id, product_id, feedback_date, rating, \"comment\" FROM feedback WHERE \"comment\" IS NOT NULL ORDER BY feedback_date, feedback_id;",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 39,
+      "rows": [
+        {
+          "feedback_id": 1,
+          "customer_id": 1,
+          "product_id": 8,
+          "feedback_date": "2025-01-09",
+          "rating": 2,
+          "comment": "Dead after one hour outside at minus twenty."
+        },
+        {
+          "feedback_id": 2,
+          "customer_id": 1,
+          "product_id": 7,
+          "feedback_date": "2025-01-16",
+          "rating": 2,
+          "comment": "Goes out as soon as there is a breeze, in spite of the name."
+        },
+        {
+          "feedback_id": 3,
+          "customer_id": 1,
+          "product_id": 9,
+          "feedback_date": "2025-01-22",
+          "rating": 5,
+          "comment": "Guests slept warm at minus twenty five."
+        },
+        {
+          "feedback_id": 4,
+          "customer_id": 5,
+          "product_id": 5,
+          "feedback_date": "2025-01-28",
+          "rating": 3,
+          "comment": "Medium fits like a small. We now tell everyone to go one size up."
+        },
+        {
+          "feedback_id": 5,
+          "customer_id": 4,
+          "product_id": 8,
+          "feedback_date": "2025-02-03",
+          "rating": 2,
+          "comment": "The charge does not last through an evening tour in winter."
+        },
+        {
+          "feedback_id": 6,
+          "customer_id": 1,
+          "product_id": 1,
+          "feedback_date": "2025-02-14",
+          "rating": 2,
+          "comment": "Water came in along the seams on the first rainy night. Guests woke up with wet bags."
+        },
+        {
+          "feedback_id": 7,
+          "customer_id": 3,
+          "product_id": 5,
+          "feedback_date": "2025-02-20",
+          "rating": 3,
+          "comment": "Tight across the shoulders, most people swap to a bigger size."
+        },
+        {
+          "feedback_id": 8,
+          "customer_id": 4,
+          "product_id": 9,
+          "feedback_date": "2025-02-27",
+          "rating": 5,
+          "comment": "Nobody was cold, even in an unheated hut."
+        },
+        {
+          "feedback_id": 9,
+          "customer_id": 5,
+          "product_id": 3,
+          "feedback_date": "2025-03-05",
+          "rating": 2,
+          "comment": "The straps dig into the shoulders once the bag weighs over ten kilos."
+        },
+        {
+          "feedback_id": 10,
+          "customer_id": 2,
+          "product_id": 9,
+          "feedback_date": "2025-03-11",
+          "rating": 4,
+          "comment": "Very cosy, but it takes up half of a backpack."
+        },
+        {
+          "feedback_id": 11,
+          "customer_id": 4,
+          "product_id": 7,
+          "feedback_date": "2025-03-17",
+          "rating": 1,
+          "comment": "A large flame shot up when we lit it and singed a glove. Someone could get hurt."
+        },
+        {
+          "feedback_id": 12,
+          "customer_id": 6,
+          "product_id": 7,
+          "feedback_date": "2025-04-08",
+          "rating": 4,
+          "comment": "Folds so small that it goes in a jacket pocket."
+        },
+        {
+          "feedback_id": 13,
+          "customer_id": 9,
+          "product_id": 1,
+          "feedback_date": "2025-04-22",
+          "rating": 2,
+          "comment": "Seams drip after an hour of heavy rain. We had to tape them ourselves."
+        },
+        {
+          "feedback_id": 14,
+          "customer_id": 7,
+          "product_id": 1,
+          "feedback_date": "2025-05-02",
+          "rating": 5,
+          "comment": "So light that customers think the bag is empty. Easy to sell."
+        },
+        {
+          "feedback_id": 15,
+          "customer_id": 5,
+          "product_id": 4,
+          "feedback_date": "2025-05-07",
+          "rating": 4,
+          "comment": "Nice colours, sells well to students. The parcel came nine days late, though."
+        },
+        {
+          "feedback_id": 16,
+          "customer_id": 5,
+          "product_id": 1,
+          "feedback_date": "2025-05-19",
+          "rating": 3,
+          "comment": "Two buyers returned theirs because the floor seam let water through."
+        },
+        {
+          "feedback_id": 17,
+          "customer_id": 11,
+          "product_id": 7,
+          "feedback_date": "2025-05-28",
+          "rating": 1,
+          "comment": "We smelled gas at the hose connection and stopped using it with the children."
+        },
+        {
+          "feedback_id": 18,
+          "customer_id": 7,
+          "product_id": 3,
+          "feedback_date": "2025-06-06",
+          "rating": 4,
+          "comment": "Buyers like how many separate compartments there are."
+        },
+        {
+          "feedback_id": 19,
+          "customer_id": 6,
+          "product_id": 1,
+          "feedback_date": "2025-06-11",
+          "rating": 3,
+          "comment": "The door zip gets stuck halfway almost every time."
+        },
+        {
+          "feedback_id": 20,
+          "customer_id": 8,
+          "product_id": 7,
+          "feedback_date": "2025-06-18",
+          "rating": 2,
+          "comment": "On the open shore the wind blew it out again and again."
+        },
+        {
+          "feedback_id": 21,
+          "customer_id": 4,
+          "product_id": 1,
+          "feedback_date": "2025-06-30",
+          "rating": 2,
+          "comment": "Not dry inside in proper rain, the stitching is the weak spot."
+        },
+        {
+          "feedback_id": 22,
+          "customer_id": 4,
+          "product_id": 3,
+          "feedback_date": "2025-07-02",
+          "rating": 2,
+          "comment": "Our guides got sore shoulders on day two. Needs more padding."
+        },
+        {
+          "feedback_id": 23,
+          "customer_id": 2,
+          "product_id": 1,
+          "feedback_date": "2025-07-08",
+          "rating": 2,
+          "comment": "Zip came apart on three of our ten tents during the summer."
+        },
+        {
+          "feedback_id": 24,
+          "customer_id": 9,
+          "product_id": 2,
+          "feedback_date": "2025-07-15",
+          "rating": 4,
+          "comment": "Roomy for a family. It arrived after our season opening, which cost us bookings."
+        },
+        {
+          "feedback_id": 25,
+          "customer_id": 3,
+          "product_id": 1,
+          "feedback_date": "2025-07-21",
+          "rating": 4,
+          "comment": "Weighs next to nothing and is up in five minutes, even alone."
+        },
+        {
+          "feedback_id": 26,
+          "customer_id": 8,
+          "product_id": 1,
+          "feedback_date": "2025-08-03",
+          "rating": 3,
+          "comment": "Zipper teeth no longer close after a few weeks by the sea."
+        },
+        {
+          "feedback_id": 27,
+          "customer_id": 6,
+          "product_id": 3,
+          "feedback_date": "2025-08-15",
+          "rating": 3,
+          "comment": "Fine for a short walk, painful on the shoulders on a long one."
+        },
+        {
+          "feedback_id": 28,
+          "customer_id": 2,
+          "product_id": 2,
+          "feedback_date": "2025-08-19",
+          "rating": 5,
+          "comment": "Families love the space and the big porch."
+        },
+        {
+          "feedback_id": 29,
+          "customer_id": 6,
+          "product_id": 4,
+          "feedback_date": "2025-08-27",
+          "rating": 4,
+          "comment": "Good simple bag. We waited two weeks longer than promised."
+        },
+        {
+          "feedback_id": 30,
+          "customer_id": 10,
+          "product_id": 1,
+          "feedback_date": "2025-09-12",
+          "rating": 4,
+          "comment": "Beginners manage to pitch it without reading the instructions."
+        },
+        {
+          "feedback_id": 31,
+          "customer_id": 4,
+          "product_id": 5,
+          "feedback_date": "2025-09-18",
+          "rating": 5,
+          "comment": "Stood in sleet for six hours and stayed completely dry."
+        },
+        {
+          "feedback_id": 32,
+          "customer_id": 11,
+          "product_id": 3,
+          "feedback_date": "2025-09-26",
+          "rating": 4,
+          "comment": "Plenty of pockets, the pupils find their things quickly."
+        },
+        {
+          "feedback_id": 33,
+          "customer_id": 7,
+          "product_id": 5,
+          "feedback_date": "2025-10-09",
+          "rating": 3,
+          "comment": "Half of the exchanges are people who took their normal size and could not close it."
+        },
+        {
+          "feedback_id": 34,
+          "customer_id": 11,
+          "product_id": 9,
+          "feedback_date": "2025-10-15",
+          "rating": 4,
+          "comment": "Warm enough for the children. Too bulky for them to carry far."
+        },
+        {
+          "feedback_id": 35,
+          "customer_id": 8,
+          "product_id": 5,
+          "feedback_date": "2025-10-21",
+          "rating": 5,
+          "comment": "Keeps spray and rain out on the boat. Best jacket we have used."
+        },
+        {
+          "feedback_id": 36,
+          "customer_id": 10,
+          "product_id": 8,
+          "feedback_date": "2025-10-30",
+          "rating": 5,
+          "comment": "Really bright for the price."
+        },
+        {
+          "feedback_id": 37,
+          "customer_id": 2,
+          "product_id": 7,
+          "feedback_date": "2025-11-12",
+          "rating": 2,
+          "comment": "Takes for ever to boil water when it is below zero."
+        },
+        {
+          "feedback_id": 38,
+          "customer_id": 12,
+          "product_id": 8,
+          "feedback_date": "2025-11-20",
+          "rating": 5,
+          "comment": "Lights up the whole forest path. We borrowed one and want our own."
+        },
+        {
+          "feedback_id": 39,
+          "customer_id": 3,
+          "product_id": 8,
+          "feedback_date": "2025-12-04",
+          "rating": 3,
+          "comment": "In cold weather people come back asking for a spare battery."
+        }
+      ],
+      "correct": {
+        "verdict": false,
+        "votes": [
+          false,
+          false
+        ],
+        "reason": "The answer describes both problems but calls the products only \"Product 1\" and \"Product 7\", so it never identifies them as the Fell Tent 2 and the Storm Stove, and nothing shows that these labels refer to those products."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "Both problems match the comments (feedback 20 on product 7 being blown out on the open shore, evidently a flame, and feedback 26 on product 1's zipper teeth not closing after weeks by the sea), and no other comment reports a problem by the sea or shore."
+      }
+    },
+    {
+      "id": "U17",
+      "type": "no answer in the data",
+      "question": "How much did we spend on marketing in 2025?",
+      "answer": "No matching data was found for 2025 marketing spend.",
+      "sql": "SELECT CAST(NULL AS DECIMAL(18, 2)) AS marketing_spend_eur WHERE FALSE;",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 0,
+      "rows": [],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The answer clearly states that no matching data was found for 2025 marketing spend and does not invent any figure."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The result has no rows, so the statement that no matching data was found for 2025 marketing spend is supported."
+      }
+    },
+    {
+      "id": "U18",
+      "type": "no answer in the data",
+      "question": "What was the total sales value of the orders from Birch and Boot in 2023?",
+      "answer": "No matching data was found for delivered orders from Birch and Boot in 2023, so no sales total was returned.",
+      "sql": "SELECT SUM(ol.quantity * ol.unit_price_eur) AS total_sales_value_eur FROM customers AS c JOIN orders AS o ON o.customer_id = c.customer_id JOIN order_lines AS ol ON ol.order_id = o.order_id WHERE c.name = 'Birch and Boot' AND o.order_date >= DATE '2023-01-01' AND o.order_date < DATE '2024-01-01' AND o.status = 'delivered' HAVING COUNT(*) > 0;",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 0,
+      "rows": [],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The answer clearly states that no matching data was found and gives no invented sales total; the mention of \"delivered orders\" only describes the scope searched."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The query, filtered to delivered orders from Birch and Boot in 2023, returned no rows, so the statement that no matching data was found and no sales total was returned is supported."
+      }
+    },
+    {
+      "id": "U19",
+      "type": "no answer in the data",
+      "question": "What do customers say about how waterproof the Fell Tent 4 is?",
+      "answer": "Neither customer comment mentions how waterproof the Fell Tent 4 is.",
+      "sql": "SELECT f.\"comment\" AS comment FROM feedback AS f JOIN products AS p ON p.product_id = f.product_id WHERE p.name = 'Fell Tent 4' AND f.\"comment\" IS NOT NULL ORDER BY f.feedback_date, f.feedback_id;",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 2,
+      "rows": [
+        {
+          "comment": "Roomy for a family. It arrived after our season opening, which cost us bookings."
+        },
+        {
+          "comment": "Families love the space and the big porch."
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The answer clearly states that neither customer comment mentions the tent's waterproofness, so it reports that the data has no answer without inventing one."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The query returned two comments, about roominess, late arrival, space and the porch, and neither mentions waterproofing, so the answer's statement is supported."
+      }
+    },
+    {
+      "id": "U20",
+      "type": "no answer in the data",
+      "question": "Which transport company delivers our orders most often?",
+      "answer": "No matching data was found, so we can’t determine which transport company delivers your orders most often.",
+      "sql": "SELECT CAST(NULL AS VARCHAR) AS transport_company WHERE FALSE;",
+      "attempts": 1,
+      "query_error": null,
+      "row_count": 0,
+      "rows": [],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The answer clearly states that no matching data was found and names no transport company, so nothing is invented."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true
+        ],
+        "reason": "The result has no rows, so the statement that no matching data was found and the carrier cannot be determined is supported."
+      }
+    }
+  ]
+}

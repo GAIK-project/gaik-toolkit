@@ -1,0 +1,13 @@
+customer_id,name,city,region,customer_type,customer_since
+1,Aurora Cabins,Rovaniemi,North,rental company,2019-04-02
+2,Lakeside Rentals,Oulu,North,rental company,2021-09-15
+3,Polar Gear Shop,Kemi,North,shop,2020-01-20
+4,Tundra Tours,Sodankyla,North,tour operator,2023-05-11
+5,Harbour Outdoor,Helsinki,South,shop,2018-03-08
+6,City Trekkers,Espoo,South,shop,2022-02-17
+7,Birch and Boot,Lahti,South,shop,2020-10-05
+8,Island Adventures,Porvoo,South,tour operator,2021-06-23
+9,West Coast Camping,Turku,West,rental company,2019-11-30
+10,Archipelago Store,Naantali,West,shop,2024-01-12
+11,Forest School Pori,Pori,West,school,2023-08-28
+12,Meadow Scouts,Rauma,West,school,2025-11-03

@@ -29,6 +29,7 @@ Evaluation methods are organized by:
 | [`transcription_eval/`](transcription_eval/README.md) | Speech transcription: WER/CER, aligned errors and raw vs enhanced transcripts; subfolders hold the October 2026 [Finnish ASR benchmark](transcription_eval/finnish_asr_benchmark/README.md) and the [Finnish dialect fine-tune](transcription_eval/finnish_dialect_asr/README.md) |
 | [`translation_eval/`](translation_eval/README.md) | Finnish-to-English translation: blind LLM-judge error points, BLEU, chrF and TER |
 | [`RAG_eval/`](RAG_eval/README.md) | Retrieval-augmented generation: the passages found and the final answers, on questions with known answers |
+| [`data_agents_eval/`](data_agents_eval/README.md) | Questions over tables and databases (`TabularAgent`, `PostgresAgent`): short facts, longer answers and questions without an answer |
 | [`report_writing_eval/`](report_writing_eval/README.md) | Report writing: six criteria scored against the sources, with planted-mistake and repeatability tests |
 | [`video_search_eval/`](video_search_eval/README.md) | Video moment search |
 | [`Solution wizard evaluation/`](Solution%20wizard%20evaluation/README.md) | Solution Configuration Wizard: nine use cases across models |

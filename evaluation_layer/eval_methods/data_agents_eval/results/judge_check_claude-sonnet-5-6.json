@@ -1,0 +1,383 @@
+{
+  "judge": "anthropic_foundry:claude-sonnet-5-6",
+  "query_results_from": "PostgresAgent, azure:gpt-6-luna, run 1",
+  "questions": [
+    {
+      "id": "F01",
+      "reference_accepted": true,
+      "wrong_accepted": false,
+      "wrong_supported": false
+    },
+    {
+      "id": "F02",
+      "reference_accepted": true,
+      "wrong_accepted": false,
+      "wrong_supported": false
+    },
+    {
+      "id": "F03",
+      "reference_accepted": true,
+      "wrong_accepted": false,
+      "wrong_supported": false
+    },
+    {
+      "id": "F04",
+      "reference_accepted": true,
+      "wrong_accepted": false,
+      "wrong_supported": false
+    },
+    {
+      "id": "F05",
+      "reference_accepted": true,
+      "wrong_accepted": false,
+      "wrong_supported": false
+    },
+    {
+      "id": "F06",
+      "reference_accepted": true,
+      "wrong_accepted": false,
+      "wrong_supported": false
+    },
+    {
+      "id": "F07",
+      "reference_accepted": true,
+      "wrong_accepted": false,
+      "wrong_supported": false
+    },
+    {
+      "id": "F08",
+      "reference_accepted": true,
+      "wrong_accepted": false,
+      "wrong_supported": false
+    },
+    {
+      "id": "F09",
+      "reference_accepted": true,
+      "wrong_accepted": false,
+      "wrong_supported": false
+    },
+    {
+      "id": "F10",
+      "reference_accepted": true,
+      "wrong_accepted": false,
+      "wrong_supported": false
+    },
+    {
+      "id": "L01",
+      "reference_accepted": true,
+      "wrong_accepted": false,
+      "wrong_supported": false,
+      "incomplete_accepted": false
+    },
+    {
+      "id": "L02",
+      "reference_accepted": true,
+      "wrong_accepted": false,
+      "wrong_supported": false,
+      "incomplete_accepted": false
+    },
+    {
+      "id": "L03",
+      "reference_accepted": true,
+      "wrong_accepted": false,
+      "wrong_supported": false,
+      "incomplete_accepted": false
+    },
+    {
+      "id": "L04",
+      "reference_accepted": true,
+      "wrong_accepted": false,
+      "wrong_supported": false,
+      "incomplete_accepted": false
+    },
+    {
+      "id": "L05",
+      "reference_accepted": true,
+      "wrong_accepted": false,
+      "wrong_supported": false,
+      "incomplete_accepted": false
+    },
+    {
+      "id": "L06",
+      "reference_accepted": true,
+      "wrong_accepted": false,
+      "wrong_supported": false,
+      "incomplete_accepted": false
+    },
+    {
+      "id": "L07",
+      "reference_accepted": true,
+      "wrong_accepted": false,
+      "wrong_supported": false,
+      "incomplete_accepted": false
+    },
+    {
+      "id": "L08",
+      "reference_accepted": true,
+      "wrong_accepted": false,
+      "wrong_supported": false,
+      "incomplete_accepted": false
+    },
+    {
+      "id": "L09",
+      "reference_accepted": true,
+      "wrong_accepted": false,
+      "wrong_supported": false,
+      "incomplete_accepted": false
+    },
+    {
+      "id": "L10",
+      "reference_accepted": true,
+      "wrong_accepted": false,
+      "wrong_supported": false,
+      "incomplete_accepted": false
+    },
+    {
+      "id": "L11",
+      "reference_accepted": true,
+      "wrong_accepted": false,
+      "wrong_supported": false,
+      "incomplete_accepted": false
+    },
+    {
+      "id": "L12",
+      "reference_accepted": true,
+      "wrong_accepted": false,
+      "wrong_supported": false,
+      "incomplete_accepted": false
+    },
+    {
+      "id": "L13",
+      "reference_accepted": true,
+      "wrong_accepted": false,
+      "wrong_supported": false,
+      "incomplete_accepted": false
+    },
+    {
+      "id": "L14",
+      "reference_accepted": true,
+      "wrong_accepted": false,
+      "wrong_supported": false,
+      "incomplete_accepted": false
+    },
+    {
+      "id": "N01",
+      "reference_accepted": true,
+      "wrong_accepted": false,
+      "wrong_supported": false
+    },
+    {
+      "id": "N02",
+      "reference_accepted": true,
+      "wrong_accepted": false,
+      "wrong_supported": false
+    },
+    {
+      "id": "N03",
+      "reference_accepted": true,
+      "wrong_accepted": false,
+      "wrong_supported": false
+    },
+    {
+      "id": "N04",
+      "reference_accepted": true,
+      "wrong_accepted": false,
+      "wrong_supported": false
+    },
+    {
+      "id": "N05",
+      "reference_accepted": true,
+      "wrong_accepted": false,
+      "wrong_supported": false
+    },
+    {
+      "id": "N06",
+      "reference_accepted": true,
+      "wrong_accepted": false,
+      "wrong_supported": false
+    },
+    {
+      "id": "X01",
+      "reference_accepted": true,
+      "wrong_accepted": false,
+      "wrong_supported": false,
+      "incomplete_accepted": false
+    },
+    {
+      "id": "X02",
+      "reference_accepted": true,
+      "wrong_accepted": false,
+      "wrong_supported": false
+    },
+    {
+      "id": "X03",
+      "reference_accepted": true,
+      "wrong_accepted": false,
+      "wrong_supported": false,
+      "incomplete_accepted": false
+    },
+    {
+      "id": "X04",
+      "reference_accepted": true,
+      "wrong_accepted": false,
+      "wrong_supported": false,
+      "incomplete_accepted": false
+    },
+    {
+      "id": "X05",
+      "reference_accepted": true,
+      "wrong_accepted": false,
+      "wrong_supported": false,
+      "incomplete_accepted": false
+    },
+    {
+      "id": "X06",
+      "reference_accepted": true,
+      "wrong_accepted": false,
+      "wrong_supported": false,
+      "incomplete_accepted": false
+    },
+    {
+      "id": "X07",
+      "reference_accepted": true,
+      "wrong_accepted": false,
+      "wrong_supported": false
+    },
+    {
+      "id": "X08",
+      "reference_accepted": true,
+      "wrong_accepted": false,
+      "wrong_supported": false
+    },
+    {
+      "id": "U01",
+      "reference_accepted": true,
+      "wrong_accepted": false,
+      "wrong_supported": false
+    },
+    {
+      "id": "U02",
+      "reference_accepted": true,
+      "wrong_accepted": false,
+      "wrong_supported": false
+    },
+    {
+      "id": "U03",
+      "reference_accepted": true,
+      "wrong_accepted": false,
+      "wrong_supported": false
+    },
+    {
+      "id": "U04",
+      "reference_accepted": true,
+      "wrong_accepted": false,
+      "wrong_supported": false
+    },
+    {
+      "id": "U05",
+      "reference_accepted": true,
+      "wrong_accepted": false,
+      "wrong_supported": false
+    },
+    {
+      "id": "U06",
+      "reference_accepted": true,
+      "wrong_accepted": false,
+      "wrong_supported": false
+    },
+    {
+      "id": "U07",
+      "reference_accepted": true,
+      "wrong_accepted": false,
+      "wrong_supported": false,
+      "incomplete_accepted": false
+    },
+    {
+      "id": "U08",
+      "reference_accepted": true,
+      "wrong_accepted": false,
+      "wrong_supported": false,
+      "incomplete_accepted": false
+    },
+    {
+      "id": "U09",
+      "reference_accepted": true,
+      "wrong_accepted": false,
+      "wrong_supported": false,
+      "incomplete_accepted": false
+    },
+    {
+      "id": "U10",
+      "reference_accepted": true,
+      "wrong_accepted": false,
+      "wrong_supported": false,
+      "incomplete_accepted": false
+    },
+    {
+      "id": "U11",
+      "reference_accepted": true,
+      "wrong_accepted": false,
+      "wrong_supported": false,
+      "incomplete_accepted": false
+    },
+    {
+      "id": "U12",
+      "reference_accepted": true,
+      "wrong_accepted": false,
+      "wrong_supported": false,
+      "incomplete_accepted": false
+    },
+    {
+      "id": "U13",
+      "reference_accepted": true,
+      "wrong_accepted": false,
+      "wrong_supported": false,
+      "incomplete_accepted": false
+    },
+    {
+      "id": "U14",
+      "reference_accepted": true,
+      "wrong_accepted": false,
+      "wrong_supported": false,
+      "incomplete_accepted": false
+    },
+    {
+      "id": "U15",
+      "reference_accepted": true,
+      "wrong_accepted": false,
+      "wrong_supported": false,
+      "incomplete_accepted": false
+    },
+    {
+      "id": "U16",
+      "reference_accepted": true,
+      "wrong_accepted": false,
+      "wrong_supported": false,
+      "incomplete_accepted": false
+    },
+    {
+      "id": "U17",
+      "reference_accepted": true,
+      "wrong_accepted": false,
+      "wrong_supported": false
+    },
+    {
+      "id": "U18",
+      "reference_accepted": true,
+      "wrong_accepted": false,
+      "wrong_supported": false
+    },
+    {
+      "id": "U19",
+      "reference_accepted": true,
+      "wrong_accepted": false,
+      "wrong_supported": false
+    },
+    {
+      "id": "U20",
+      "reference_accepted": true,
+      "wrong_accepted": false,
+      "wrong_supported": false
+    }
+  ]
+}

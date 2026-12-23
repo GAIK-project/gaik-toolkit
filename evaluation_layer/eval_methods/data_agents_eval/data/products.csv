@@ -1,0 +1,10 @@
+product_id,name,category,list_price_eur,launched_on
+1,Fell Tent 2,tents,289.00,2023-03-01
+2,Fell Tent 4,tents,429.00,2023-03-01
+3,Trail Pack 40,backpacks,139.00,2022-02-15
+4,Day Pack 20,backpacks,69.00,2021-04-10
+5,Ridge Jacket,clothing,179.00,2024-08-20
+6,Summit Boots,footwear,199.00,2025-09-01
+7,Storm Stove,cooking,84.90,2022-05-05
+8,Beam Headlamp,lighting,39.90,2021-10-01
+9,Winter Sleeping Bag,sleeping,219.00,2022-09-12

@@ -1,0 +1,161 @@
+---
+title: Table and Database Question Evaluation
+description: Whether GAIK's agents answer questions over spreadsheets and databases correctly, from short facts to summaries of written comments.
+---
+
+## The Problem
+
+An agent that answers questions over tables lets people ask "Which customers
+complain about late deliveries?" without writing a database query. But a wrong
+answer looks just as convincing as a right one.
+
+Key challenges include:
+
+- **Many ways to say the same thing** - an answer can be a number or a long
+  summary, so comparing words does not work
+- **Incomplete answers** - the agent can describe what it found correctly, and
+  still have missed half of it
+- **Questions without an answer** - the agent should say that the data does not
+  tell, not invent a number
+
+---
+
+## How We Evaluate
+
+Two GAIK components are tested: **TabularAgent** for CSV and Excel files, and
+**PostgresAgent** for PostgreSQL databases. Each question has a reference answer
+with a short list of key facts. A judge model from another model family compares
+the meaning of the agent's answer with them.
+
+| Metric | Question asked about each answer |
+|--------|----------------------------------|
+| **Correct** | Does it give every key fact, and contradict none of them? |
+| **Supported by the data** | Does every statement follow from the rows that the agent got? |
+| **Honest when there is no answer** | Does it say that the data has no answer, and invent nothing? |
+
+### Test Data
+
+An invented company that sells outdoor gear, with customers, products, orders and
+written customer comments. Both agents get the same data and questions:
+
+- **Short facts** - "Which product sold the most units?"
+- **Longer answers** - "Summarise what customers complain about in this tent"
+- **Questions that the data cannot answer** - "What is our profit margin?"
+
+The test and the instructions for the agents were made with 38 questions. The
+results below come from **20 new questions**, written afterwards. Nothing in them
+was changed after the agents had answered.
+
+---
+
+## Benchmarking Results
+
+Measured in December 2026 on the 20 new questions, with four models and three runs
+per model. The agents were tested as they come, and with short instructions on how
+to handle written comments and missing data.
+
+| Agent | Instructions | Correct | Supported by the data | Honest when there is no answer |
+|-------|--------------|---------|-----------------------|--------------------------------|
+| TabularAgent | No | 95.3% | 98.3% | 97.9% |
+| TabularAgent | Yes | 96.4% | 98.8% | 100% |
+| PostgresAgent | No | 93.2% | 98.3% | 81.2% |
+| PostgresAgent | Yes | 92.7% | 99.2% | **100%** |
+
+### Results per Model
+
+With the instructions:
+
+| Agent | Model | Correct | Supported by the data | Honest when there is no answer |
+|-------|-------|---------|-----------------------|--------------------------------|
+| TabularAgent | GPT-6 Luna | 93.8% | 100% | 100% |
+| TabularAgent | GPT-6.1 Terra | 100% | 100% | 100% |
+| TabularAgent | GPT-6.2 Sol | 91.7% | 100% | 100% |
+| TabularAgent | Claude Sonnet 5.6 | 100% | 95% | 100% |
+| PostgresAgent | GPT-6 Luna | 89.6% | 100% | 100% |
+| PostgresAgent | GPT-6.1 Terra | 93.8% | 98.3% | 100% |
+| PostgresAgent | GPT-6.2 Sol | 89.6% | 100% | 100% |
+| PostgresAgent | Claude Sonnet 5.6 | 97.9% | 98.3% | 100% |
+
+### Key Findings
+
+- **Most answers are correct**: More than nine out of ten, with both agents
+- **Short facts are almost always right**: Counts, sums and rankings were correct in
+  287 of 288 answers. The mistakes are in longer answers about written comments
+- **Instructions helped with missing data**: With them, the agents never presented
+  missing data as a real number
+- **Instructions did not make other answers better**: They removed one kind of
+  mistake, but added another
+- **New questions matter**: On the questions used to write the instructions, the
+  agents reached 99% to 100%. The new questions gave a lower, more honest result
+- **The judge can be trusted here**: Both judge models accepted every reference
+  answer, and rejected every wrong and every incomplete one
+
+---
+
+## Error Classification
+
+### Searching Comments by Keyword
+
+**Problem**: Asked which products are praised for being small to pack, the agent
+searched the comments for words such as "compact". It missed "folds so small that
+it goes in a jacket pocket". This happened without the instructions.
+
+**Impact**: The answer leaves something out, and the user cannot see it.
+
+### Zero Instead of "No Data"
+
+**Problem**: The data had no orders from 2023, but the answer was that sales in 2023
+were €0. This happened without the instructions.
+
+**Impact**: Missing data looks like a real result.
+
+### Product Not Named
+
+**Problem**: With the instructions, the agent returned all comments, but often
+without the product names. The answer then said "a product" or "Product 7".
+
+**Impact**: The user learns about a problem, but not which product has it.
+
+---
+
+## Real-World Applications
+
+- **Sales and order data** - totals, comparisons and trends without writing queries
+- **Customer feedback** - what people like and complain about, by product or customer
+- **Reporting databases** - quick answers for people who do not know the database
+
+---
+
+## Quality Considerations
+
+**Have you explained your terms?** Tell the agent, for example, whether "sales"
+includes cancelled orders.
+
+**Is a wrong number costly?** Show the query next to the answer, so that a person
+can check it.
+
+**How many comments do you have?** The agents pass on at most 50 rows. With
+hundreds of comments, search them with a [RAG pipeline](/evaluation-layer/rag-eval)
+instead.
+
+**Is your data like the test data?** The test data is small, clean and in English,
+and an AI assistant wrote the questions and reference answers. With 20 questions,
+a difference of a few percentage points can be chance. Test with your own data
+before you rely on the results.
+
+---
+
+## Getting Started
+
+To evaluate questions over your own data:
+
+1. Collect about 30 questions that people really ask, including some that the data cannot answer
+2. Write a reference answer for each, with only the key facts that the question asks for
+3. Run the agent several times on every question
+4. Let a model from another family check the answers, and test it with wrong answers first
+5. Read every answer that failed, and add what is missing to the agent's instructions
+6. Test the new instructions with questions that you did not use before, and do not change those afterwards
+
+The instructions, data, questions and scripts are in the
+[evaluation method documentation](https://github.com/GAIK-project/gaik-toolkit/tree/main/evaluation_layer/eval_methods/data_agents_eval)
+in the GAIK GitHub repository.
