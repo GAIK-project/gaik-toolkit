@@ -1,6 +1,6 @@
 ---
 title: RAG Evaluation
-description: Deterministic retrieval quality assessment for RAG pipelines using token coverage, rank-aware, and n-gram metrics — no LLM calls required.
+description: Whether a RAG pipeline finds the right passages and gives correct answers, tested on questions with known answers, plus coverage metrics that need no LLM calls.
 ---
 
 ## The Problem
@@ -17,6 +17,37 @@ Key challenges include:
 ---
 
 ## How We Evaluate
+
+There are two methods. The first tests the whole pipeline on questions with known answers. The
+second measures in detail how well retrieved chunks cover a target text.
+
+### Questions With Known Answers
+
+GAIK's RAG workflow answers 30 questions about two documents of an invented company, an employee
+handbook and a workplace guide. For each question, the facts that prove the answer are known in
+advance.
+
+| Metric | What it measures | Checked by |
+|--------|------------------|------------|
+| **All evidence found** | The retrieved passages contain every fact the answer needs | Code |
+| **First passage right** | The top passage contains at least one of those facts | Code |
+| **MRR** | How high the first right passage is ranked, on average (1.0 = always first) | Code |
+| **Correct answers** | The answer gives the facts of the known answer and nothing that conflicts with them | Judge model |
+| **Correctly declined** | For a question the documents do not answer, the system says so and invents nothing | Judge model |
+| **Supported by the passages** | Every statement in the answer is in the retrieved passages or follows from them | Judge model |
+| **Evidence cited** | The passages cited in the answer contain the facts it needs | Code |
+
+The judge model only answers yes or no. Each question is asked three times and the majority counts.
+
+| Type of question | Questions |
+|------------------|----------:|
+| Single fact | 8 |
+| Value in a table | 6 |
+| Several facts or a calculation | 6 |
+| Asked in Finnish, documents in English | 5 |
+| Not answered in the documents | 5 |
+
+### Coverage of a Target Text
 
 Retrieval quality is measured by comparing the retrieved chunks against a target text — a manually annotated gold passage that a correct retrieval should cover. The evaluation function takes the target text and a ranked list of chunks, and computes 15 deterministic metrics using token sequences and n-gram sets. No LLM calls are made.
 
@@ -85,6 +116,59 @@ Rank-aware metrics reward systems that surface relevant content in the top posit
 
 ---
 
+## Benchmarking Results
+
+Measured in December 2026 on the 30 questions, with 63 indexed passages and the five best passages
+per question. GPT-6 Luna wrote the answers and Claude Sonnet 5.6 was the judge. Every setting was
+run three times.
+
+<Callout type="info">
+The questions and known answers were drafted from the documents by an AI assistant and have not yet
+been approved by a person.
+</Callout>
+
+### Passages Found
+
+The 25 questions that the documents answer. Semantic search matches meaning, and hybrid search adds
+word matching. A reranker reads the question and each candidate passage together and puts them in a
+new order. The result was the same in all three runs.
+
+| Search setting | All evidence found | English questions | Finnish questions | First passage right | MRR |
+|----------------|-------------------:|------------------:|------------------:|--------------------:|----:|
+| Semantic (default) | 24/25 | 19/20 | 5/5 | 15/25 | 0.77 |
+| Hybrid | 24/25 | 19/20 | 5/5 | 10/25 | 0.63 |
+| Default reranker (English) | 21/25 | **20/20** | 1/5 | 19/25 | 0.79 |
+| Multilingual reranker | **25/25** | **20/20** | **5/5** | **22/25** | **0.93** |
+
+### Final Answers
+
+Three numbers are the three runs; one number means that all three were the same.
+
+| Search setting | Correct answers | Correctly declined | Supported by the passages | Evidence cited |
+|----------------|----------------:|-------------------:|--------------------------:|---------------:|
+| Semantic (default) | 24, 24, 24 of 25 | 5/5 | 29, 30, 29 of 30 | 24/25 |
+| Hybrid | 24, 23, 23 of 25 | 5/5 | 30, 29, 29 of 30 | 24/25 |
+| Default reranker (English) | 21, 21, 21 of 25 | 5/5 | 30, 29, 29 of 30 | 21/25 |
+| Multilingual reranker | **25, 25, 25 of 25** | 5/5 | 30, 29, 30 of 30 | **25/25** |
+
+### Key Findings
+
+- **When the right passage is found, the answer is almost always correct**: Every run answered
+  wrongly only where the evidence was not found, except for one question in two hybrid runs
+- **The default reranker does not work for Finnish questions**: It is trained on English. The
+  right passage was lost for 4 of the 5 Finnish questions, although search without it found all five
+- **A multilingual reranker gave the best result**: It found all the evidence and all its
+  answers were correct, in English and in Finnish
+- **Hybrid search did not help here**: It found as much as semantic search, but put the right
+  passage first less often
+- **Nothing was invented for unanswerable questions**: All five were declined in every run
+
+### Checking the Judge
+
+The judge accepted all 30 known answers and rejected all 30 deliberately wrong ones. It also found
+that none of the wrong answers were supported by the passages.
+
+---
 
 ## Error Classification
 
@@ -133,6 +217,10 @@ RAG retrieval evaluation applies to any GAIK use case that involves document ret
 
 ## Quality Considerations
 
+**Match the reranker to the language** — an English reranker can make a multilingual system worse than no reranker at all. Test it with questions in the languages your users write in.
+
+**A small test shows large differences only** — with 25 questions, one question is 4 percentage points. Use more questions, from real users and your own documents, before choosing between close settings.
+
 **Token recall is the minimum bar** — a system with low token recall cannot produce correct answers no matter how good the generator is. Start by optimizing recall before tuning precision or rank quality.
 
 **Chunk size interacts with all metrics** — smaller chunks tend to reduce gap count but increase redundancy and fragment phrases; larger chunks improve continuity but may reduce recall for short queries.
@@ -175,6 +263,14 @@ graph TD
   style D fill:#fefce8
   style E fill:#dcfce7
 ```
+
+To test the whole pipeline on questions with known answers:
+
+1. Go to `evaluation_layer/eval_methods/RAG_eval/` in the GAIK repository
+2. Run `python evaluate_workflow.py --summary` to see the saved results without model calls
+3. Write your own questions, known answers and evidence quotes in the format of `data/halden/questions.json`
+4. Run `python evaluate_workflow.py --questions your_questions.json --results your_results`
+5. Read the answers that failed, and check first whether the evidence was found
 
 To evaluate retrieval quality with the provided sample data:
 
