@@ -65,5 +65,17 @@ def test_an_explicit_model_wins_over_the_config(requests):
 def test_a_litellm_config_without_a_speech_model_is_refused():
     config = {key: value for key, value in CONFIG.items() if key != "speech_model"}
 
-    with pytest.raises(ValueError, match="LITELLM_SPEECH_MODEL"):
+    with pytest.raises(NotImplementedError, match="LITELLM_SPEECH_MODEL"):
         TextToSpeech(config)
+    # A plain name would go to the chat model's service; a prefixed one names its own.
+    with pytest.raises(NotImplementedError, match="LITELLM_SPEECH_MODEL"):
+        TextToSpeech(config, model="tts-1")
+    assert TextToSpeech(config, model="azure/tts-hd").model == "azure/tts-hd"
+
+
+@pytest.mark.parametrize("model", ["azure/tts-hd", "openai/tts-1"])
+def test_a_prefixed_tts_1_model_gets_no_instructions(requests, model):
+    TextToSpeech(CONFIG, model=model, send_instructions=True).synthesize("Hei")
+
+    (request,) = requests
+    assert "instructions" not in request and request["voice"] == "alloy"

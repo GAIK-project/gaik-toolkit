@@ -14,7 +14,11 @@ from gaik.observability.tracing import llm_span
 from gaik.software_components.config import create_openai_client, get_openai_config
 from gaik.software_components.endpoints import check_endpoint, log_endpoint
 from gaik.software_components.env_file import load_env_file
-from gaik.software_components.llm.factory import assert_openai_or_azure, create_llm_client
+from gaik.software_components.llm.factory import (
+    assert_openai_or_azure,
+    create_llm_client,
+    litellm_audio_model,
+)
 from gaik.software_components.llm.providers import resolve_provider
 
 logger = logging.getLogger(__name__)
@@ -46,6 +50,12 @@ _TTS_1_FAMILY = re.compile(r"tts(?:-1)?(?:-hd)?(?:-\d+)?", re.IGNORECASE)
 _PLAIN_DEFAULT_VOICE = "alloy"
 
 
+def _is_tts_1(model: str) -> bool:
+    """Whether the name is the tts-1 family's, also with LiteLLM's service before it
+    (``azure/tts-hd``)."""
+    return bool(_TTS_1_FAMILY.fullmatch(model.strip().rsplit("/", 1)[-1]))
+
+
 def _default_voice(model: str, chosen: bool | None = None) -> str:
     """The voice used when the caller names none.
 
@@ -67,7 +77,7 @@ def _takes_instructions(model: str, chosen: bool | None = None) -> bool:
     the name when not: a name with ``gpt`` (``gpt-4o-mini-tts``) gets them. An Azure
     ``gpt-4o-mini-tts`` deployment named otherwise needs ``send_instructions=True``.
     """
-    if _TTS_1_FAMILY.fullmatch(model.strip()):
+    if _is_tts_1(model):
         return False
     if chosen is not None:
         return bool(chosen)
@@ -144,6 +154,9 @@ class TextToSpeech:
         provider = resolve_provider(config={"use_azure": False, **self.api_config})
         self._litellm = provider == "litellm"
         if self._litellm:
+            if "/" not in (model or ""):
+                # A plain name goes to the config's own service, which must do speech.
+                litellm_audio_model(self.api_config, "speech_model", component="TextToSpeech")
             # gaik's LiteLLM connector makes the speech (its ``speech`` method).
             self.client = create_llm_client(self.api_config)
         else:
@@ -162,7 +175,7 @@ class TextToSpeech:
         self.model = model or self._resolve_default_model()
         if (
             self.send_instructions is None
-            and not _TTS_1_FAMILY.fullmatch(self.model.strip())
+            and not _is_tts_1(self.model)
             and "gpt" not in self.model.lower()
         ):
             # The name says neither tts-1 nor gpt: say once, here, what is not sent.
@@ -259,11 +272,6 @@ class TextToSpeech:
     def _resolve_default_model(self) -> str:
         load_env_file()
         if self._litellm:
-            # The OpenAI defaults would send the config's key to OpenAI.
-            if not self.api_config.get("speech_model"):
-                raise ValueError(
-                    "A LiteLLM config needs a speech_model (LITELLM_SPEECH_MODEL) or model=."
-                )
             return self.api_config["speech_model"]
         if self.api_config.get("use_azure", False):
             return os.getenv("AZURE_TTS_MODEL", DEFAULT_MODEL)

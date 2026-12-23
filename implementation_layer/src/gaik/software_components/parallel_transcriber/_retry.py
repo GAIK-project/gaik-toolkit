@@ -20,15 +20,7 @@ T = TypeVar("T")
 
 
 def _is_transient(exc: Exception) -> bool:
-    """Return True if *exc* is a transient error worth retrying.
-
-    A LiteLLM error is judged by gaik's own rule (``llm.retries.is_transient_error``:
-    429, 5xx, a timeout, a lost connection): its client sends each request once.
-    The OpenAI SDK client already retries a 5xx itself, so its errors keep the
-    checks below.
-    """
-    if type(exc).__module__.startswith("litellm") and is_transient_error(exc):
-        return True
+    """Return True if *exc* is a transient OpenAI error worth retrying."""
     # openai is a core dependency — import at call time to keep the module
     # importable even when the openai SDK is unavailable (e.g. type-checking).
     try:
@@ -50,6 +42,18 @@ def _is_transient(exc: Exception) -> bool:
         return True
 
     return False
+
+
+def _unretried_litellm_error(exc: Exception) -> bool:
+    """Whether *exc*, from a call through LiteLLM, may pass and was sent only once.
+
+    gaik's LiteLLM connector asks for no retries underneath, so a 5xx is retried here.
+    LiteLLM's Azure client retries all the same: the OpenAI SDK counts its retries in a
+    request header, and what it has already resent is not sent again.
+    """
+    request = getattr(getattr(exc, "response", None), "request", None)
+    resent = request.headers.get("x-stainless-retry-count", "0") if request is not None else "0"
+    return resent == "0" and is_transient_error(exc)
 
 
 def _is_rate_limit(exc: Exception) -> bool:
@@ -87,6 +91,7 @@ def with_retry(
     max_retries: int = 2,
     base_delay: float = 1.0,
     max_429_retries: int = 4,
+    through_litellm: bool = False,
 ) -> T:
     """Execute *func* with retry logic for transient errors.
 
@@ -103,6 +108,8 @@ def with_retry(
         max_retries: Max retries for transient (non-429) errors.
         base_delay: Initial delay in seconds for exponential backoff.
         max_429_retries: Extra retry budget specifically for 429 errors.
+        through_litellm: *func* sends its request through gaik's LiteLLM connector, so a
+            5xx is retried too. The OpenAI/Azure SDK clients retry a 5xx themselves.
 
     Returns:
         The return value of *func* on success.
@@ -143,7 +150,7 @@ def with_retry(
                 time.sleep(delay)
                 continue
 
-            if _is_transient(exc):
+            if _is_transient(exc) or (through_litellm and _unretried_litellm_error(exc)):
                 if general_retries_used >= max_retries:
                     logger.error(
                         "Transient error after %d retries, giving up: %s",

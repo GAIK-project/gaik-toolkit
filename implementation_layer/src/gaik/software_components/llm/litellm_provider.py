@@ -19,7 +19,7 @@ from gaik.software_components.endpoints import (
     log_endpoint,
     vertex_host,
 )
-from gaik.software_components.llm.audio import Transcript, transcription_usage
+from gaik.software_components.llm.audio import Transcript
 from gaik.software_components.llm.base import (
     DEFAULT_MAX_RETRIES,
     DEFAULT_TIMEOUT_SECONDS,
@@ -466,7 +466,8 @@ class LiteLLMProvider:
         on another service gets neither, and LiteLLM reads that service's own from
         the environment. Vertex settings go to every Vertex request, so its region
         holds, and to no other, where LiteLLM would put them in the request body.
-        A value passed with the call is the caller's choice and stays.
+        A value passed with the call is the caller's choice and stays. A named Vertex
+        location is used as given or refused, as for chat.
         """
         options = self._options(kwargs, chat=False)
         if kwargs.get("custom_llm_provider"):
@@ -491,6 +492,18 @@ class LiteLLMProvider:
                 options.pop(key, None)
         if "/" not in model and self.litellm_provider:
             options.setdefault("custom_llm_provider", self.litellm_provider)
+        if service == "vertex_ai" and options.get("vertex_location"):
+            _check_vertex_location(model, str(options["vertex_location"]))
+        return options
+
+    def _audio_options(self, model: str, kwargs: dict[str, Any]) -> dict[str, Any]:
+        """The options of an audio call without the unset ones. ``max_retries`` counts
+        gaik's retries, as in the config."""
+        options = self._own_service_options(
+            model, {key: value for key, value in kwargs.items() if value is not None}
+        )
+        if "max_retries" in options:
+            options["num_retries"] = options.pop("max_retries")
         return options
 
     def transcribe(self, file: Any, **kwargs: Any) -> Transcript:
@@ -504,24 +517,19 @@ class LiteLLMProvider:
         if not model:
             raise ValueError("LiteLLM transcription requires a transcription_model")
         self._check_audio_model(str(model), "transcription_model")
-        options = self._own_service_options(
-            str(model), {k: v for k, v in kwargs.items() if v is not None}
-        )
+        options = self._audio_options(str(model), kwargs)
         start = file.tell() if hasattr(file, "tell") else None
 
         def call(**request: Any) -> Any:
             if start is not None:
                 file.seek(start)
-            # The SDK underneath retries on its own unless told not to.
+            # The SDK underneath retries on its own unless told not to. LiteLLM's Azure
+            # client does not take the setting, so there each try may send three times.
             return litellm.transcription(**request, max_retries=0)
 
         response = _send(call, {**options, "model": model, "file": file})
         return Transcript(
-            text=response.text or "",
-            model=str(model),
-            provider=self.provider,
-            raw=response,
-            usage=transcription_usage(response),
+            text=response.text or "", model=str(model), provider=self.provider, raw=response
         )
 
     def speech(self, text: str, **kwargs: Any) -> bytes:
@@ -537,9 +545,7 @@ class LiteLLMProvider:
         self._check_audio_model(str(model), "speech_model")
         if not kwargs.get("voice"):
             raise ValueError("LiteLLM speech requires a voice")
-        options = self._own_service_options(
-            str(model), {k: v for k, v in kwargs.items() if v is not None}
-        )
+        options = self._audio_options(str(model), kwargs)
         options.setdefault("response_format", "mp3")
 
         def call(**request: Any) -> Any:
@@ -553,8 +559,6 @@ class LiteLLMProvider:
         if not model:
             raise ValueError("LiteLLM embeddings require an explicit embedding_model")
         options = self._own_service_options(str(model), kwargs)
-        if self._service(model) == "vertex_ai" and self._config.get("vertex_location"):
-            _check_vertex_location(model, str(self._config["vertex_location"]))
         response = _send(litellm.embedding, {**options, "model": model, "input": texts})
         record_response(response)
         return [item["embedding"] for item in sorted(response.data, key=lambda item: item["index"])]

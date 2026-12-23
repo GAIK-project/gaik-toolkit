@@ -37,7 +37,11 @@ from gaik.software_components.input_limits import (
 )
 from gaik.software_components.llm.audio import transcription_usage
 from gaik.software_components.llm.base import UsageCounter
-from gaik.software_components.llm.factory import assert_openai_or_azure, create_llm_client
+from gaik.software_components.llm.factory import (
+    assert_openai_or_azure,
+    create_llm_client,
+    litellm_audio_model,
+)
 from gaik.software_components.llm.providers import resolve_provider
 
 from .gemini import GEMINI_PROVIDERS, GEMINI_TRANSCRIPTION_MODELS, GeminiAudioClient
@@ -136,14 +140,17 @@ def _decode_audio(path: str | Path) -> AudioSegment:
     return AudioSegment.from_file(io.BytesIO(bytes(wav)), format="wav")
 
 
-def _audio_provider(api_config: dict) -> str:
+def _audio_provider(api_config: dict, transcription_model: str | None = None) -> str:
     """Resolve the audio backend the way ``create_openai_client`` does.
 
     A bare legacy config (neither ``provider`` nor ``use_azure``) has always meant
-    standard OpenAI, whatever ``LLM_PROVIDER`` says.
+    standard OpenAI, whatever ``LLM_PROVIDER`` says. A LiteLLM config must name its own
+    audio model, except for a run on the local Whisper server.
     """
     provider = resolve_provider(config={"use_azure": False, **api_config})
     if provider == "litellm":
+        if transcription_model != "whisper_local":
+            litellm_audio_model(api_config, "transcription_model", component="Transcriber")
         return provider
     if provider in GEMINI_PROVIDERS:
         return provider  # for the Gemini models only (_gemini_model)
@@ -157,7 +164,7 @@ def _gemini_model(api_config: dict, transcription_model: str | None) -> str | No
     Gemini runs on a Google or Vertex config, and such a config runs nothing else, so the
     model is named, by the caller or as the config's ``transcription_model``.
     """
-    provider = _audio_provider(api_config)
+    provider = _audio_provider(api_config, transcription_model)
     model = transcription_model or api_config.get("transcription_model")
     if model in GEMINI_TRANSCRIPTION_MODELS:
         if provider not in GEMINI_PROVIDERS:
@@ -173,6 +180,18 @@ def _gemini_model(api_config: dict, transcription_model: str | None) -> str | No
             "OpenAI/Azure config."
         )
     return None
+
+
+def _litellm_model(api_config: dict, explicit: str | None) -> str:
+    """The model a LiteLLM config transcribes with: always the config's own.
+
+    Only the config knows the name LiteLLM routes (a deployment, a prefixed id). The
+    caller's OpenAI name would go, with the audio and the key, to the chat model's service.
+    """
+    model = api_config["transcription_model"]
+    if explicit and explicit != model:
+        print(f"transcription_model={explicit!r} is ignored: the LiteLLM config names {model!r}.")
+    return model
 
 
 _transcription_usage = transcription_usage
@@ -524,12 +543,8 @@ class Transcriber:
 
         # Follow the same provider as the audio client, so {"provider": "azure"}
         # without the legacy use_azure flag still gets an Azure deployment name.
-        provider = _audio_provider(self.api_config)
+        provider = _audio_provider(self.api_config, self.transcription_model)
         is_azure = provider == "azure"
-        if provider == "litellm":
-            # LiteLLM routes the name it gets (a deployment, a prefixed id), which only
-            # the config can give; the explicit OpenAI names are the fallback.
-            return self._litellm_transcription_model()
         if self.transcription_model is not None:
             if self.transcription_model not in ALLOWED_TRANSCRIPTION_MODELS:
                 allowed = ", ".join(sorted(ALLOWED_TRANSCRIPTION_MODELS))
@@ -537,6 +552,9 @@ class Transcriber:
                     f"Invalid transcription_model '{self.transcription_model}'. "
                     f"Allowed values: {allowed}"
                 )
+
+            if provider == "litellm" and self.transcription_model != "whisper_local":
+                return _litellm_model(self.api_config, self.transcription_model)
 
             # An explicit choice wins over the config, so asking for Whisper on a
             # config that names gpt-4o (or the other way round) is honoured.
@@ -560,22 +578,10 @@ class Transcriber:
         # "whisper" is a 404 there.
         if is_azure:
             return configured or "whisper"
+        if provider == "litellm":
+            return configured
 
         return "whisper-1" if configured in (None, "", "whisper") else configured
-
-    def _litellm_transcription_model(self) -> str:
-        explicit = self.transcription_model
-        if explicit is not None and explicit not in ALLOWED_TRANSCRIPTION_MODELS:
-            allowed = ", ".join(sorted(ALLOWED_TRANSCRIPTION_MODELS))
-            raise ValueError(f"Invalid transcription_model '{explicit}'. Allowed values: {allowed}")
-        if explicit == "whisper_local":
-            return explicit
-        model = self.api_config.get("transcription_model") or explicit
-        if not model:
-            raise ValueError(
-                "A LiteLLM config needs a transcription_model (LITELLM_TRANSCRIPTION_MODEL)."
-            )
-        return model
 
     def _warn_ignored_local_options(self, effective_model: str) -> None:
         if effective_model == "whisper_local":
@@ -737,7 +743,8 @@ def _transcription_request(model: str, file, prompt: str | None, language: str |
     if prompt is not None:
         request["prompt"] = prompt
     if _sends_language(language):
-        if model.startswith("gpt-transcribe"):
+        # LiteLLM's name for it carries the service: azure/gpt-transcribe.
+        if model.rsplit("/", 1)[-1].startswith("gpt-transcribe"):
             # It takes a list in place of ``language`` and refuses a request with both.
             request["extra_body"] = {"languages": [language]}
         else:
@@ -796,7 +803,9 @@ def split_and_transcribe_with_context(
 
     gemini = _gemini_model(api_config, transcription_model)
     check_not_media_list(audio_path)
-    if transcription_model is None:
+    if _audio_provider(api_config) == "litellm":
+        transcription_model = _litellm_model(api_config, transcription_model)
+    elif transcription_model is None:
         transcription_model = api_config.get("transcription_model", "whisper")
 
     if audio is None:

@@ -31,7 +31,7 @@ from urllib.parse import urlsplit
 from gaik.observability.tracing import llm_span, provider_of, record_response
 from gaik.software_components.endpoints import check_endpoint
 from gaik.software_components.input_limits import InputLimitError, InputLimits
-from gaik.software_components.llm.factory import assert_openai_or_azure
+from gaik.software_components.llm.factory import assert_openai_or_azure, litellm_audio_model
 from gaik.software_components.llm.providers import resolve_provider
 
 from .config import TranscriptionConfig
@@ -324,14 +324,13 @@ class ParallelTranscriber:
             if provider != "litellm":
                 assert_openai_or_azure({"provider": provider}, component="ParallelTranscriber")
             elif cfg.model == TranscriptionModel.GPT4O_DIARIZE:
-                raise ValueError(
+                raise NotImplementedError(
                     "GPT4O_DIARIZE posts to an Azure deployment itself; use an azure config, "
                     "or WHISPER with a LiteLLM config."
                 )
-            elif not api_config.get("transcription_model"):
-                # The OpenAI fallback name would send the config's key to OpenAI.
-                raise ValueError(
-                    "A LiteLLM config needs a transcription_model (LITELLM_TRANSCRIPTION_MODEL)."
+            else:
+                litellm_audio_model(
+                    api_config, "transcription_model", component="ParallelTranscriber"
                 )
             # The GPT-4o diarize path posts the audio and key to this endpoint directly.
             # Whisper goes through create_openai_client, which checks its own address.
@@ -779,6 +778,7 @@ class ParallelTranscriber:
                 max_retries=cfg.max_retries,
                 base_delay=cfg.retry_base_delay_seconds,
                 max_429_retries=cfg.max_429_retries,
+                through_litellm=self._provider == "litellm",
             )
             call.record_text(cfg.prompt, answer)
         if self._asks_for_json(deployment):
@@ -835,6 +835,7 @@ class ParallelTranscriber:
                     max_retries=cfg.max_retries,
                     base_delay=cfg.retry_base_delay_seconds,
                     max_429_retries=cfg.max_429_retries,
+                    through_litellm=self._provider == "litellm",
                 )
                 call.record_text(cfg.prompt, result)
 

@@ -30,6 +30,22 @@ def create_llm_client(config: dict) -> ProviderClient:
     return traced_client(_create_llm_client(config))
 
 
+def litellm_audio_model(config: dict, key: str, *, component: str) -> str:
+    """The audio model a LiteLLM config names under ``key`` (``transcription_model`` or
+    ``speech_model``).
+
+    The config's service is its chat model's and need not do audio (Claude, Gemini), so a
+    config that names no audio model is refused as any other config without audio is.
+    """
+    model = config.get(key)
+    if not model:
+        raise NotImplementedError(
+            f"{component} needs a LiteLLM config that names its {key} "
+            f"(LITELLM_{key.upper()}), e.g. azure/<deployment>, or an OpenAI/Azure config."
+        )
+    return model
+
+
 def _create_llm_client(config: dict) -> ProviderClient:
     name = resolve_provider(config=config)
     config = {**config, "provider": name, "use_azure": name == Provider.AZURE.value}

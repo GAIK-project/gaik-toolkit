@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
+import httpx
+import openai
 import pytest
 
 pytest.importorskip("litellm")
@@ -67,8 +69,6 @@ def test_whisper_asks_litellm_for_srt_and_keeps_it(tmp_path, requests):
         "names",
     )
     assert request["file"] == b"synthetic audio"
-    # with_retry retries; the connector sends each request once.
-    assert request["num_retries"] == 0
 
 
 def test_a_gpt4o_model_is_asked_for_json(tmp_path, requests):
@@ -85,65 +85,46 @@ def test_a_gpt4o_model_is_asked_for_json(tmp_path, requests):
     assert "hei maailma" in srt
 
 
-def test_a_busy_litellm_answer_is_retried(tmp_path, requests, monkeypatch):
-    seen, replies = requests
-    busy = litellm_provider.litellm.ServiceUnavailableError(
-        message="busy", model="whisper-eu", llm_provider="azure"
-    )
-    replies.extend([busy, SimpleNamespace(text=SRT, usage=None)])
-    monkeypatch.setattr("time.sleep", lambda _: None)
-    transcriber = ParallelTranscriber(
-        {**CONFIG, "transcription_model": "whisper-eu"},
-        TranscriptionConfig(max_retries=2, retry_base_delay_seconds=0),
-    )
+@pytest.mark.parametrize("service", ["azure", "openai"])
+@pytest.mark.parametrize(("status", "sent"), [(500, 3), (503, 3), (400, 1)])
+def test_a_server_error_is_sent_three_times_on_every_service(
+    tmp_path, monkeypatch, service, status, sent
+):
+    """Counted at the HTTP call, through LiteLLM and the SDK under it: as often as on the
+    OpenAI/Azure path, where the SDK sends a 5xx three times."""
+    requests: list[bytes] = []
 
-    assert transcriber._call_whisper_single(_audio(tmp_path)) == SRT
-    assert [request["file"] for request in seen] == [b"synthetic audio"] * 2
+    def send(self, request, **kwargs):
+        requests.append(request.read())
+        return httpx.Response(status, json={"error": {"message": "m"}}, request=request)
+
+    monkeypatch.setenv("LITELLM_LOCAL_MODEL_COST_MAP", "True")
+    monkeypatch.setattr(httpx.Client, "send", send)
+    monkeypatch.setattr("time.sleep", lambda _: None)
+    config = {**CONFIG, "litellm_provider": service, "transcription_model": "whisper"}
+    if service == "openai":
+        config["base_url"] = None
+    transcriber = ParallelTranscriber(config, TranscriptionConfig(max_retries=2))
+
+    with pytest.raises(openai.APIStatusError):
+        transcriber._call_whisper_single(_audio(tmp_path))
+
+    assert len(requests) == sent
+    assert all(b"synthetic audio" in body for body in requests)
 
 
 def test_diarize_refuses_a_litellm_config():
-    with pytest.raises(ValueError, match="azure config"):
+    with pytest.raises(NotImplementedError, match="azure config"):
         ParallelTranscriber(CONFIG, TranscriptionConfig(model=TranscriptionModel.GPT4O_DIARIZE))
 
 
-@pytest.mark.parametrize(
-    ("error", "tries"),
-    [
-        ("InternalServerError", 2),
-        ("ServiceUnavailableError", 2),
-        ("RateLimitError", 2),
-        ("BadRequestError", 1),
-    ],
-)
-def test_with_retry_retries_what_may_pass(monkeypatch, error, tries):
-    monkeypatch.setattr("time.sleep", lambda _: None)
-    calls: list[int] = []
-    cls = getattr(litellm_provider.litellm, error)
-
-    def call():
-        calls.append(1)
-        if len(calls) == 1:
-            raise cls(message="m", model="whisper", llm_provider="azure")
-        return "ok"
-
-    if tries == 1:
-        with pytest.raises(cls):
-            with_retry(call, max_retries=2, base_delay=0, max_429_retries=2)
-    else:
-        assert with_retry(call, max_retries=2, base_delay=0, max_429_retries=2) == "ok"
-    assert len(calls) == tries
-
-
 def test_a_litellm_config_without_a_transcription_model_is_refused():
-    with pytest.raises(ValueError, match="LITELLM_TRANSCRIPTION_MODEL"):
+    with pytest.raises(NotImplementedError, match="LITELLM_TRANSCRIPTION_MODEL"):
         ParallelTranscriber(CONFIG, TranscriptionConfig())
 
 
 def test_an_sdk_server_error_keeps_the_sdks_own_retries(monkeypatch):
     """The OpenAI SDK retries a 5xx itself; with_retry adds no rounds on top."""
-    import httpx
-    import openai
-
     monkeypatch.setattr("time.sleep", lambda _: None)
     calls: list[int] = []
     response = httpx.Response(500, request=httpx.Request("POST", "https://api.openai.com"))

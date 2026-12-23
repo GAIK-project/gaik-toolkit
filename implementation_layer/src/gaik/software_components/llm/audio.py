@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any
 
 
@@ -15,7 +15,12 @@ class Transcript:
     model: str
     provider: str
     raw: Any = None
-    usage: dict[str, int] = field(default_factory=dict)
+
+    @property
+    def usage(self) -> dict[str, int]:
+        """The usage in ``raw``, read when asked for: one that cannot be read must not
+        lose a transcript that is already paid for."""
+        return transcription_usage(self.raw)
 
 
 def transcription_usage(response: Any) -> dict[str, int]:

@@ -367,3 +367,33 @@ def test_a_service_named_with_the_call_gets_none_of_the_configs_settings(request
         "api.openai.com",
         "Bearer env-openai",
     )
+
+
+@pytest.mark.parametrize("method", ["transcribe", "speech"])
+def test_max_retries_passed_with_the_call_counts_gaiks_retries(monkeypatch, waits, method):
+    name = "transcription" if method == "transcribe" else "speech"
+    seen = _stub(monkeypatch, name, _busy(), _busy())
+    client = create_llm_client(AZURE)
+
+    with pytest.raises(litellm_provider.litellm.RateLimitError):
+        if method == "transcribe":
+            client.transcribe(_audio(), max_retries=1)
+        else:
+            client.speech("hei", voice="alloy", max_retries=1)
+
+    assert len(seen) == 2 and all(call["max_retries"] == 0 for call in seen)
+
+
+def test_audio_on_vertex_stays_in_the_named_location_or_is_refused(monkeypatch):
+    """LiteLLM swaps a location its price list does not name for the model."""
+    from litellm.llms.vertex_ai.vertex_llm_base import VertexBase
+
+    seen = _stub(monkeypatch, "transcription") + _stub(monkeypatch, "speech")
+    client = create_llm_client(VERTEX_CHAT)
+    monkeypatch.setattr(VertexBase, "get_vertex_region", lambda location, model: "us-central1")
+
+    with pytest.raises(ValueError, match="us-central1"):
+        client.transcribe(_audio(), model="chirp")
+    with pytest.raises(ValueError, match="us-central1"):
+        client.speech("hei", voice="Kore", model="gemini-tts")
+    assert seen == []
