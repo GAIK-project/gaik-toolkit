@@ -14,7 +14,7 @@ The `gaik.software_components.llm` package lets text components use OpenAI, Azur
 </Callout>
 
 <Callout type="info">
-This interface covers text and image chat, structured output, streaming, and embeddings. Vision components also accept shared configs in gaik 0.8.0. Audio support remains limited to the toolkit's OpenAI/Azure audio paths, Gemini 4 Hydrogen in the Transcriber, and a LiteLLM config that names an audio model.
+This interface covers text and image chat, structured output, streaming, and embeddings. Vision components also accept shared configs in gaik 0.8.0. Audio support remains limited to the toolkit's OpenAI/Azure audio paths, Gemini 4 Hydrogen in the Transcriber, and, in a gaik release newer than 0.18.0, a LiteLLM config that names an audio model.
 </Callout>
 
 ## Installation
@@ -215,7 +215,7 @@ Report generation accepts runtime configs under `writer_options["api_config"]` a
 
 ### Audio
 
-The audio components use the toolkit's OpenAI/Azure audio clients, or gaik's LiteLLM connector with a LiteLLM config: `get_llm_config("litellm", model="gpt-4o", litellm_provider="azure", transcription_model="whisper", speech_model="gpt-4o-mini-tts", ...)`. `Transcriber` and `ParallelTranscriber` (the Whisper backend, SRT or JSON) then send each request through `transcribe`, and `TextToSpeech` through `speech`; `ParallelTranscriber`'s `GPT4O_DIARIZE` posts to Azure itself and needs an `azure` config. A LiteLLM config that names no audio model, such as one for Claude or Gemini chat, is rejected, and a `transcription_model` passed to `Transcriber` does not replace the config's. Aitta and native Anthropic/Google configurations are rejected, with one exception: the Transcriber runs `transcription_model="gemini-4-hydrogen"` on a `google` or `vertex` config. Pointing a chat client at Gemini's OpenAI-compatible endpoint does not enable OpenAI transcription or speech endpoints. A workflow that uses Gemini or Aitta for text and OpenAI/Azure for audio needs separate configs and credentials for those services.
+The audio components use the toolkit's OpenAI/Azure audio clients, or, in a gaik release newer than 0.18.0, gaik's LiteLLM connector with a LiteLLM config: `get_llm_config("litellm", model="gpt-4o", litellm_provider="azure", transcription_model="whisper", speech_model="gpt-4o-mini-tts", ...)`. `Transcriber` and `ParallelTranscriber` (the Whisper backend, SRT or JSON) then send each request through `transcribe`, and `TextToSpeech` through `speech`; `ParallelTranscriber`'s `GPT4O_DIARIZE` posts to Azure itself and needs an `azure` config. A LiteLLM config that names no audio model, such as one for Claude or Gemini chat, is rejected, and a `transcription_model` passed to `Transcriber` does not replace the config's. Aitta and native Anthropic/Google configurations are rejected, with one exception: the Transcriber runs `transcription_model="gemini-4-hydrogen"` on a `google` or `vertex` config. Pointing a chat client at Gemini's OpenAI-compatible endpoint does not enable OpenAI transcription or speech endpoints. A workflow that uses Gemini or Aitta for text and OpenAI/Azure for audio needs separate configs and credentials for those services.
 
 ## Helpers for component authors
 
