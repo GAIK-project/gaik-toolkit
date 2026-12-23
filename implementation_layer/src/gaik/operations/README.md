@@ -148,7 +148,9 @@ and Source Tracing checks it against the text without a model:
 | `None` | The field has no value. |
 
 `evidence` is the quote exactly as it stands in the text, or `None` when it is not there.
-A `check` verdict can therefore come with `evidence` filled.
+A `check` verdict can therefore come with `evidence` filled. A number field with no value and
+the verdict `check` means that its quote holds a number the extractor could not read as one
+amount: read the number from `evidence`.
 `evidence=False` skips the quotes and the check.
 
 ### classify_text

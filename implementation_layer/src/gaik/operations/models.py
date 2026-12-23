@@ -99,7 +99,9 @@ class ExtractedField(BaseModel):
     """The quote exactly as it stands in the text. None when it is not there."""
     verdict: Verdict | None = None
     """``check`` means look at the value: its quote is not in the text, or it is there but
-    does not support the value (another number or date). ``evidence`` can be filled."""
+    does not support the value (another number or date). ``evidence`` can be filled. On a
+    number field without a value it means that the quote holds a number the extractor could
+    not read."""
 
 
 class Classification(BaseModel):
