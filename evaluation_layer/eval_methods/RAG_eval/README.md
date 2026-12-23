@@ -325,7 +325,7 @@ The judge was tested on known and deliberately wrong answers to the same 30 ques
 
 - The test is small: with 25 questions, one question is 4 percentage points. The difference between semantic search and the multilingual reranker is one question in answers; it is clearer in the ranking.
 - The two documents are short, clear and in English. Results on long, scanned or Finnish documents can differ.
-- The questions and known answers were drafted by an AI assistant from the documents, and have not yet been approved by a person.
+- The questions and known answers were drafted by an AI assistant from the documents, and approved by a person after the runs.
 
 ---
 
