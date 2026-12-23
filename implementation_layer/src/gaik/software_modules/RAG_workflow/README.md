@@ -32,7 +32,7 @@ the best `top_k` of them. It is off by default, needs `sentence-transformers`
 slower.
 
 The default model is trained on English. For questions in other languages, choose a
-multilingual one:
+multilingual one (`retriever_rerank_model` needs a gaik release newer than 0.18.0):
 
 ```python
 workflow = RAGWorkflow(
