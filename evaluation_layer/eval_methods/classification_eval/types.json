@@ -1,0 +1,11 @@
+{
+  "invoice": "Asks the reader to pay for goods or services.",
+  "receipt": "Confirms that a payment has been received.",
+  "purchase order": "A buyer orders goods or services from a supplier.",
+  "contract": "Two or more parties agree on rights and duties that bind them.",
+  "report": "Presents the findings or results of work, a study or a period.",
+  "meeting minutes": "Records who met, what was discussed and what was decided.",
+  "cv": "Describes one person's work experience, education and skills.",
+  "policy": "Sets rules that the people of an organisation must follow.",
+  "unknown": "Clearly none of the above."
+}

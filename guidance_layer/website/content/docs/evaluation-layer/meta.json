@@ -6,6 +6,7 @@
     "---Output Evaluation Methods---",
     "transcription-eval",
     "parsing-eval",
+    "classification-eval",
     "extraction-eval",
     "llm-judge",
     "llm-judge-benchmark",

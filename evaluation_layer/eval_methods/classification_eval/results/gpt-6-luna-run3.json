@@ -1,0 +1,702 @@
+[
+ {
+  "file": "document-001.pdf",
+  "class": "unknown",
+  "confidence": 0.99,
+  "reasoning": "This is an invitation to a future annual general meeting with an agenda, not minutes or another listed document type.",
+  "failed_calls": 0
+ },
+ {
+  "file": "document-002.pdf",
+  "class": "invoice",
+  "confidence": 1.0,
+  "reasoning": "Clearly labeled invoice with invoice number, dates, itemized services, VAT, total due, and payment instructions.",
+  "failed_calls": 0
+ },
+ {
+  "file": "document-003.pdf",
+  "class": "meeting minutes",
+  "confidence": 0.99,
+  "reasoning": "It records a meeting’s date, attendees, discussion, agreed actions, and next meeting.",
+  "failed_calls": 0
+ },
+ {
+  "file": "document-004.pdf",
+  "class": "unknown",
+  "confidence": 0.99,
+  "reasoning": "This is a board game description and rule sheet, not one of the listed document categories.",
+  "failed_calls": 0
+ },
+ {
+  "file": "document-005.jpg",
+  "class": "meeting minutes",
+  "confidence": 0.99,
+  "reasoning": "Kokousmuistio sisältää kokouksen ajan ja osallistujat, käsitellyt asiat, sovitut tehtävät sekä seuraavan kokouksen ajankohdan.",
+  "failed_calls": 0
+ },
+ {
+  "file": "document-006.pdf",
+  "class": "purchase order",
+  "confidence": 0.99,
+  "reasoning": "Finnish “OSTOTILAUS” means purchase order; it lists ordered products, quantities, prices, delivery instructions, and requests confirmation.",
+  "failed_calls": 0
+ },
+ {
+  "file": "document-007.docx",
+  "class": "purchase order",
+  "confidence": 0.99,
+  "reasoning": "The document places an order with a supplier, specifies quantities and materials, and requests order confirmation and delivery by a deadline.",
+  "failed_calls": 0
+ },
+ {
+  "file": "document-008.docx",
+  "class": "report",
+  "confidence": 0.98,
+  "reasoning": "Summarizes a six-week food-waste study with results, conclusions, and supporting measurements.",
+  "failed_calls": 0
+ },
+ {
+  "file": "document-009.pdf",
+  "class": "meeting minutes",
+  "confidence": 0.99,
+  "reasoning": "Records a board meeting’s date, attendees, agenda items, decisions, and closing time.",
+  "failed_calls": 0
+ },
+ {
+  "file": "document-010.jpg",
+  "class": "report",
+  "confidence": 0.98,
+  "reasoning": "Suomenkielinen väliraportti, jossa kuvataan kokeilun tuloksia, ongelmia, budjetin käyttöä ja seuraavia vaiheita.",
+  "failed_calls": 0
+ },
+ {
+  "file": "document-011.jpg",
+  "class": "invoice",
+  "confidence": 1.0,
+  "reasoning": "Explicitly titled “Invoice,” with a number, date, itemized services, VAT, balance due, and payment terms.",
+  "failed_calls": 0
+ },
+ {
+  "file": "document-012.pdf",
+  "class": "unknown",
+  "confidence": 0.98,
+  "reasoning": "A customer newsletter with seasonal gardening advice and company updates; it does not fit any listed document category.",
+  "failed_calls": 0
+ },
+ {
+  "file": "document-013.jpg",
+  "class": "invoice",
+  "confidence": 0.99,
+  "reasoning": "Finnish invoice (“Lasku”) with invoice number, billing and due dates, itemized charges, and total payable.",
+  "failed_calls": 0
+ },
+ {
+  "file": "document-014.docx",
+  "class": "unknown",
+  "confidence": 0.99,
+  "reasoning": "This is a class 6 geography test, which does not fit any of the available document categories.",
+  "failed_calls": 0
+ },
+ {
+  "file": "document-015.docx",
+  "class": "contract",
+  "confidence": 0.99,
+  "reasoning": "A non-disclosure agreement sets binding confidentiality duties, exclusions, duration, remedies, and signatures between two parties.",
+  "failed_calls": 0
+ },
+ {
+  "file": "document-016.jpg",
+  "class": "policy",
+  "confidence": 0.98,
+  "reasoning": "Outlines workplace substance-use rules, responsibilities, and consequences, and notes approval by the management team—typical policy content.",
+  "failed_calls": 0
+ },
+ {
+  "file": "document-017.docx",
+  "class": "contract",
+  "confidence": 0.99,
+  "reasoning": "It sets out the parties’ responsibilities, revenue sharing, term, termination notice, cancellation costs, and signatures.",
+  "failed_calls": 0
+ },
+ {
+  "file": "document-018.pdf",
+  "class": "report",
+  "confidence": 0.98,
+  "reasoning": "Kuntotarkastusraportti kuvaa tarkastuksen havainnot, johtopäätökset ja korjaussuositukset.",
+  "failed_calls": 0
+ },
+ {
+  "file": "document-019.docx",
+  "class": "unknown",
+  "confidence": 0.99,
+  "reasoning": "This is a Finnish knitting pattern for wool socks, not one of the listed document categories.",
+  "failed_calls": 0
+ },
+ {
+  "file": "document-020.pdf",
+  "class": "policy",
+  "confidence": 0.99,
+  "reasoning": "It sets binding purchasing rules for employees, including approval thresholds, invoice handling, and exceptions.",
+  "failed_calls": 0
+ },
+ {
+  "file": "document-021.pdf",
+  "class": "unknown",
+  "confidence": 0.99,
+  "reasoning": "A personal letter from the company founder; it does not fit any listed document category.",
+  "failed_calls": 0
+ },
+ {
+  "file": "document-022.docx",
+  "class": "purchase order",
+  "confidence": 0.99,
+  "reasoning": "It is explicitly titled “Purchase order” and lists the buyer, seller, delivery terms, items, quantities, and price limit.",
+  "failed_calls": 0
+ },
+ {
+  "file": "document-023.pdf",
+  "class": "receipt",
+  "confidence": 0.99,
+  "reasoning": "The document records a completed car park payment, including the fee, payment method, and VAT.",
+  "failed_calls": 0
+ },
+ {
+  "file": "document-024.jpg",
+  "class": "receipt",
+  "confidence": 0.99,
+  "reasoning": "Lists purchased items, total paid, payment method, and a transaction date/time—typical receipt details.",
+  "failed_calls": 0
+ },
+ {
+  "file": "document-025.pdf",
+  "class": "policy",
+  "confidence": 0.99,
+  "reasoning": "It states organizational rules and procedures on equality, harassment, complaints, consequences, and review ownership.",
+  "failed_calls": 0
+ },
+ {
+  "file": "document-026.pdf",
+  "class": "meeting minutes",
+  "confidence": 0.99,
+  "reasoning": "Records an annual general meeting with attendees, elections, decisions, votes, and closing time.",
+  "failed_calls": 0
+ },
+ {
+  "file": "document-027.jpg",
+  "class": "unknown",
+  "confidence": 0.99,
+  "reasoning": "This is a missing-cat notice, which does not fit any of the listed document categories.",
+  "failed_calls": 0
+ },
+ {
+  "file": "document-028.docx",
+  "class": "meeting minutes",
+  "confidence": 0.99,
+  "reasoning": "The document records a project meeting’s date, attendees, status updates, decisions, action items, and next meeting.",
+  "failed_calls": 0
+ },
+ {
+  "file": "document-029.docx",
+  "class": "invoice",
+  "confidence": 0.99,
+  "reasoning": "It is explicitly labeled a tax invoice and lists completed services, subtotal, VAT, amount due, and payment terms.",
+  "failed_calls": 0
+ },
+ {
+  "file": "document-030.pdf",
+  "class": "policy",
+  "confidence": 0.99,
+  "reasoning": "This is a company-wide remote work guideline with rules, applicability, and review procedures.",
+  "failed_calls": 0
+ },
+ {
+  "file": "document-031.pdf",
+  "class": "purchase order",
+  "confidence": 0.99,
+  "reasoning": "Explicitly titled “PURCHASE ORDER” and lists a PO number, buyer, supplier, goods, quantities, prices, and delivery instructions.",
+  "failed_calls": 0
+ },
+ {
+  "file": "document-032.docx",
+  "class": "purchase order",
+  "confidence": 0.76,
+  "reasoning": "It confirms an order and lists the ordered goods and quantities, making it closest to a purchase order, though it is a seller-issued confirmation.",
+  "failed_calls": 0
+ },
+ {
+  "file": "document-033.pdf",
+  "class": "invoice",
+  "confidence": 0.96,
+  "reasoning": "Itemized charges with a total owed and payment deadline indicate a bill requesting payment, not a receipt.",
+  "failed_calls": 0
+ },
+ {
+  "file": "document-034.jpg",
+  "class": "meeting minutes",
+  "confidence": 0.99,
+  "reasoning": "Records a finance committee meeting, including attendees, agenda items, decisions, next meeting, and adjournment time.",
+  "failed_calls": 0
+ },
+ {
+  "file": "document-035.pdf",
+  "class": "report",
+  "confidence": 0.98,
+  "reasoning": "Presents survey methodology, findings, discussion, and recommendations for management.",
+  "failed_calls": 0
+ },
+ {
+  "file": "document-036.jpg",
+  "class": "invoice",
+  "confidence": 0.99,
+  "reasoning": "Titled “LASKU” (invoice) and lists seller, buyer, delivered goods, item prices, VAT, total payable, and due date.",
+  "failed_calls": 0
+ },
+ {
+  "file": "document-037.pdf",
+  "class": "report",
+  "confidence": 0.99,
+  "reasoning": "An annual report summarizing library visits, lending results, staffing, finances, and conclusions for 2025.",
+  "failed_calls": 0
+ },
+ {
+  "file": "document-038.pdf",
+  "class": "contract",
+  "confidence": 0.99,
+  "reasoning": "It establishes signed terms between a client and consultant, including deliverables, fees, rights, meetings, and termination.",
+  "failed_calls": 0
+ },
+ {
+  "file": "document-039.jpg",
+  "class": "unknown",
+  "confidence": 0.99,
+  "reasoning": "This is a personal birthday poem and greeting, not one of the listed document categories.",
+  "failed_calls": 0
+ },
+ {
+  "file": "document-040.pdf",
+  "class": "unknown",
+  "confidence": 0.93,
+  "reasoning": "This is a short news article about a settlement, not the contract itself or a formal report.",
+  "failed_calls": 0
+ },
+ {
+  "file": "document-041.pdf",
+  "class": "unknown",
+  "confidence": 0.98,
+  "reasoning": "A personal letter about observatory updates, not a clearly defined invoice, report, minutes, contract, or other listed category.",
+  "failed_calls": 0
+ },
+ {
+  "file": "document-042.pdf",
+  "class": "unknown",
+  "confidence": 0.96,
+  "reasoning": "This is an informal descriptive passage about bees and visiting a hill, not a document type represented by the listed categories.",
+  "failed_calls": 0
+ },
+ {
+  "file": "document-043.pdf",
+  "class": "contract",
+  "confidence": 0.99,
+  "reasoning": "A signed rental agreement sets out landlord and tenant obligations, including rent, deposit, term, and termination notice.",
+  "failed_calls": 0
+ },
+ {
+  "file": "document-044.docx",
+  "class": "unknown",
+  "confidence": 0.98,
+  "reasoning": "A friendly guest-house letter with personal updates and a recipe; it does not fit any of the listed document categories.",
+  "failed_calls": 0
+ },
+ {
+  "file": "document-045.pdf",
+  "class": "cv",
+  "confidence": 0.99,
+  "reasoning": "The document is an academic CV listing a current position, past roles, degrees, publications, supervision, and awards.",
+  "failed_calls": 0
+ },
+ {
+  "file": "document-046.docx",
+  "class": "meeting minutes",
+  "confidence": 0.99,
+  "reasoning": "The document records a committee meeting with its date, attendees, discussion points, decisions, and follow-up actions.",
+  "failed_calls": 0
+ },
+ {
+  "file": "document-047.pdf",
+  "class": "unknown",
+  "confidence": 0.99,
+  "reasoning": "A public bus timetable listing route stops, departure times, and service details; it does not fit the provided document categories.",
+  "failed_calls": 0
+ },
+ {
+  "file": "document-048.jpg",
+  "class": "cv",
+  "confidence": 0.99,
+  "reasoning": "The document lists a person's work history, education, skills, and positions of responsibility—standard CV content.",
+  "failed_calls": 0
+ },
+ {
+  "file": "document-049.pdf",
+  "class": "unknown",
+  "confidence": 0.99,
+  "reasoning": "This is a fictional narrative excerpt, not an invoice, receipt, purchase order, contract, report, meeting minutes, CV, or policy.",
+  "failed_calls": 0
+ },
+ {
+  "file": "document-050.pdf",
+  "class": "cv",
+  "confidence": 0.99,
+  "reasoning": "Lists employment history, achievements, education, certification, and job-seeking availability—typical CV content.",
+  "failed_calls": 0
+ },
+ {
+  "file": "document-051.pdf",
+  "class": "contract",
+  "confidence": 0.99,
+  "reasoning": "This is an employment agreement (\"TYÖSOPIMUS\") specifying the parties, job duties, start date, probation, hours, salary, and termination terms.",
+  "failed_calls": 0
+ },
+ {
+  "file": "document-052.pdf",
+  "class": "contract",
+  "confidence": 0.99,
+  "reasoning": "A framework agreement sets terms, prices, duration, payment, cancellation, and amendment conditions between buyer and supplier.",
+  "failed_calls": 0
+ },
+ {
+  "file": "document-053.docx",
+  "class": "unknown",
+  "confidence": 0.88,
+  "reasoning": "This is a brief historical and descriptive background narrative, not a formal report or another listed document type.",
+  "failed_calls": 0
+ },
+ {
+  "file": "document-054.docx",
+  "class": "policy",
+  "confidence": 0.99,
+  "reasoning": "It sets rules for meetings, minutes, and reports, including who must follow them and how compliance is enforced.",
+  "failed_calls": 0
+ },
+ {
+  "file": "document-055.pdf",
+  "class": "receipt",
+  "confidence": 0.99,
+  "reasoning": "It explicitly identifies itself as a payment receipt and confirms the amount received, payment method, and that the balance is fully paid.",
+  "failed_calls": 0
+ },
+ {
+  "file": "document-056.jpg",
+  "class": "unknown",
+  "confidence": 0.99,
+  "reasoning": "Museum exhibit label describing historical office objects; it is not itself a report, minutes, purchase order, or another listed document type.",
+  "failed_calls": 0
+ },
+ {
+  "file": "document-057.pdf",
+  "class": "report",
+  "confidence": 0.99,
+  "reasoning": "An internal audit summarizes invoice findings, conclusions, and a recommendation; it is a report rather than an invoice or purchase order.",
+  "failed_calls": 0
+ },
+ {
+  "file": "document-058.jpg",
+  "class": "cv",
+  "confidence": 0.99,
+  "reasoning": "Lists professional experience, education, admission to the bar, publication, languages, and personal details—typical CV content.",
+  "failed_calls": 0
+ },
+ {
+  "file": "document-059.pdf",
+  "class": "unknown",
+  "confidence": 0.99,
+  "reasoning": "This is a crossword puzzle with clues and a winner announcement, not one of the listed document categories.",
+  "failed_calls": 0
+ },
+ {
+  "file": "document-060.jpg",
+  "class": "unknown",
+  "confidence": 0.99,
+  "reasoning": "A summer theater performance advertisement with dates, times, venue, and event details; it does not fit any listed document category.",
+  "failed_calls": 0
+ },
+ {
+  "file": "document-061.pdf",
+  "class": "receipt",
+  "confidence": 0.99,
+  "reasoning": "Finnish “Kuitti” means receipt. It lists bicycle service and parts, the total paid by bank card, and included VAT.",
+  "failed_calls": 0
+ },
+ {
+  "file": "document-062.jpg",
+  "class": "policy",
+  "confidence": 0.99,
+  "reasoning": "Sets workplace dress and jewellery requirements, exceptions, and validity terms for clinic staff.",
+  "failed_calls": 0
+ },
+ {
+  "file": "document-063.pdf",
+  "class": "contract",
+  "confidence": 0.99,
+  "reasoning": "It sets out service obligations, price, liability, term, dispute resolution, and signature lines between a customer and contractor.",
+  "failed_calls": 0
+ },
+ {
+  "file": "document-064.jpg",
+  "class": "report",
+  "confidence": 0.99,
+  "reasoning": "Presents monthly water-quality measurements, observations, and a conclusion, which are characteristic of a report.",
+  "failed_calls": 0
+ },
+ {
+  "file": "document-065.pdf",
+  "class": "purchase order",
+  "confidence": 0.99,
+  "reasoning": "It explicitly places an order for specified goods and quantities, gives a total, delivery timing, payment terms, and requests order confirmation.",
+  "failed_calls": 0
+ },
+ {
+  "file": "document-066.jpg",
+  "class": "contract",
+  "confidence": 0.98,
+  "reasoning": "A Finnish bill of sale records the vehicle sale, price, transfer of ownership terms, and parties' acceptance.",
+  "failed_calls": 0
+ },
+ {
+  "file": "document-067.pdf",
+  "class": "meeting minutes",
+  "confidence": 0.99,
+  "reasoning": "The document records a board meeting’s date, attendees, agenda items, decisions, and adjournment.",
+  "failed_calls": 0
+ },
+ {
+  "file": "document-068.jpg",
+  "class": "purchase order",
+  "confidence": 0.99,
+  "reasoning": "Identified as PO 9-1174; it lists requested goods, quantities, supplier, delivery deadline, and purchasing approval.",
+  "failed_calls": 0
+ },
+ {
+  "file": "document-069.pdf",
+  "class": "cv",
+  "confidence": 1.0,
+  "reasoning": "A curriculum vitae listing a professional profile, work experience, education, languages, and skills.",
+  "failed_calls": 0
+ },
+ {
+  "file": "document-070.pdf",
+  "class": "unknown",
+  "confidence": 0.98,
+  "reasoning": "This is a quotation offering crane hire services, not an invoice, receipt, purchase order, or another listed category.",
+  "failed_calls": 0
+ },
+ {
+  "file": "document-071.docx",
+  "class": "policy",
+  "confidence": 0.99,
+  "reasoning": "It sets information security requirements, scope, ownership, review cadence, and breach handling, which are characteristic of a policy.",
+  "failed_calls": 0
+ },
+ {
+  "file": "document-072.docx",
+  "class": "policy",
+  "confidence": 0.99,
+  "reasoning": "Sets workplace rules for museum employees’ social media use, including permissions, privacy, corrections, and official account publishing.",
+  "failed_calls": 0
+ },
+ {
+  "file": "document-073.pdf",
+  "class": "cv",
+  "confidence": 1.0,
+  "reasoning": "Ansioluettelo sisältää työkokemuksen, koulutuksen, taidot, kielitaidon ja harrastukset.",
+  "failed_calls": 0
+ },
+ {
+  "file": "document-074.jpg",
+  "class": "unknown",
+  "confidence": 0.99,
+  "reasoning": "This is a job advertisement for a head chef, not a document in any of the listed categories.",
+  "failed_calls": 0
+ },
+ {
+  "file": "document-075.pdf",
+  "class": "purchase order",
+  "confidence": 0.99,
+  "reasoning": "It is explicitly titled “Purchase order” and lists a vendor, order items, quantities, prices, delivery terms, and a required delivery date.",
+  "failed_calls": 0
+ },
+ {
+  "file": "document-076.docx",
+  "class": "unknown",
+  "confidence": 0.99,
+  "reasoning": "This is a kettle user guide with setup, operating, cleaning, and safety instructions, not one of the listed document categories.",
+  "failed_calls": 0
+ },
+ {
+  "file": "document-077.docx",
+  "class": "receipt",
+  "confidence": 0.99,
+  "reasoning": "It confirms receipt of a 75.00 EUR donation, including the date received and a receipt number.",
+  "failed_calls": 0
+ },
+ {
+  "file": "document-078.pdf",
+  "class": "invoice",
+  "confidence": 0.99,
+  "reasoning": "It is explicitly titled an invoice and lists dated services, charges, tax, total payable, and a payment due date.",
+  "failed_calls": 0
+ },
+ {
+  "file": "document-079.docx",
+  "class": "invoice",
+  "confidence": 0.99,
+  "reasoning": "Finnish invoice (“Lasku”) listing recipient, issue date, payment terms, service, VAT, total amount, and due date.",
+  "failed_calls": 0
+ },
+ {
+  "file": "document-080.docx",
+  "class": "report",
+  "confidence": 0.99,
+  "reasoning": "It presents data, findings, an assessment, and a proposal about compliance with the remote work policy, addressed to the board.",
+  "failed_calls": 0
+ },
+ {
+  "file": "document-081.docx",
+  "class": "unknown",
+  "confidence": 0.98,
+  "reasoning": "This is an open summer-job application letter, not a CV or any of the listed document types.",
+  "failed_calls": 0
+ },
+ {
+  "file": "document-082.jpg",
+  "class": "purchase order",
+  "confidence": 0.99,
+  "reasoning": "Finnish title “Ostotilaus” means purchase order; it lists buyer, supplier, order date, items, delivery details, and approval.",
+  "failed_calls": 0
+ },
+ {
+  "file": "document-083.pdf",
+  "class": "policy",
+  "confidence": 0.99,
+  "reasoning": "It is explicitly titled “Travel Policy” and sets rules, applicability, and responsibilities for employee travel expenses.",
+  "failed_calls": 0
+ },
+ {
+  "file": "document-084.pdf",
+  "class": "unknown",
+  "confidence": 0.99,
+  "reasoning": "This is a blueberry pie recipe with ingredients and cooking instructions, not one of the listed document categories.",
+  "failed_calls": 0
+ },
+ {
+  "file": "document-085.docx",
+  "class": "cv",
+  "confidence": 0.99,
+  "reasoning": "Lists the person's education, work experience, strengths, languages, and hobbies, which are standard CV contents.",
+  "failed_calls": 0
+ },
+ {
+  "file": "document-086.jpg",
+  "class": "cv",
+  "confidence": 0.99,
+  "reasoning": "A resume listing work experience, qualifications, skills, and languages is a CV.",
+  "failed_calls": 0
+ },
+ {
+  "file": "document-087.docx",
+  "class": "unknown",
+  "confidence": 0.91,
+  "reasoning": "Descriptive historical passage about a boathouse; it has no clear structure or purpose matching the listed document categories.",
+  "failed_calls": 0
+ },
+ {
+  "file": "document-088.jpg",
+  "class": "receipt",
+  "confidence": 0.99,
+  "reasoning": "Shows an order collected and paid, itemized purchases, total, payment method, approval, and an exchange policy.",
+  "failed_calls": 0
+ },
+ {
+  "file": "document-089.pdf",
+  "class": "unknown",
+  "confidence": 0.98,
+  "reasoning": "This is a Finnish delivery note listing shipped furniture and requesting receipt acknowledgment; delivery notes are not among the available categories.",
+  "failed_calls": 0
+ },
+ {
+  "file": "document-090.jpg",
+  "class": "contract",
+  "confidence": 0.99,
+  "reasoning": "It sets out a boat sale between a seller and buyer, including price, handover, condition, ownership claim, risk transfer, and signatures.",
+  "failed_calls": 0
+ },
+ {
+  "file": "document-091.pdf",
+  "class": "invoice",
+  "confidence": 1.0,
+  "reasoning": "The document is labeled “LASKU” (invoice) and includes an invoice number, issue and due dates, itemized charges, tax, and total amount due.",
+  "failed_calls": 0
+ },
+ {
+  "file": "document-092.jpg",
+  "class": "purchase order",
+  "confidence": 1.0,
+  "reasoning": "Explicitly titled “Purchase Order” and lists items, quantities, supplier, delivery address, ship-by date, and authorization.",
+  "failed_calls": 0
+ },
+ {
+  "file": "document-093.pdf",
+  "class": "unknown",
+  "confidence": 0.99,
+  "reasoning": "The document is a Finnish poem titled “Syysilta” (“Autumn Evening”), not one of the listed document types.",
+  "failed_calls": 0
+ },
+ {
+  "file": "document-094.docx",
+  "class": "cv",
+  "confidence": 0.99,
+  "reasoning": "Lists a chef’s work history, training, achievements, and references—standard CV content.",
+  "failed_calls": 0
+ },
+ {
+  "file": "document-095.jpg",
+  "class": "receipt",
+  "confidence": 0.99,
+  "reasoning": "A café kuittti (receipt) lists purchased items, the total, cash paid, change, and VAT.",
+  "failed_calls": 0
+ },
+ {
+  "file": "document-096.docx",
+  "class": "receipt",
+  "confidence": 0.98,
+  "reasoning": "It confirms receipt of a €60 membership payment, with payer, payment date, and method specified.",
+  "failed_calls": 0
+ },
+ {
+  "file": "document-097.jpg",
+  "class": "meeting minutes",
+  "confidence": 0.99,
+  "reasoning": "The document records attendees, agenda items, decisions, action points, and closing and next-meeting details.",
+  "failed_calls": 0
+ },
+ {
+  "file": "document-098.docx",
+  "class": "unknown",
+  "confidence": 0.99,
+  "reasoning": "A personal reflective essay about maps; it is not an invoice, receipt, order, contract, report, minutes, CV, or policy.",
+  "failed_calls": 0
+ },
+ {
+  "file": "document-099.pdf",
+  "class": "receipt",
+  "confidence": 0.99,
+  "reasoning": "It confirms full payment for a referenced invoice and states the payment date, method, amount, and zero balance.",
+  "failed_calls": 0
+ },
+ {
+  "file": "document-100.docx",
+  "class": "report",
+  "confidence": 0.99,
+  "reasoning": "An accident investigation report describing an incident, its causes, measures taken, and recommendations.",
+  "failed_calls": 0
+ }
+]

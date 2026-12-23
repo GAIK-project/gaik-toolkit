@@ -1,0 +1,802 @@
+[
+ {
+  "file": "document-001.pdf",
+  "type": "unknown",
+  "language": "en",
+  "format": "pdf",
+  "difficulty": "lookalike",
+  "sha256": "05b8520f510cae588a5c77b0d32f059bfc8774d5590a9cf130335f3e495e3556"
+ },
+ {
+  "file": "document-002.pdf",
+  "type": "invoice",
+  "language": "en",
+  "format": "pdf",
+  "difficulty": "easy",
+  "sha256": "b55dee26dadaa7dc964ee93bee580e2db5039d98a7b71d754f8dcf6e5684e54c"
+ },
+ {
+  "file": "document-003.pdf",
+  "type": "meeting minutes",
+  "language": "en",
+  "format": "pdf",
+  "difficulty": "lookalike",
+  "sha256": "451895147227b5217e9570ce3bbf656192598b751b2d4ae8872b43b771a72db8"
+ },
+ {
+  "file": "document-004.pdf",
+  "type": "unknown",
+  "language": "en",
+  "format": "pdf",
+  "difficulty": "misleading",
+  "sha256": "f1bafc106084590c0b6e81b08fcda7e502b7b3a37ecc9c8b3f2ac5fc066a2c34"
+ },
+ {
+  "file": "document-005.jpg",
+  "type": "meeting minutes",
+  "language": "fi",
+  "format": "image",
+  "difficulty": "easy",
+  "sha256": "30cc91dbb5ba05a221b3d11d24bf836708eb5898450bf2df6b1ae0ddb4ba9d8d"
+ },
+ {
+  "file": "document-006.pdf",
+  "type": "purchase order",
+  "language": "fi",
+  "format": "pdf",
+  "difficulty": "easy",
+  "sha256": "976979e8d4df906bb6990179f3282a74910d8484ebbc7eda2822d72fb0132650"
+ },
+ {
+  "file": "document-007.docx",
+  "type": "purchase order",
+  "language": "fi",
+  "format": "docx",
+  "difficulty": "easy",
+  "sha256": "3c367fc31d41a50d97bb2190e6ed8c2092a695aec855e9be5000b469cdb545b4"
+ },
+ {
+  "file": "document-008.docx",
+  "type": "report",
+  "language": "fi",
+  "format": "docx",
+  "difficulty": "easy",
+  "sha256": "c91340ea839a599c1a20d5f2258feb3a36fab792275028c9403198a7d2800b88"
+ },
+ {
+  "file": "document-009.pdf",
+  "type": "meeting minutes",
+  "language": "en",
+  "format": "pdf",
+  "difficulty": "easy",
+  "sha256": "93501aa1d0fb7ea27423df25a526fd18fe92a1963871f909dc0e6bae72814613"
+ },
+ {
+  "file": "document-010.jpg",
+  "type": "report",
+  "language": "fi",
+  "format": "image",
+  "difficulty": "easy",
+  "sha256": "06ff396fbec807e11ae42c99070f738ed37127d037fdae842d9776e076bc002d"
+ },
+ {
+  "file": "document-011.jpg",
+  "type": "invoice",
+  "language": "en",
+  "format": "image",
+  "difficulty": "easy",
+  "sha256": "cd386f966801eff987ca9a6fedf82e20a448bd9e424f71219cf3cdfab857edb3"
+ },
+ {
+  "file": "document-012.pdf",
+  "type": "invoice",
+  "language": "en",
+  "format": "pdf",
+  "difficulty": "late",
+  "sha256": "d720f0e121dc318a6df1866e3b17e0fb1e18dc98aececa57904d0c03e2f6d252"
+ },
+ {
+  "file": "document-013.jpg",
+  "type": "invoice",
+  "language": "fi",
+  "format": "image",
+  "difficulty": "easy",
+  "sha256": "a420e4406b2ab1d74c884584b2e2bd6f287b19230d1e8f78f671d1812c2dbe3c"
+ },
+ {
+  "file": "document-014.docx",
+  "type": "unknown",
+  "language": "en",
+  "format": "docx",
+  "difficulty": "easy",
+  "sha256": "6982d5dd2548bbb4e4dde0f5a775e3612aad0c79021144b4a882bb89bb2f93ff"
+ },
+ {
+  "file": "document-015.docx",
+  "type": "contract",
+  "language": "en",
+  "format": "docx",
+  "difficulty": "easy",
+  "sha256": "abde40c439876ad5539a6e6ca862f6ff2200f07a1500f16de79eb9bf0242aa4c"
+ },
+ {
+  "file": "document-016.jpg",
+  "type": "policy",
+  "language": "fi",
+  "format": "image",
+  "difficulty": "easy",
+  "sha256": "5b9ff16de50c490600a939317e6264cb8a211423b3a28dbd14679f4707d220e4"
+ },
+ {
+  "file": "document-017.docx",
+  "type": "contract",
+  "language": "fi",
+  "format": "docx",
+  "difficulty": "easy",
+  "sha256": "c2128f885f9fb7cd487d0087a98ac0cf7e51dfc526931baa2a960381409bbf0e"
+ },
+ {
+  "file": "document-018.pdf",
+  "type": "report",
+  "language": "fi",
+  "format": "pdf",
+  "difficulty": "easy",
+  "sha256": "c278555f9969b6e73b692015b4d07276d7270462b1c768ec2930dc18ae1b00f0"
+ },
+ {
+  "file": "document-019.docx",
+  "type": "unknown",
+  "language": "fi",
+  "format": "docx",
+  "difficulty": "easy",
+  "sha256": "8f29df0892e63659bc299a8ff54d6010aa3bcf6f1bd461a0cdb8e30f3794ee32"
+ },
+ {
+  "file": "document-020.pdf",
+  "type": "policy",
+  "language": "en",
+  "format": "pdf",
+  "difficulty": "lookalike",
+  "sha256": "9fdc635ef8170328aab3ed1f4c6ed57479484a39468b77a5cd57f41d444707b7"
+ },
+ {
+  "file": "document-021.pdf",
+  "type": "policy",
+  "language": "en",
+  "format": "pdf",
+  "difficulty": "late",
+  "sha256": "07755a2ae7905179751c10b9b85c4404bb6004b7ffe5947d77e4aecae83a795a"
+ },
+ {
+  "file": "document-022.docx",
+  "type": "purchase order",
+  "language": "en",
+  "format": "docx",
+  "difficulty": "easy",
+  "sha256": "ca2da189086e6a12e910d34d3d3caf13223c421bb7a5b69f13942c97c61d0c75"
+ },
+ {
+  "file": "document-023.pdf",
+  "type": "receipt",
+  "language": "en",
+  "format": "pdf",
+  "difficulty": "easy",
+  "sha256": "de6b945d580b5b732ff752dfc5166ad398c2958b4c3fbc1a8f424f652819142d"
+ },
+ {
+  "file": "document-024.jpg",
+  "type": "receipt",
+  "language": "en",
+  "format": "image",
+  "difficulty": "easy",
+  "sha256": "c3229f6802dca30eb81b9016910ee3d42307c9cc8ae73389da6dbf9f13d6ea73"
+ },
+ {
+  "file": "document-025.pdf",
+  "type": "policy",
+  "language": "en",
+  "format": "pdf",
+  "difficulty": "easy",
+  "sha256": "475083611486dd9f19ab7d37e71eeff18ecf4a1421f884180bc038e75f8b615c"
+ },
+ {
+  "file": "document-026.pdf",
+  "type": "meeting minutes",
+  "language": "en",
+  "format": "pdf",
+  "difficulty": "easy",
+  "sha256": "6bcadb04b885663dfdd782b348849502932b777c00232e2a01bf2b9d3d03c49c"
+ },
+ {
+  "file": "document-027.jpg",
+  "type": "unknown",
+  "language": "en",
+  "format": "image",
+  "difficulty": "easy",
+  "sha256": "6478464f18b3ce241ba87ded2e07a1e5ece0f73d5646c41a3f387785a929b106"
+ },
+ {
+  "file": "document-028.docx",
+  "type": "meeting minutes",
+  "language": "en",
+  "format": "docx",
+  "difficulty": "easy",
+  "sha256": "e795a8018c8b6aac071fae877d7d7ba0401170846afec20d96b04c213f3088b1"
+ },
+ {
+  "file": "document-029.docx",
+  "type": "invoice",
+  "language": "en",
+  "format": "docx",
+  "difficulty": "easy",
+  "sha256": "051018956492ab3d4769144ad525a19fc9d731c4be79266875f6bb71e1051e69"
+ },
+ {
+  "file": "document-030.pdf",
+  "type": "policy",
+  "language": "fi",
+  "format": "pdf",
+  "difficulty": "easy",
+  "sha256": "0965cdd71dc26db30d3420517b8503103b9f963ecf065262bb87271259bc5a98"
+ },
+ {
+  "file": "document-031.pdf",
+  "type": "purchase order",
+  "language": "en",
+  "format": "pdf",
+  "difficulty": "easy",
+  "sha256": "40b571d5b71153dec8ad527bdddcd1bfed8943d0ddaf12e9d0afdc57edfc8e87"
+ },
+ {
+  "file": "document-032.docx",
+  "type": "unknown",
+  "language": "en",
+  "format": "docx",
+  "difficulty": "lookalike",
+  "sha256": "45758da0fb6b369e895eaaebddeb3ded08f8d103f36c2d971d0ba98b2d6ef188"
+ },
+ {
+  "file": "document-033.pdf",
+  "type": "invoice",
+  "language": "en",
+  "format": "pdf",
+  "difficulty": "lookalike",
+  "sha256": "64a993e74047b1dac7c7731ba4671c57b9f05d2759dbf5af61a801cb227fe29c"
+ },
+ {
+  "file": "document-034.jpg",
+  "type": "meeting minutes",
+  "language": "en",
+  "format": "image",
+  "difficulty": "misleading",
+  "sha256": "75313c17bd089eebf977c672489f4a1febf189cc9f0d16f3951cfdd4ea325905"
+ },
+ {
+  "file": "document-035.pdf",
+  "type": "report",
+  "language": "en",
+  "format": "pdf",
+  "difficulty": "easy",
+  "sha256": "f56c6e4656c88e6b412291629bac5e6c395c9a6f8206e4e38d31f7e0543d01d1"
+ },
+ {
+  "file": "document-036.jpg",
+  "type": "invoice",
+  "language": "fi",
+  "format": "image",
+  "difficulty": "misleading",
+  "sha256": "2ca815e7c6db8cbbaab937159cdc0a3dd2508d1b9c26ff67d56b27d3670d8a09"
+ },
+ {
+  "file": "document-037.pdf",
+  "type": "report",
+  "language": "en",
+  "format": "pdf",
+  "difficulty": "easy",
+  "sha256": "546689ac14ee9a5dfe681c6fb715be4538cb8e9cf2fe78a0260ad587e9c15f4b"
+ },
+ {
+  "file": "document-038.pdf",
+  "type": "contract",
+  "language": "en",
+  "format": "pdf",
+  "difficulty": "misleading",
+  "sha256": "0d0f24d4e665f9ac5461ab18f2a9fe247b3e2dcc52476886525963c7d70d6afe"
+ },
+ {
+  "file": "document-039.jpg",
+  "type": "unknown",
+  "language": "en",
+  "format": "image",
+  "difficulty": "easy",
+  "sha256": "bee54165dd5f57e51cfe68f49344cfeea49b74d69ce5762fa2058eae65836904"
+ },
+ {
+  "file": "document-040.pdf",
+  "type": "unknown",
+  "language": "en",
+  "format": "pdf",
+  "difficulty": "misleading",
+  "sha256": "82d5367cab02f5159d25b0cbd7314d5984fa8a3dc678e50184e38d18e309ecf0"
+ },
+ {
+  "file": "document-041.pdf",
+  "type": "purchase order",
+  "language": "en",
+  "format": "pdf",
+  "difficulty": "late",
+  "sha256": "5e3210c6c41e728874307c737505349aba6ddb3dbb5085885e4ac2028e601d73"
+ },
+ {
+  "file": "document-042.pdf",
+  "type": "report",
+  "language": "en",
+  "format": "pdf",
+  "difficulty": "late",
+  "sha256": "01df946390317c8daffe4630e472b1d84fa2f4a2ccddd637aa7a18f6b895da16"
+ },
+ {
+  "file": "document-043.pdf",
+  "type": "contract",
+  "language": "en",
+  "format": "pdf",
+  "difficulty": "easy",
+  "sha256": "8478413073e3dea8e7494dfcca39b0c7ec4b77fe5f68c601666f3d51474276ea"
+ },
+ {
+  "file": "document-044.docx",
+  "type": "receipt",
+  "language": "en",
+  "format": "docx",
+  "difficulty": "late",
+  "sha256": "2f10c14c53fa6960a12bbf8da8accf3b9bd5e403d55a795057ec30ae838c01ad"
+ },
+ {
+  "file": "document-045.pdf",
+  "type": "cv",
+  "language": "en",
+  "format": "pdf",
+  "difficulty": "easy",
+  "sha256": "db32f7258033341d89992e40f794e0df4445bcea845c6254368aabb0e50795fd"
+ },
+ {
+  "file": "document-046.docx",
+  "type": "meeting minutes",
+  "language": "fi",
+  "format": "docx",
+  "difficulty": "easy",
+  "sha256": "7c94743056eeeabd29882a69b3f3549b1f8d20a8f822651b0921c5ea361682ff"
+ },
+ {
+  "file": "document-047.pdf",
+  "type": "unknown",
+  "language": "fi",
+  "format": "pdf",
+  "difficulty": "easy",
+  "sha256": "1fc84e1db117b5b1278e1742b7a644f5a871b03018cf01fd8d26a817589706f0"
+ },
+ {
+  "file": "document-048.jpg",
+  "type": "cv",
+  "language": "fi",
+  "format": "image",
+  "difficulty": "easy",
+  "sha256": "07d411497e71357273a13babd204cf3cfa0457791889c035c4a32909a7556c17"
+ },
+ {
+  "file": "document-049.pdf",
+  "type": "unknown",
+  "language": "en",
+  "format": "pdf",
+  "difficulty": "easy",
+  "sha256": "46dc76b100d664d10020e3229974681f1a224e366a855c34cc74c79cf4aa5b4c"
+ },
+ {
+  "file": "document-050.pdf",
+  "type": "cv",
+  "language": "en",
+  "format": "pdf",
+  "difficulty": "lookalike",
+  "sha256": "a90b0516b3f3074c470c342ac25aaca4c2933a7fc215639ad30eacc400360744"
+ },
+ {
+  "file": "document-051.pdf",
+  "type": "contract",
+  "language": "fi",
+  "format": "pdf",
+  "difficulty": "easy",
+  "sha256": "b6c88cdf5e4d15d878af68ffce2895d38f76ea22824e5116272fbf4b2d29a0de"
+ },
+ {
+  "file": "document-052.pdf",
+  "type": "contract",
+  "language": "en",
+  "format": "pdf",
+  "difficulty": "lookalike",
+  "sha256": "cfc478d974bc276ce7fec028172afa287a5527dca0f91afbc8a5ef802b35d0d9"
+ },
+ {
+  "file": "document-053.docx",
+  "type": "meeting minutes",
+  "language": "en",
+  "format": "docx",
+  "difficulty": "late",
+  "sha256": "4bfda9eee5b58eee8e9b7ff6dfa8c3afb4fbfffef5dd4770c83ce7375487067f"
+ },
+ {
+  "file": "document-054.docx",
+  "type": "policy",
+  "language": "en",
+  "format": "docx",
+  "difficulty": "misleading",
+  "sha256": "a8aaa989c7e478a50d20fdbd2052df462c2fb6ebca6e2356f06967bb7de00bc4"
+ },
+ {
+  "file": "document-055.pdf",
+  "type": "receipt",
+  "language": "en",
+  "format": "pdf",
+  "difficulty": "easy",
+  "sha256": "77ad2432020291566d425a95d4c5220189b0cb75a21348a3c736929bae6074cd"
+ },
+ {
+  "file": "document-056.jpg",
+  "type": "unknown",
+  "language": "en",
+  "format": "image",
+  "difficulty": "misleading",
+  "sha256": "c287c3bd3fa9ce6f1c18cdef1681fb82df59f8590d462ea1bfc29cdbbbae7db7"
+ },
+ {
+  "file": "document-057.pdf",
+  "type": "report",
+  "language": "en",
+  "format": "pdf",
+  "difficulty": "lookalike",
+  "sha256": "cb81dad5109def119e262e8ddcae2236f3d42e23e1e045bedce6ca4136e3efb6"
+ },
+ {
+  "file": "document-058.jpg",
+  "type": "cv",
+  "language": "en",
+  "format": "image",
+  "difficulty": "misleading",
+  "sha256": "83467b28a25d3bd7acc7dffaecd68ba694c23f6286efaf0704ec1e6850b3601b"
+ },
+ {
+  "file": "document-059.pdf",
+  "type": "unknown",
+  "language": "en",
+  "format": "pdf",
+  "difficulty": "easy",
+  "sha256": "c1b873844a519c5d46b73f8a6c4d4527a4f9e150d86bccf5a00bca7eb65608a7"
+ },
+ {
+  "file": "document-060.jpg",
+  "type": "unknown",
+  "language": "fi",
+  "format": "image",
+  "difficulty": "easy",
+  "sha256": "99391a7a78f11db6fcb7e63b6687e17d11ee71f5ac82406a6b212af18e22d4f7"
+ },
+ {
+  "file": "document-061.pdf",
+  "type": "receipt",
+  "language": "fi",
+  "format": "pdf",
+  "difficulty": "easy",
+  "sha256": "9afed731ea5e7f160cf8fd472983d1bee03602122416b746722aaf420fc6a9d5"
+ },
+ {
+  "file": "document-062.jpg",
+  "type": "policy",
+  "language": "en",
+  "format": "image",
+  "difficulty": "easy",
+  "sha256": "a787593c09f391533c4d02c2970e799aabcb5513a6ddb185004512ae9ef09d51"
+ },
+ {
+  "file": "document-063.pdf",
+  "type": "contract",
+  "language": "en",
+  "format": "pdf",
+  "difficulty": "easy",
+  "sha256": "3aea362b9d39ce3c5f34663ff849f35caded7a487b1eba6612210d2b8708b653"
+ },
+ {
+  "file": "document-064.jpg",
+  "type": "report",
+  "language": "en",
+  "format": "image",
+  "difficulty": "easy",
+  "sha256": "512ae5da4512271c3d66fd9c0a4581aa5a28fa66e84151b6c9625e8780949824"
+ },
+ {
+  "file": "document-065.pdf",
+  "type": "purchase order",
+  "language": "en",
+  "format": "pdf",
+  "difficulty": "lookalike",
+  "sha256": "f52230f08a63235b7ee3ca35625a79d969c42dc0a52fe4b201081d370164d320"
+ },
+ {
+  "file": "document-066.jpg",
+  "type": "contract",
+  "language": "fi",
+  "format": "image",
+  "difficulty": "easy",
+  "sha256": "2ab2721e8269ca640e23c3cbf440a05c5540d261aca1406796ee2077fde4c438"
+ },
+ {
+  "file": "document-067.pdf",
+  "type": "meeting minutes",
+  "language": "fi",
+  "format": "pdf",
+  "difficulty": "easy",
+  "sha256": "4f9fa8531703c1e4d610438e149987885bc820661c0ec5af14e0d5436f61940c"
+ },
+ {
+  "file": "document-068.jpg",
+  "type": "purchase order",
+  "language": "en",
+  "format": "image",
+  "difficulty": "misleading",
+  "sha256": "740b6335a7ecca7d50a37b4e2b913e2a2ced15312373eb30ddb81c34528a442d"
+ },
+ {
+  "file": "document-069.pdf",
+  "type": "cv",
+  "language": "en",
+  "format": "pdf",
+  "difficulty": "easy",
+  "sha256": "6a6b77e5c1b27d219981f55be93a08857a568b71f02f1744a5efa2647691d3e6"
+ },
+ {
+  "file": "document-070.pdf",
+  "type": "unknown",
+  "language": "en",
+  "format": "pdf",
+  "difficulty": "lookalike",
+  "sha256": "13fa3d54a5728446ec47d1b2f49f43fa4fa7b29b70079449ae2afa6d6c99589d"
+ },
+ {
+  "file": "document-071.docx",
+  "type": "policy",
+  "language": "en",
+  "format": "docx",
+  "difficulty": "easy",
+  "sha256": "a9c65946ba65312b117d22ab2f41be77a33b586bffe2eeed01ef515ab5dc5b1d"
+ },
+ {
+  "file": "document-072.docx",
+  "type": "policy",
+  "language": "fi",
+  "format": "docx",
+  "difficulty": "easy",
+  "sha256": "3c7a72ba9d901bbfcd18b81b77582e0f27bb5e3f50736d93e3149c976aad485c"
+ },
+ {
+  "file": "document-073.pdf",
+  "type": "cv",
+  "language": "fi",
+  "format": "pdf",
+  "difficulty": "easy",
+  "sha256": "b505e692210839ad4fab3cf127979470e47cff2f6ae6afa9791b280a664f3fd0"
+ },
+ {
+  "file": "document-074.jpg",
+  "type": "unknown",
+  "language": "en",
+  "format": "image",
+  "difficulty": "lookalike",
+  "sha256": "ce48da7dd637b40179469489305ea6827290ac838d8f9a0a0af751d02dcef2dc"
+ },
+ {
+  "file": "document-075.pdf",
+  "type": "purchase order",
+  "language": "en",
+  "format": "pdf",
+  "difficulty": "easy",
+  "sha256": "bcb7ad1e9498a9dddb0d9dab78ecadc54c149ce06cb5d52a56535200fe55e343"
+ },
+ {
+  "file": "document-076.docx",
+  "type": "unknown",
+  "language": "en",
+  "format": "docx",
+  "difficulty": "easy",
+  "sha256": "2586fad38ed71d68cca015dcc9a67a4629772e57a9e85882ef5d810ad1b7bb76"
+ },
+ {
+  "file": "document-077.docx",
+  "type": "receipt",
+  "language": "en",
+  "format": "docx",
+  "difficulty": "easy",
+  "sha256": "b2d3978128e6bb1a843a6c3a547732779feedc0556d38c9e6be792ba6e79db70"
+ },
+ {
+  "file": "document-078.pdf",
+  "type": "invoice",
+  "language": "en",
+  "format": "pdf",
+  "difficulty": "easy",
+  "sha256": "3861774d467f6fc6fe84f37e4c62bba060553f4beba6004bd4d65f9a522c0380"
+ },
+ {
+  "file": "document-079.docx",
+  "type": "invoice",
+  "language": "fi",
+  "format": "docx",
+  "difficulty": "easy",
+  "sha256": "2855723630e52a3c68db6646f479aa4f1419c1deebfa21a5efb805202f221a35"
+ },
+ {
+  "file": "document-080.docx",
+  "type": "report",
+  "language": "en",
+  "format": "docx",
+  "difficulty": "misleading",
+  "sha256": "cb62961ad946fdb25a3132aab0debe2ce8374a2e941bc6e339598f1c73da038e"
+ },
+ {
+  "file": "document-081.docx",
+  "type": "unknown",
+  "language": "fi",
+  "format": "docx",
+  "difficulty": "lookalike",
+  "sha256": "e37998ebdd80e0b2bfa2e18a521293c51d4b021f118317dda9a86d3107a95181"
+ },
+ {
+  "file": "document-082.jpg",
+  "type": "purchase order",
+  "language": "fi",
+  "format": "image",
+  "difficulty": "easy",
+  "sha256": "885be58355c533d2b95d363381322d719a9a6b3ae6ca677d3cc2c05f927084d0"
+ },
+ {
+  "file": "document-083.pdf",
+  "type": "policy",
+  "language": "en",
+  "format": "pdf",
+  "difficulty": "easy",
+  "sha256": "f3a61e0053b78e04c969bab93ec961fa525f76095efe406a27d185654db86ce3"
+ },
+ {
+  "file": "document-084.pdf",
+  "type": "unknown",
+  "language": "en",
+  "format": "pdf",
+  "difficulty": "easy",
+  "sha256": "85377320a8b34b05c448e15ea733fa348fe28d3960c92b3b37a6e0ff0d6df244"
+ },
+ {
+  "file": "document-085.docx",
+  "type": "cv",
+  "language": "fi",
+  "format": "docx",
+  "difficulty": "easy",
+  "sha256": "5b94a2d1d747c8e296d5797955b50f52faed05b394313209da039459c48aff16"
+ },
+ {
+  "file": "document-086.jpg",
+  "type": "cv",
+  "language": "en",
+  "format": "image",
+  "difficulty": "easy",
+  "sha256": "4795b53e5f24d51c46655b4f8d77afc4f050b90d631470814884907d7c48de25"
+ },
+ {
+  "file": "document-087.docx",
+  "type": "contract",
+  "language": "en",
+  "format": "docx",
+  "difficulty": "late",
+  "sha256": "b0c1d09dbd78174fb909dbf5e3e7904780fa4b01af97002753bf3af5b494a05b"
+ },
+ {
+  "file": "document-088.jpg",
+  "type": "receipt",
+  "language": "en",
+  "format": "image",
+  "difficulty": "misleading",
+  "sha256": "60705372ba46cf9237c3a765a0b6f56b763f603fc6deef3d33407868fd57ca90"
+ },
+ {
+  "file": "document-089.pdf",
+  "type": "unknown",
+  "language": "fi",
+  "format": "pdf",
+  "difficulty": "lookalike",
+  "sha256": "45b2a88d4c5af5b6956d3e60d7d794107b2661958af69556e7c09152ea9021f4"
+ },
+ {
+  "file": "document-090.jpg",
+  "type": "contract",
+  "language": "en",
+  "format": "image",
+  "difficulty": "easy",
+  "sha256": "62d0e457b32d8372e94efbc9715f440ad563a47309b3e3c56922d72419a8fb18"
+ },
+ {
+  "file": "document-091.pdf",
+  "type": "invoice",
+  "language": "fi",
+  "format": "pdf",
+  "difficulty": "easy",
+  "sha256": "837bac45c638a10f2d4feb8b36c8bdd6744070b854442f063d026bbd8cee7a97"
+ },
+ {
+  "file": "document-092.jpg",
+  "type": "purchase order",
+  "language": "en",
+  "format": "image",
+  "difficulty": "easy",
+  "sha256": "dd9dfc1d705e6a9f7784c969d7455707c123886f8f5a08e0812dbae4db8a0e3d"
+ },
+ {
+  "file": "document-093.pdf",
+  "type": "unknown",
+  "language": "fi",
+  "format": "pdf",
+  "difficulty": "easy",
+  "sha256": "f52e5fad052e2db34b5f928bc87e44f6f1880c252080e7ceba3da2988aebd04b"
+ },
+ {
+  "file": "document-094.docx",
+  "type": "cv",
+  "language": "en",
+  "format": "docx",
+  "difficulty": "easy",
+  "sha256": "ee420eef4c8c388927c38a2ff957368f2873213f76f7ecfd764676a2aaf53912"
+ },
+ {
+  "file": "document-095.jpg",
+  "type": "receipt",
+  "language": "fi",
+  "format": "image",
+  "difficulty": "easy",
+  "sha256": "d7916b47856dfa5697fd6335941779d0def7d63bfae47448c58b7e1f2f057cd7"
+ },
+ {
+  "file": "document-096.docx",
+  "type": "receipt",
+  "language": "fi",
+  "format": "docx",
+  "difficulty": "easy",
+  "sha256": "583e2ab70a523917f9eb66d28a42ac67720590927bbdbed258c1bbc7cd689e8e"
+ },
+ {
+  "file": "document-097.jpg",
+  "type": "meeting minutes",
+  "language": "en",
+  "format": "image",
+  "difficulty": "easy",
+  "sha256": "19630c3800dd48c47162c3e88c139b107ae35bbf02e26a07edb81526ada4f850"
+ },
+ {
+  "file": "document-098.docx",
+  "type": "cv",
+  "language": "en",
+  "format": "docx",
+  "difficulty": "late",
+  "sha256": "eb54d93e41a80f218bd81ef4ec24a8625b5c95f166da9e3f439ca27963f4fc62"
+ },
+ {
+  "file": "document-099.pdf",
+  "type": "receipt",
+  "language": "en",
+  "format": "pdf",
+  "difficulty": "lookalike",
+  "sha256": "89a7ffe691090664c9e97b76304787b399341f8456cbdc2363abf33e45bb58ec"
+ },
+ {
+  "file": "document-100.docx",
+  "type": "report",
+  "language": "en",
+  "format": "docx",
+  "difficulty": "easy",
+  "sha256": "1c5c85104472d72ba8ac7fae400d48e8ba15bd2bc628db701eeb4e460f47bc80"
+ }
+]

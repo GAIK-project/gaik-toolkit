@@ -1,0 +1,146 @@
+---
+title: Document Classification Evaluation
+description: Whether GAIK recognises the type of a document, such as an invoice or a contract, and says "unknown" when no type fits.
+---
+
+## The Problem
+
+Sorting incoming documents is often the first step of an automated process. If an
+invoice is taken for a contract, everything after that goes wrong.
+
+Key challenges include:
+
+- **Look-alikes** - an order confirmation looks much like a purchase order
+- **Misleading words** - a report about invoices is not an invoice
+- **Documents that fit no type** - the classifier should say "unknown", not guess
+- **Late clues** - a letter can turn out to be an invoice only at the end
+
+---
+
+## How We Evaluate
+
+The GAIK component **DocumentClassifier** gets a file and a list of type names. It
+reads the first 1,000 characters of a PDF or Word file, or the whole picture of a
+scan. A language model then chooses one of the names or "unknown". Plain code
+compares the answer with the correct type.
+
+| Metric | Meaning |
+|--------|---------|
+| **Accuracy** | The share of all documents that got the right answer |
+| **Correctly "unknown"** | The share of documents that fit no type and were answered with "unknown" |
+
+### Test Data
+
+100 invented documents in English and Finnish: PDFs, Word files and scans.
+
+- **Eight types, ten documents each** - invoice, receipt, purchase order, contract,
+  report, meeting minutes, CV and policy
+- **20 documents that fit none of them** - for example a recipe, a timetable and a
+  quotation
+- **33 of the 100 are hard on purpose** - look-alikes, misleading words, and
+  documents whose type becomes clear only after the first 1,000 characters
+
+The documents and correct answers were locked before the first run, and nothing was
+changed afterwards.
+
+---
+
+## Benchmarking Results
+
+Measured in December 2026 with four models and three runs per model. The numbers are
+accuracy.
+
+| Model | Type visible in the first 1,000 characters (92 documents) | Type visible only later (8 documents) | All 100 documents |
+|-------|------|------|------|
+| GPT-6 Luna | 99.3% | 0% | 91.3% |
+| GPT-6.1 Terra | 100% | 0% | 92% |
+| GPT-6.2 Sol | 100% | 0% | 92% |
+| Claude Sonnet 5.6 | 100% | 0% | 92% |
+
+Documents that fit no type were correctly called "unknown" in 99.2% of the answers.
+
+### Reading the Whole First Page
+
+The classifier has an option, `parser="vision"`, with which a model reads the whole
+first page of a PDF as a picture. The same 47 PDFs with both settings:
+
+| Setting | Accuracy, 47 PDFs |
+|---------|----------|
+| As it comes (first 1,000 characters) | 91.5% |
+| Whole first page | **99.3%** |
+
+### Key Findings
+
+- **What the classifier can read, it classifies correctly**: 1,102 of 1,104 answers,
+  including look-alikes, scans and Finnish documents
+- **What it does not read, it gets wrong**: When the type became clear only after the
+  first 1,000 characters, every answer was wrong, with every model
+- **Reading the whole page fixes most of this**: It needs one more model call per
+  document, and works for PDFs but not for Word files
+- **The model matters little**: All four did equally well
+- **The confidence score does not warn you**: Most wrong answers had a confidence of
+  0.9 or more
+
+---
+
+## Error Classification
+
+### Type Becomes Clear Late
+
+**Problem**: A garden newsletter ends with an invoice. The classifier read only the
+beginning, and answered "unknown".
+
+**Impact**: The invoice is not processed, and the high confidence score hides the
+mistake.
+
+### Look-Alike Documents
+
+**Problem**: An order confirmation from a seller was called a purchase order, in 2 of
+12 answers.
+
+**Impact**: The same order can be handled twice.
+
+---
+
+## Real-World Applications
+
+- **Incoming mail** - send invoices, contracts and applications to the right people
+- **Before data extraction** - choose the right fields for each type of document
+- **Archives** - sort old files that have no useful names
+
+---
+
+## Quality Considerations
+
+**Where do your documents show their type?** If it is not near the beginning, read the
+whole first page.
+
+**Are your PDFs scans?** Read them as pictures. The default reads only the text stored
+in the file, and a scan has none.
+
+**Is your list of types complete?** Add common look-alikes as types of their own, for
+example "order confirmation".
+
+**What happens to "unknown"?** Let a person look at these documents, whatever the
+confidence score is.
+
+**Are your documents like the test documents?** An AI assistant wrote the test
+documents and their correct answers. They have one page, are clean, and mostly name
+their type in the title. Real documents can be harder.
+
+---
+
+## Getting Started
+
+To evaluate classification with your own documents:
+
+1. Collect at least ten documents of each type, and some that fit none
+2. Write one sentence on what makes a document each type, and use it to decide the correct answers
+3. Run the classifier several times on every document
+4. Count failed calls separately, because they also give the answer "unknown"
+5. Look at every wrong answer, and check whether the classifier had read the part that shows the type
+6. Try the whole-page option, and compare the results on the same documents
+
+The documents, correct answers and scripts are in the
+[evaluation method documentation](https://github.com/GAIK-project/gaik-toolkit/tree/main/evaluation_layer/eval_methods/classification_eval)
+in the GAIK GitHub repository.
