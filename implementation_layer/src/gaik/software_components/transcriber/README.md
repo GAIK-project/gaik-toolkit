@@ -64,7 +64,12 @@ Resolution policy:
   - ignores `use_azure`
   - uses the local transcription endpoint through `whisper_local.py`
 
-An explicit `transcription_model` always wins over the one in `api_config`.
+- With a LiteLLM config (`get_llm_config("litellm", ...)`, extra `llm-litellm`):
+  - the config must name its `transcription_model` (`LITELLM_TRANSCRIPTION_MODEL`), such as
+    `azure/<deployment>`; without one it is refused with `NotImplementedError`
+  - that model is used, whatever `transcription_model` says, except `"whisper_local"`
+
+With any other config an explicit `transcription_model` wins over the one in `api_config`.
 
 ## Gemini
 
