@@ -11,11 +11,12 @@ For agents:
 
 - To set GAIK up for a user (the package, the MCP server and the agent skills), fetch ${SITE_URL}/agent-setup.md and follow it.
 - Before you write install commands or code, look up the current gaik version on PyPI (https://pypi.org/pypi/gaik/json). Do not use a version from your training data.
-- Each link below is its page as markdown. The whole documentation in one file: ${SITE_URL}/llms-full.txt`;
+- Each link below is its page as markdown: fetch the pages you need. The whole documentation is also one file, ${SITE_URL}/llms-full.txt, but it is over 500 kB, more than most agents can read at once.`;
 
 const START_HERE = `## Start here
 
 - [Set up GAIK with your coding agent](${SITE_URL}/agent-setup.md): what a coding agent follows to add gaik to a project, connect the GAIK MCP server and install the agent skills
+- [GAIK MCP server](${SITE_URL}/md/toolkit/operations-and-mcp.md): its six tools (parse a document, transcribe a recording, generate fields, extract fields, classify a text, write a Word file), limits and HTTP transport
 - [gaik on PyPI](https://pypi.org/project/gaik/): the package, its versions and extras
 - [Source on GitHub](https://github.com/GAIK-project/gaik-toolkit): the code, runnable examples in implementation_layer/examples and the agent skills plugin
 - [Toolkit demo](${DEMO_URL}/): every component and use case in the browser; running them needs an account
@@ -49,7 +50,7 @@ export function llmsIndex(): string {
       .map((folder) =>
         [`## ${String(folder.name)}`, '', ...pagesIn(folder).map(line).filter(Boolean)].join('\n'),
       ),
-    `## Optional\n\n- [All documentation in one file](${SITE_URL}/llms-full.txt): every page above as markdown`,
+    `## Optional\n\n- [All documentation in one file](${SITE_URL}/llms-full.txt): every page above as markdown, over 500 kB`,
   ];
   return `${sections.join('\n\n')}\n`;
 }
