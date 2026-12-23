@@ -2,15 +2,39 @@
 
 The GAIK Solution Configuration Wizard guides users from a natural-language business problem to a validated, executable blueprint, a standards-based BPMN visual blueprint, a runnable proof of concept, and a documentation suite.
 
-> **Full specification:** [`docs/solution_wizard.md`](docs/solution_wizard.md) — detailed requirements, design decisions, release plan, JSON blueprint schema, component registry model, validation rules, and implementation guidance for both V1 (current) and V2 (future).
+## Wizard V2: the web application
 
-**What the wizard delivers (V1 — current):**
-- **Complete requirement collection** — Business, technical, and target-output requierments collected conversationally in thematic rounds, with a **completeness gate** that asks follow-up questions for anything missing instead of silently assuming
+**[Wizard V2](https://wizard-v2-web-gaik.2.rahtiapp.fi)** is a complete, standalone application that follows the same logic as V1: it runs the wizard from this folder (`SKILL.md`, the component registry and the scripts), so no Claude Code or command line is needed. It adds what a seamless user experience needs:
+
+- **A workspace in the browser:** the chat beside the requirements, the blueprint, the workflow diagram and the PoC.
+- **Visible progress and approval:** the gates are shown as steps and approved with buttons. V2 adds a fourth gate, for handover.
+- **Direct editing:** the blueprint can be edited in a form, and the BPMN diagram on its canvas, with the changes synced back to the blueprint.
+- **PoC testing in the browser:** test runs with your own files in a sandbox, a file editor and package download.
+- **Saved sessions:** sign-in, a session list you can return to, and a Finnish or English interface.
+
+Access needs an approved account of the [GAIK demo](https://gaik-demo.2.rahtiapp.fi/).
+
+**Where it is:** V2 is developed in the fork [`NCF-public/gaik-toolkit-configuration-wizard-v2`](https://github.com/NCF-public/gaik-toolkit-configuration-wizard-v2) and delivered to this repository:
+
+| Folder | Contents |
+|---|---|
+| [`solution_wizard_v2/`](../solution_wizard_v2/) | The web application (Next.js) |
+| [`wizard_api/`](../wizard_api/) | Its backend: sessions, the wizard agent and PoC runs |
+| [`deploy/`](../deploy/) | Deployment files, including the PoC sandbox |
+
+To run it locally, see [`WIZARD-DEV.md`](../WIZARD-DEV.md). **The rest of this README describes V1**, the wizard in this folder.
+
+---
+
+> **V1 specification:** [`docs/solution_wizard.md`](docs/solution_wizard.md) — detailed requirements, design decisions, JSON blueprint schema, component registry model, validation rules, and implementation guidance. Its release plan was written in June 2026, before V2 was built.
+
+**What the wizard delivers:**
+- **Complete requirement collection** — Business, technical, and target-output requirements collected conversationally in thematic rounds, with a **completeness gate** that asks follow-up questions for anything missing instead of silently assuming
 - **Component selection:** agent driven component selection from a registry 
 - **Component-option awareness** — the wizard reasons about each component's behaviour-changing options (recorded in the reference cards) and infers them from the requirements or asks.
 - **Two complementary blueprints** generated from the validated specification:
  - **JSON blueprint** the executable source of truth: components, artifacts, workflow steps, schemas, prompts, model settings, validation gates. Drives all downstream generation.
- - **BPMN visual blueprint** a standards-based BPMN 2.0 business-process model with swimlanes for each stakeholder role, typed tasks, gateways, data objects/stores, and message flows. Linked element-by-element to the JSON via; kept in sync by editing the JSON and regenerating.
+ - **BPMN visual blueprint** a standards-based BPMN 2.0 business-process model with swimlanes for each stakeholder role, typed tasks, gateways, data objects/stores, and message flows. Linked element-by-element to the JSON; kept in sync by editing the JSON and regenerating.
 - **Runnable PoC:** with schema files, extraction prompt, evaluation script
 - **Refinement loop:** user runs PoC, shares output, wizard classifies the change (intent vs. implementation fix), updates the blueprint first for intent changes and re-validates before regenerating PoC files, or patches the PoC directly for code-only fixes
 - **Documentation suite** — GenAI product canvas, technical specification, user guide, developer guide, evaluation plan
@@ -121,7 +145,7 @@ starts with a provider prefix such as `ANTHROPIC_`, `AZURE_` or `OPENAI_`); the
 runner narrows its own environment to these before the CLI starts. Hand on another
 variable with `--pass-env NAME`.
 
-### Option 3 — Wizard as a web chat (demo website)
+### Option 3 — V1 as a web chat (demo website)
 
 The wizard is also integrated as a streaming chat page in the demo website at
 `implementation_layer/toolkit_demo_app`. The backend (`api/routers/solution_wizard.py`)
@@ -144,13 +168,17 @@ the sidebar and can be downloaded individually or as a `.zip`. See
 
 ## Wizard workflow overview
 
-The diagram below shows the complete vision for the wizard across both releases.
+The diagram below shows how the wizard turns a plain-language use case into a validated solution package around one blueprint, and the five principles behind it.
 
-![GAIK Solution Configuration Wizard — full workflow (V2 vision)](images/solution_wizard_v2_workflow.png)
+![GAIK Solution Configuration Wizard: blueprint-centered configuration workflow](images/solution_wizard_blueprint_workflow.png)
 
-**What is implemented in V1 (current):** phases 1–12 as shown — session start and use-case intake (1), guided requirement collection (2), specification generation (3), Gate 1 specification validation (4), component selection (5), executable JSON blueprint (7), BPMN visual blueprint (8), Gate 2 workflow validation, PoC creation (10), PoC validation and refinement / Gate 3 (11), documentation suite. The BPMN is regenerated from the JSON blueprint and never edited directly; during PoC validation the wizard updates the JSON based on user feedback and regenerates the BPMN accordingly.
+### How the user and the AI work together
 
-**Wizard V2** is developed in the fork `NCF-public/gaik-toolkit-configuration-wizard-v2` and runs as its own service, linked from the demo's `/solution-wizard` page. This folder is V1.
+The user, the agent and Python code each have their own role. The user describes the problem and approves the result at three gates: the specification, the workflow, and the proof of concept. The agent interprets the requirements, selects components and authors the JSON blueprint. Deterministic Python checks that work and derives the diagrams, code and documents from the blueprint.
+
+![Solution Wizard layers: how the user, the agentic layer and the deterministic layer work together](images/solution_wizard_layers.png)
+
+**What is implemented in V1:** phases 1–12 — session start and use-case intake (1), guided requirement collection (2), specification generation (3), Gate 1 specification validation (4), component selection (5), executable JSON blueprint (7), BPMN visual blueprint (8), Gate 2 workflow validation, PoC creation (10), PoC validation and refinement / Gate 3 (11), documentation suite. The BPMN is regenerated from the JSON blueprint and never edited directly; during PoC validation the wizard updates the JSON based on user feedback and regenerates the BPMN accordingly.
 
 ---
 
@@ -179,7 +207,7 @@ The **agent** (the LLM following `SKILL.md`) is the brain of the wizard. Everyth
 1. Agent writes `poc/prompts/extraction_requirements.md` with domain-specific field definitions, Finnish urgency cues, allowed values, and output policy.
 2. Agent calls GAIK's SchemaGenerator once.
 
-SchemaGenerator generates `output_schema.py` (Pydantic model), `output_schema_requirements.json` (payload for `load_schema()`), and `output_schema.hash` (SHA-256 of the requirements file for freshness tracking). The agent presents `output_schema.py` to the user for review. The user approves or requests changes — the agent applies changes directly; SchemaGenerator is never called again.
+SchemaGenerator generates `output_schema.py` (Pydantic model), `output_schema_model.json` (the same model as data, which `load_schema()` rebuilds it from), `output_schema_requirements.json` (payload for `load_schema()`), and `output_schema.hash` (SHA-256 of the requirements file for freshness tracking). The agent presents `output_schema.py` to the user for review. The user approves or requests changes — the agent applies changes directly; SchemaGenerator is never called again.
 
 **Phase 5 — Component selection + options .** Agent loads the registry summary (`--show-registry`), applies the module-first rule: `AudioToStructuredData` selected. Human review = yes → `LLMJudge` added. Then it reads the reference-card `options`: language is Finnish → the module's internal Transcriber runs with `enhanced_transcript=True` (recorded in the step `parameters`), and it does **not** add a separate `TranscriptEnhancer` step (subsumption rule; `validate_blueprint.py` would warn at Rule 12 otherwise).
 
@@ -212,7 +240,7 @@ use_case.blueprint.json <- executable blueprint (source of truth)
 workflow.mmd <- Mermaid diagram (quick flow view)
 workflow.bpmn <- BPMN 2.0 visual blueprint (derived, linked by bpmn_mapping)
 poc/ <- runnable proof of concept
-docs/ <- documentation suite (5 files, V3)
+docs/ <- documentation suite (5 files)
 ```
 
 ### Data flow in one line per stage
@@ -268,6 +296,7 @@ All wizard outputs go to the directory the user specifies. Never written inside 
 │   ├── pdf_report.py              # ReportLab renderer (only when PDF output requested)
 │   ├── schemas/
 │   │   ├── output_schema.py       # Pydantic model (from SchemaGenerator)
+│   │   ├── output_schema_model.json  # the model as data, read by load_schema()
 │   │   ├── output_schema.json     # JSON Schema export (documentation)
 │   │   ├── output_schema_requirements.json  # ExtractionRequirements payload for load_schema()
 │   │   └── output_schema.hash     # SHA-256 of extraction_requirements.md
@@ -303,7 +332,7 @@ cp .env.example .env # fill in your API key
 python run_poc.py
 ```
 
-**Schema reuse**: `run_poc.py` computes the SHA-256 of `extraction_requirements.md` and compares it against `schemas/output_schema.hash`. If they match, the approved schema is loaded via `load_schema()` and SchemaGenerator is not called. If the prompt was edited, the hash mismatches and the schema is regenerated automatically from the updated requirements.
+**Schema reuse**: `run_poc.py` computes the SHA-256 of `extraction_requirements.md` and compares it against `schemas/output_schema.hash`. If they match, the approved schema is loaded via `load_schema()` and SchemaGenerator is not called. If the prompt was edited, the hash mismatches and the schema is regenerated automatically from the updated requirements. If `output_schema.py` itself was edited, the PoC first writes `output_schema_model.json` again, and stops with the reason when the edit cannot be saved.
 
 Inspect results in `output/`, then paste the output into the wizard conversation for Gate 3 refinement.
 
@@ -365,8 +394,8 @@ order produces the same key — a template is never matched to a different wirin
 ## Running tests
 
 ```bash
-cd implementation_layer/solution_wizard
-pytest tests/ -v
+uv sync --all-extras   # once, at the repository root
+uv run pytest implementation_layer/solution_wizard/tests -m "not llm" -q
 ```
 
 ---
@@ -379,6 +408,9 @@ solution_wizard/
 ├── README.md                         # this file
 ├── run_wizard_interactive.py         # interactive CLI session (Claude Agent SDK, Azure Foundry)
 ├── agent_tool_guard.py               # what the agent's tools may touch (PreToolUse hook)
+├── gaik_validated_version.txt        # the gaik version the wizard is validated for
+├── ai_act_screening/                 # optional preliminary EU AI Act screening skill
+├── docs/                             # V1 specification
 ├── schemas/
 │   ├── use_case_blueprint.schema.json  # exported from Pydantic (do not hand-edit)
 │   └── component_registry.schema.json  # registry structure (validated on load)
@@ -402,6 +434,8 @@ solution_wizard/
 │   ├── generate_mermaid.py             # standalone Mermaid generator (validates first)
 │   ├── generate_bpmn.py                # standalone BPMN generator (validates first)
 │   ├── generate_docs.py                # documentation-suite generator (validates first)
+│   ├── refresh_schema_model.py         # rewrites output_schema_model.json after a schema edit
+│   ├── agent_scripts.json              # the scripts and options the agent may run
 │   ├── generate_schema.py              # calls SchemaGenerator once; saves schema + hash
 │   ├── scaffold_poc.py                 # scaffolds poc/ from a validated blueprint
 │   └── promote_template.py             # generalize-then-save a validated hybrid PoC
@@ -416,7 +450,10 @@ solution_wizard/
 │       ├── bpmn_generator.py           # BPMN 2.0 visual-blueprint generation (XML + DI)
 │       ├── docs_generator.py           # documentation-suite generation (§18)
 │       ├── schema_designer.py          # fallback schema generation (no API call)
-│       └── scaffolder.py               # deterministic PoC file generation
+│       ├── scaffolder.py               # deterministic PoC file generation
+│       ├── page_plan.py                # which test page a PoC package gets
+│       ├── bpmn_sync.py                # syncs V2's BPMN canvas edits into the blueprint
+│       └── v2_adapter.py               # converts V2's simplified blueprint to V1's
 ├── examples/
 │   ├── incident_reporting_blueprint.json
 │   ├── document_extraction_blueprint.json
@@ -449,7 +486,7 @@ solution_wizard/
 | `selector.py` | Pattern name string | Ordered transformation chain (list); module registry entry | Reference data only — no scoring, no classifier. Provides two things: `transformation_chain(pattern)` returns the canonical ordered data states for a pattern (e.g. `audio_input → raw_transcript → … → final_output`), and `module_for_pattern(pattern)` looks up the single GAIK module that covers a pattern end-to-end (the module-first rule). The agent owns pattern classification; this module provides the scaffolds it consults. |
 | `validator.py` | `Blueprint` object | `ValidationResult(ok, errors, warnings)` | Implements the 16 validation rules listed under [Validation rules](#validation-rules). Errors block; warnings surface but do not block. |
 | `visualizer.py` | `Blueprint` object | `workflow.mmd` string / file | Generates a `flowchart TD` Mermaid diagram from `workflow.steps`. Assigns GAIK palette colours by step type (blue = user input, purple = automated, yellow = decision/human review, green = final output). Steps that produce `final_output=true` artifacts are coloured green regardless of type. |
-| `bpmn_generator.py` | `Blueprint` object | `workflow.bpmn` string / file; writes `visualizations.bpmn_mapping` into the blueprint | Generates the BPMN 2.0 *visual blueprint*: builds a semantic model from `workflow.steps` + `artifacts` + the optional `business_process` section, applies enrichment conventions (human_review → "Approved?" gateway + rework loop; `integration_targets` → data store + send task; ≥2 dependencies/dependents → parallel fork/join; governance → text annotations), then does deterministic layered auto-layout and emits BPMN 2.0 XML with a complete BPMNDI section (a shape for every flow node, an edge for every flow — so it renders in bpmn-js / Camunda / draw.io). Linked-by-derivation: every element id maps back to a blueprint object via `bpmn_mapping`. Changes are made in the JSON and the BPMN is regenerated; in V2 the BPMN canvas will become directly editable with changes propagated back to the JSON. |
+| `bpmn_generator.py` | `Blueprint` object | `workflow.bpmn` string / file; writes `visualizations.bpmn_mapping` into the blueprint | Generates the BPMN 2.0 *visual blueprint*: builds a semantic model from `workflow.steps` + `artifacts` + the optional `business_process` section, applies enrichment conventions (human_review → "Approved?" gateway + rework loop; `integration_targets` → data store + send task; ≥2 dependencies/dependents → parallel fork/join; governance → text annotations), then does deterministic layered auto-layout and emits BPMN 2.0 XML with a complete BPMNDI section (a shape for every flow node, an edge for every flow — so it renders in bpmn-js / Camunda / draw.io). Linked-by-derivation: every element id maps back to a blueprint object via `bpmn_mapping`. Changes are made in the JSON and the BPMN is regenerated; in Wizard V2 the BPMN canvas is directly editable, with changes synced back to the blueprint. |
 | `schema_designer.py` | `target_output_spec` dict | `output_schema.py`, `output_schema_requirements.json`, `prompts/extraction_requirements.md` | Fallback schema generation with no API call. Converts the structured field list from the blueprint into a Pydantic model (`output_schema.py`), an `ExtractionRequirements` payload (`output_schema_requirements.json`), and a plain-text requirements string (`extraction_requirements.md`). Used by `scaffold_poc.py` when `generate_schema.py` has not been run (e.g. offline or standalone CLI use). |
 | `scaffolder.py` | `Blueprint` object + output dir | Complete `poc/` folder | The deterministic PoC generator. Selects the right template via `_determine_pattern()`: a fixed single-module template (`audio_to_structured`, `document_to_structured`, `rag`) is used only when **exactly one** module is selected and all building blocks are covered by it — blueprints with multiple selected modules fall through to the dynamic library or `_generic`, preventing any module's logic from being silently dropped. Derives `requirements.txt` (including extras for card-only building blocks), injects per-step reference-card snippets into the `_generic` skeleton, and injects LLMJudge hallucination detection when present. Approved schema files in `poc/schemas/` are never overwritten. |
 
@@ -493,6 +530,7 @@ solution_wizard/
 |------|-------------|-----|
 | `requirements.txt`, `.env.example`, `config.yaml` | `scaffolder.py` (deterministic) | From `blueprint.models` and registry `install_extra` |
 | `poc/schemas/output_schema.py` | `generate_schema.py` (SchemaGenerator API call) | From `extraction_requirements.md`; reviewed and approved by user |
+| `poc/schemas/output_schema_model.json` | `generate_schema.py`, or `refresh_schema_model.py` after an edit | The model as data, read by `load_schema()` |
 | `poc/schemas/output_schema_requirements.json` | `generate_schema.py` | `ExtractionRequirements` payload for `load_schema()` |
 | `poc/schemas/output_schema.hash` | `generate_schema.py` | SHA-256 of `extraction_requirements.md` for freshness tracking |
 | `poc/prompts/extraction_requirements.md` | Agent (SKILL.md) | Domain-specific field definitions, language cues, output policy |
@@ -556,5 +594,5 @@ The validator (`src/solution_wizard/validator.py`) checks:
 12. Redundant sub-component already provided internally — a step whose component is `subsumes`-ed or `uses_components`-ed by another step in the workflow is surfaced as a warning (e.g. a separate `TranscriptEnhancer` step when the `Transcriber` already produces an enhanced transcript)
 13. The governance flags decide the providers: a blueprint that allows no external model API, or requires local processing, names a local endpoint for every stage; otherwise a warning names each stage the PoC uses that has neither `models.provider` nor a provider of its own, since that stage gets the default
 14. A declared hallucination check still receives its grounding artifact
-15. External services in `technical_spec.external_services` agree with what the user and the governance flags allow
+15. External services in `technical_spec.external_services`, and a `WebResearcher` step, which sends search queries out in every mode, agree with what the user and the governance flags allow
 16. A step's `performed_by` names a `business_process` participant; with no participants listed, only the derived lane ids `users`, `system` and `reviewers` pass

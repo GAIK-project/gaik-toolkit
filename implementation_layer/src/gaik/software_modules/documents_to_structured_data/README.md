@@ -21,7 +21,7 @@ result = pipeline.run(
     parser_choice="vision_parser",   # vision_parser | docling | pymupdf | docx
     parser_ctor={},
     parse_options={},
-    extractor_ctor={},               # e.g., {"model": "gpt-4.1"}
+    extractor_ctor={},               # e.g., {"model": "gpt-6-luna"}
     extract_options={"save_json": False},
 )
 

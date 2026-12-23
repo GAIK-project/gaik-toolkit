@@ -22,6 +22,7 @@ vector-only — rather than restating the API reference.
 | [`extracting-structured-data`](skills/extracting-structured-data) | Pulling fields or line items into a schema; a request fails with a 400 or truncates; adding page/quote evidence; measuring accuracy |
 | [`searching-documents`](skills/searching-documents) | Adding semantic or hybrid (pgvector + full-text) search over documents; Finnish text; deciding whether a search found anything; measuring retrieval |
 | [`generate-structured-reports`](skills/generate-structured-reports) | Writing a source-cited report from mixed files (PDF, Word, spreadsheets, recordings, images) with the gaik report writer, following a template or proposing one; every statement traced to a verified quote, with gaps and conflicts shown |
+| [`evaluate-reports`](skills/evaluate-reports) | Checking a finished report against its sources: six scores from 0 to 10, pass or needs correction, and a list of unsupported statements, missing facts and wrong citations; comparing report writers or models |
 
 **Ready-to-run use cases.** No code needed. `brief-to-slides`, `ai-act-use-case-screening` and `document-helpdesk-assistant` run in any agent that can run Python and bash; the other four
 are written for Claude Desktop and need a local MCP server, which each skill's README sets up.
@@ -58,6 +59,7 @@ Each one receives the user's own content, under that provider's terms.
 | `extracting-structured-data` | The LLM provider the user configures, as above | Document text or page images, and the extraction schema | As above |
 | `searching-documents` | The configured embedding and LLM provider; the user's PostgreSQL database | Document chunks and search queries | As above, and the database URL |
 | `generate-structured-reports` | The configured LLM provider; OpenAI or Azure OpenAI for recordings | Text of the user's source files, transcribed audio and the report draft | As above |
+| `evaluate-reports` | The judge's LLM provider; OpenAI or Azure OpenAI for recordings | Text of the report and its sources | As above |
 | `incident-report-writing`, `construction-diary-creation`, `report-writing` | OpenAI or Azure OpenAI (transcription and GPT models) through the local `gaik-transcriber` MCP server | The audio or video file the user names, and only one inside the folders the user approved in setup (`--folder`); other files are refused before anything is sent | `OPENAI_API_KEY`, or `AZURE_API_KEY` with `AZURE_ENDPOINT`. `setup.bat` saves the key as a Windows user environment variable, not in a file in the skill folder; a `.env` file an older setup wrote beside the server is read only when no key is set |
 | `purchase-order-processing` | Nothing outside the machine; Claude reads the files through the local filesystem MCP server | — | — |
 | `ai-act-use-case-screening` | Nothing by itself; with web access the agent may check the official EU sources named in its reference when the reference is more than six months old | Search queries and page addresses | — |
@@ -65,7 +67,7 @@ Each one receives the user's own content, under that provider's terms.
 | `brief-to-slides` | Web pages the user links or the agent researches; the browser fetches Google Fonts when an HTML preview opens | Search queries and page addresses | — |
 
 **Installs.** Skills that run code install packages from public registries: gaik and
-its dependencies from PyPI (`gaik==0.14.0` with the extra the task needs), `mcp`,
+its dependencies from PyPI (`gaik==0.18.0` with the extra the task needs), `mcp`,
 `python-dotenv`, `python-pptx`, `pillow`, `cairosvg`, `lxml` and `playwright` from PyPI,
 Playwright's Chromium build, the font packages and `lucide-static` from npm for
 `brief-to-slides`, and `@modelcontextprotocol/server-filesystem` from npm for the Claude
@@ -138,6 +140,7 @@ agent-skills/   (implementation_layer/no-code-assets/)
     │   ├── SKILL.md
     │   ├── README.md
     │   └── references/
+    ├── evaluate-reports/              # also scripts/: the checks, judge and scoring
     ├── generate-structured-reports/   # also scripts/: the stage helper
     ├── brief-to-slides/        # also assets/ and scripts/
     ├── incident-report-writing/

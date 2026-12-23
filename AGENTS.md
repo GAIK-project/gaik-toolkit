@@ -193,7 +193,9 @@ commit `lib/no-code/catalog.generated.json` and `public/downloads/skills/`;
   video-search index. A video's playback and thumbnail links go to signed-in users
   only (`handsOutStorageLink`, checked again in `api/routers/video_search.py`).
   A generated result (PDF, subtitles, tabular session) belongs to the user whose run
-  made it: the proxy sends the signed-in user in `X-GAIK-User`, and the API serves the
+  made it: the proxy sends the signed-in user in `X-GAIK-User`, and the API refuses a
+  state-changing request from outside its pod that names none (`api/utils/caller.py`;
+  the route handlers that call the API themselves send it too). The API serves the
   result by id only to that user (`api/utils/result_owner.py`). A RAG collection belongs
   to the user who indexed it the same way; the shared example collections serve everyone.
   Each run, and each result download, leaves one `gaik.audit` log line with the user id,
@@ -225,8 +227,10 @@ expected.
 - Every version tag/release requires real authenticated component tests, not only
   imports, mocked calls, or the presence of API keys. Before tagging, set
   `implementation_layer/solution_wizard/gaik_validated_version.txt` to the planned
-  version and commit it with the intended release, then run
-  `uv run python scripts/release_check.py --live --version X.Y.Z`. The command runs
+  version and commit it with the intended release. The tag's publish workflow runs
+  `uv run python scripts/release_check.py --live --version X.Y.Z` with Azure and publishes
+  only when it passes, so a second full run on your machine is needed only when CI is not
+  green for that commit (`docs/releasing.md`). The command runs
   all-extras sync, offline tests, wizard tests/audit, package validation, and bounded
   live component checks. A passing sanitized `results/release-check.json` must name
   the exact commit and planned version. Rerun after any tracked release change.

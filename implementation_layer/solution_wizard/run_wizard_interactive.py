@@ -37,7 +37,7 @@ Required variables:
 
 Recommended (model selection):
 
-    ANTHROPIC_DEFAULT_SONNET_MODEL=claude-sonnet-5-5
+    ANTHROPIC_DEFAULT_SONNET_MODEL=claude-sonnet-5-6
 
 Optional (timeouts / telemetry):
 
@@ -85,7 +85,7 @@ Run the preflight check to verify credentials before a full session:
     python run_wizard_interactive.py --env-file path/to/.env
 
     # Override the model:
-    python run_wizard_interactive.py --model claude-sonnet-5-5
+    python run_wizard_interactive.py --model claude-sonnet-5-6
 
     # Stop once the session's estimated model cost reaches $5 (default: no limit;
     # the CLI counts the whole session, across your messages, and checks it
@@ -157,7 +157,7 @@ REQUIRED_ENV_VARS = [
     "ANTHROPIC_FOUNDRY_API_KEY",
     "ANTHROPIC_FOUNDRY_RESOURCE",
 ]
-DEFAULT_MODEL = "claude-sonnet-5-5"
+DEFAULT_MODEL = "claude-sonnet-5-6"
 #: Without a .env file the agent gets these names from the shell, besides the
 #: provider names the PoC template lists: the runner's own settings, and the
 #: alternative names gaik accepts that the template mentions only in comments.

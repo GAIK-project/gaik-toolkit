@@ -65,19 +65,25 @@ BuildConfig's GitHub webhook URL (`oc describe bc/<name>`) to the repository.
 
 ## Upload malware check
 
-Every upload is checked before a route uses it (`api/utils/upload_check.py`):
+The shared upload check in `api/utils/upload_check.py` runs before processing.
 
-1. **Type:** its content must match its extension. The report writer, source normalizer and
-   knowledge synthesis routes keep their own type rules instead.
+1. **Type:** by default, the file content must match its extension. Routes with their own
+   type rules, such as the report writer and source normalizer, can skip this step.
 2. **Content:** DOCX, XLSX and XLSM files with macros or ActiveX controls are refused. PDF files
    are refused when they contain JavaScript, launch or import-data actions or rich media, also
    inside compressed object streams (`api/utils/pdf_content.py`). Each PDF is checked in a
    process of its own (`api/utils/pdf_process.py`): at most 20 s and 1 GiB, two at a time.
-3. **Malware:** a ClamAV scan (`api/utils/malware_scan.py`) when `DEMO_MALWARE_SCANNER` is set.
+3. **Malware:** setting `DEMO_MALWARE_SCANNER` enables ClamAV by default.
+   `DEMO_MALWARE_SCAN=off` disables the scan. With `DEMO_MALWARE_SCAN=required`, a missing
+   scanner address or an unavailable scanner causes the check to refuse the upload.
 
-A refused file gets 422. When the scanner is set but does not answer, the upload gets 503 and
-is not used. `GET /health` reports `uploads_scanned`. Without `DEMO_MALWARE_SCANNER`, steps 1
-and 2 still run and the scan is off.
+The check reports 415 for a type mismatch, 422 for rejected content and 503 when a
+required scanner cannot give a verdict. The audio and document pipeline streaming
+routes send these failures as SSE `error` events. Request body limits apply before the
+route runs and can still return an HTTP error.
+
+`GET /health` on the API (`/api/health` through the web app) reports whether scanning
+is enabled in `uploads_scanned`. This flag does not test scanner connectivity.
 
 One-time setup in namespace `gaik`. Applying `scanner.yaml` creates only the scanner's own
 objects:

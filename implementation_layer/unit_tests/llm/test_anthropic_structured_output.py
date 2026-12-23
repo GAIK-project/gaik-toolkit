@@ -169,7 +169,17 @@ def test_other_bad_request_is_not_retried():
     assert len(bodies) == 1
 
 
-@pytest.mark.parametrize("model", ["claude-sonnet-5-5", "claude-opus-5-5"])
+@pytest.mark.parametrize(
+    "model",
+    [
+        "claude-sonnet-5-5",
+        "claude-opus-5-5",
+        "claude-sonnet-5-6",
+        "claude-opus-5-6",
+        "claude-fable-5-2",
+        "claude-mythos-5-2",
+    ],
+)
 def test_models_that_reject_forced_tools_get_auto(model):
     bodies = []
     client = _client(model, [httpx.Response(200, json=_message(_tool_use(ANSWER)))], bodies)
@@ -185,6 +195,15 @@ def test_truncated_tool_input_names_the_limit():
     client = _client("claude-sonnet-5", [httpx.Response(200, json=cut)], bodies)
 
     with pytest.raises(ValueError, match="ANTHROPIC_MAX_TOKENS"):
+        _ask(client)
+
+
+def test_output_that_never_matched_the_schema_is_an_error():
+    # Even an input Pydantic would accept is not used: Claude did not finish it.
+    failed = _message(_tool_use(ANSWER), stop_reason="schema_enforcement_failed")
+    client = _client("claude-sonnet-5-6", [httpx.Response(200, json=failed)], [])
+
+    with pytest.raises(ValueError, match="matching the schema of 'Curation'"):
         _ask(client)
 
 

@@ -56,7 +56,7 @@ client = create_openai_client(config)
 }
 ```
 
-Models chosen explicitly (`gpt-5.4`, `gpt-4o` …) keep working; only the default moved.
+Models chosen explicitly (`gpt-5.4`, `gpt-6-sol` …) keep working; only the default moved.
 
 ---
 
@@ -83,7 +83,7 @@ passed without environment variables. A missing required field raises `ValueErro
 ```python
 # google: {"provider": "google", "api_key": str, "model": "gemini-2.5-flash",
 #          "embedding_model": "gemini-embedding-001"}
-# anthropic: {"provider": "anthropic", "api_key": str, "model": "claude-sonnet-5-5",
+# anthropic: {"provider": "anthropic", "api_key": str, "model": "claude-sonnet-5-6",
 #             "max_tokens": 16000}
 # azure: {"provider": "azure", "use_azure": True, "api_key": str,
 #         "azure_endpoint": str, "api_version": str, "model": "gpt-6-luna",
@@ -112,7 +112,7 @@ passed without environment variables. A missing required field raises `ValueErro
 | Method | Purpose |
 |--------|---------|
 | `chat(messages, **kwargs)` | Single chat completion. Returns `ChatResponse(text, model, provider, raw, usage)`. |
-| `chat_parsed(messages, response_format, **kwargs)` | Pydantic structured output. OpenAI uses `beta.chat.completions.parse()`, Anthropic uses forced tool_use, Google uses `response_json_schema`. |
+| `chat_parsed(messages, response_format, **kwargs)` | Pydantic structured output. OpenAI uses `beta.chat.completions.parse()`, Anthropic uses one tool (forced, or asked for in the system prompt on the models that refuse a forced tool, Claude 5.5 and 5.6 among them), Google uses `response_json_schema`. |
 | `chat_stream(messages, **kwargs)` | `Iterator[str]` of text deltas, normalized across providers. |
 | `embed(texts, **kwargs)` | Batch embeddings. Anthropic raises `NotImplementedError` (Voyage AI is recommended). |
 
@@ -516,11 +516,12 @@ result.save("output/")
 
 ### Transcription Models
 
-`transcription_model` accepts: `"whisper"`, `"whisper-1"`, `"gpt-4o-transcribe"`, `"whisper_local"`.
+`transcription_model` accepts: `"whisper"`, `"whisper-1"`, `"gpt-4o-transcribe"`, `"gpt-transcribe"`, `"gemini-4-hydrogen"`, `"whisper_local"`.
 
 - Not provided: uses the model from `api_config` (default `gpt-4o-transcribe` for both Azure and OpenAI)
 - `"whisper"` / `"whisper-1"`: Azure resolves to the configured deployment (typically `whisper`), OpenAI uses `whisper-1` (plain `whisper` is not a valid OpenAI model id)
-- `"gpt-4o-transcribe"`: both Azure/OpenAI use `gpt-4o-transcribe`
+- `"gpt-4o-transcribe"`, `"gpt-transcribe"`: both Azure/OpenAI use that name
+- `"gemini-4-hydrogen"`: needs a `vertex` or `google` config; `default_prompt` and `custom_context` are instructions, added to the built-in ones
 - `"whisper_local"`: routes to local Whisper server via `local_api_base`/`local_api_key`
 
 ### Local Whisper (`whisper_local`)

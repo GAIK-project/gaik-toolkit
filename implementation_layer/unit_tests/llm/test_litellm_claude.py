@@ -247,13 +247,16 @@ def test_another_bad_request_is_not_retried(monkeypatch):
 
 
 @pytest.mark.parametrize(
+    "model", ["claude-opus-5-5", "claude-opus-5-6", "claude-sonnet-5-6", "claude-fable-5-2"]
+)
+@pytest.mark.parametrize(
     ("service", "url"),
     [
         ("anthropic", "https://api.anthropic.com/v1/messages"),
         ("azure_ai", "https://res1.services.ai.azure.com/anthropic/v1/messages"),
     ],
 )
-def test_the_request_litellm_sends_claude(monkeypatch, service, url):
+def test_the_request_litellm_sends_claude(monkeypatch, service, url, model):
     """Through LiteLLM's own request building, with the HTTP call stubbed."""
     from litellm.llms.custom_httpx.http_handler import HTTPHandler
 
@@ -289,19 +292,19 @@ def test_the_request_litellm_sends_claude(monkeypatch, service, url):
     base = {"base_url": "https://res1.services.ai.azure.com"} if service == "azure_ai" else {}
     system = [{"role": "system", "content": "Be brief."}, *USER]
 
-    result = claude(service=service, api_key="k", max_retries=0, **base).chat_parsed(
+    result = claude(model, service, api_key="k", max_retries=0, **base).chat_parsed(
         system, response_format=Verdict, reasoning_effort="low", temperature=0
     )
 
     assert result.label == "y"
     assert sent["url"] == url
     body = sent["body"]
-    assert body["model"] == "claude-opus-5-5"
+    assert body["model"] == model
     assert body["max_tokens"] == 16000
     assert body["output_config"] == {"effort": "low"}
     assert "thinking" not in body and "temperature" not in body
     assert "output_format" not in body
-    # Opus 5.5 refuses a forced tool: it is offered and asked for in the system prompt.
+    # These models refuse a forced tool: it is offered and asked for in the system prompt.
     assert body["tool_choice"] == {"type": "auto"}
     assert [part["text"] for part in body["system"]] == [
         "Be brief.",
@@ -310,6 +313,41 @@ def test_the_request_litellm_sends_claude(monkeypatch, service, url):
     (tool,) = body["tools"]
     assert tool["name"] == "Verdict" and tool["strict"] is True
     assert "maxLength" not in tool["input_schema"]["properties"]["reasoning"]
+
+
+def test_an_answer_that_never_matched_the_schema_is_an_error(monkeypatch):
+    """Claude 5.6's own stop reason, through LiteLLM's real response mapping. Every
+    field here is optional, so Pydantic alone would accept the unfinished input."""
+    from litellm.llms.custom_httpx.http_handler import HTTPHandler
+    from pydantic import BaseModel
+
+    class Notes(BaseModel):
+        summary: str | None = None
+        items: list[str] = []
+
+    def answer(stop_reason):
+        body = {
+            "id": "m",
+            "type": "message",
+            "role": "assistant",
+            "model": "claude-sonnet-5-6",
+            "content": [{"type": "tool_use", "id": "t1", "name": "Notes", "input": {}}],
+            "stop_reason": stop_reason,
+            "usage": {"input_tokens": 3, "output_tokens": 2},
+        }
+        return lambda self, url, **kwargs: httpx.Response(
+            200, json=body, request=httpx.Request("POST", url)
+        )
+
+    monkeypatch.setenv("LITELLM_LOCAL_MODEL_COST_MAP", "True")
+    provider = claude("claude-sonnet-5-6", api_key="k", max_retries=0)
+
+    monkeypatch.setattr(HTTPHandler, "post", answer("tool_use"))
+    assert provider.chat_parsed(USER, response_format=Notes) == Notes()
+
+    monkeypatch.setattr(HTTPHandler, "post", answer("schema_enforcement_failed"))
+    with pytest.raises(ValueError, match="could not produce output matching the schema"):
+        provider.chat_parsed(USER, response_format=Notes)
 
 
 # --- Images -------------------------------------------------------------------

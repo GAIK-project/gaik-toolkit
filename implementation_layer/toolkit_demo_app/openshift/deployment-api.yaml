@@ -64,6 +64,20 @@ spec:
                   name: gaik-demo-api-keys
                   key: DOCLING_API_PASSWORD
                   optional: true
+            # GAIK's Finnish dialect model on the HH server, the Transcriber page's
+            # "Finnish dialects" choice (api/utils/model_allow_list.py).
+            - name: LOCAL_DIALECT_TRANSCRIBER_API_BASE
+              valueFrom:
+                secretKeyRef:
+                  name: gaik-demo-api-keys
+                  key: LOCAL_DIALECT_TRANSCRIBER_API_BASE
+                  optional: true
+            - name: LOCAL_DIALECT_TRANSCRIBER_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: gaik-demo-api-keys
+                  key: LOCAL_DIALECT_TRANSCRIBER_API_KEY
+                  optional: true
             # The first Solution Wizard in the browser: its Claude Agent SDK session
             # runs on Azure Foundry (routers/solution_wizard.py).
             - name: CLAUDE_CODE_USE_FOUNDRY

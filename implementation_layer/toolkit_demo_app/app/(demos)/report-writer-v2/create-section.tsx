@@ -42,6 +42,7 @@ import { ReportResults } from "./components/report-results";
 import { SettingsForm } from "./components/settings-form";
 import { SourceList } from "./components/source-list";
 import { StageStepper } from "./components/stage-stepper";
+import { WebSearchSource } from "./components/web-search-source";
 import type { useReportWriter } from "./use-report-writer";
 
 type ReportWriter = ReturnType<typeof useReportWriter>;
@@ -71,6 +72,9 @@ export function ReportWriterCreateSection({ rw }: { rw: ReportWriter }) {
     setInstructions,
     precedenceNote,
     sources,
+    webSearch,
+    setWebSearch,
+    webSettings,
     setSources,
     sample,
     setSample,
@@ -139,7 +143,7 @@ export function ReportWriterCreateSection({ rw }: { rw: ReportWriter }) {
                   onClick={() =>
                     loadExample(examples.find((e) => e.id === exampleId)!)
                   }
-                  disabled={busy || loadingExample || !exampleId}
+                  disabled={busy || !exampleId}
                 >
                   {loadingExample ? (
                     <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />
@@ -293,6 +297,14 @@ export function ReportWriterCreateSection({ rw }: { rw: ReportWriter }) {
                 onSampleChange={setSample}
                 disabled={busy}
               />
+              <div className="mt-4">
+                <WebSearchSource
+                  web={webSearch}
+                  onWebChange={setWebSearch}
+                  settings={webSettings}
+                  disabled={busy}
+                />
+              </div>
             </CardContent>
           </Card>
         </div>
@@ -389,8 +401,20 @@ export function ReportWriterCreateSection({ rw }: { rw: ReportWriter }) {
               sections, not the writing order.
             </p>
 
+            {rw.proofreads && (
+              <p>
+                <strong>Stage 4: Proofread (optional).</strong> Enable it in the
+                stepper to run a final pass over the assembled report with
+                editable instructions. It checks Markdown formatting, typos and
+                cross-section coherence using surgical search-and-replace edits
+                only (never full rewrites), keeps section files and{" "}
+                <code>report.docx</code> in sync and records every edit in{" "}
+                <code>proofread_log.json</code>.
+              </p>
+            )}
+
             <p>
-              <strong>Running.</strong> <em>Run all</em> does the three stages
+              <strong>Running.</strong> <em>Run all</em> does the enabled stages
               in turn. You can also run one stage at a time once its inputs
               exist, and cancel a run. Progress and the token usage of each
               stage are shown as it goes.
@@ -480,6 +504,9 @@ export function ReportWriterCreateSection({ rw }: { rw: ReportWriter }) {
               ready={rw.ready}
               progress={rw.progress}
               error={rw.error}
+              proofread={rw.proofread}
+              proofreads={rw.proofreads}
+              onProofreadChange={rw.setProofread}
               onRun={rw.run}
               onStop={rw.stop}
               stacked

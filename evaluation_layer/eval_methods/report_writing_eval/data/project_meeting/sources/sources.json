@@ -1,0 +1,37 @@
+[
+  {
+    "id": "01_meeting_recording",
+    "file": "meeting_recording.mp3",
+    "source_class": "primary",
+    "source_type": "audio",
+    "tool": "Transcriber"
+  },
+  {
+    "id": "02_notes",
+    "file": "notes.txt",
+    "source_class": "primary",
+    "source_type": "text",
+    "tool": "text"
+  },
+  {
+    "id": "03_deployment-freeze-policy",
+    "file": "deployment-freeze-policy.pdf",
+    "source_class": "secondary",
+    "source_type": "pdf",
+    "tool": "PyMuPDFParser"
+  },
+  {
+    "id": "04_project-budget",
+    "file": "project-budget.xlsx",
+    "source_class": "secondary",
+    "source_type": "spreadsheet",
+    "tool": "SpreadsheetParser"
+  },
+  {
+    "id": "05_sketch",
+    "file": "sketch.png",
+    "source_class": "secondary",
+    "source_type": "image",
+    "tool": "VisionParser"
+  }
+]

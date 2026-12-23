@@ -1,7 +1,8 @@
 """Anthropic Claude adapter (direct API and Foundry).
 
 Pydantic structured output is implemented with Anthropic's tool-use mechanism:
-the schema is offered as a single forced, strict tool, and the tool input is
+the schema is offered as a single strict tool, forced on the models that accept
+that and asked for in the system prompt on the others, and the tool input is
 validated back through Pydantic.
 """
 
@@ -286,6 +287,12 @@ class AnthropicProvider:
             raise ValueError(
                 f"Anthropic response for '{tool_name}' was cut off at "
                 f"max_tokens={params['max_tokens']}; raise max_tokens or ANTHROPIC_MAX_TOKENS."
+            )
+        if getattr(response, "stop_reason", None) == "schema_enforcement_failed":
+            # Claude 5.6 and later: a 200 whose tool input is missing or unfinished.
+            raise ValueError(
+                f"Claude could not produce output matching the schema of '{tool_name}'; "
+                "allow null for values the source may lack, or raise max_tokens."
             )
         for block in response.content:
             if getattr(block, "type", None) == "tool_use" and block.name == tool_name:

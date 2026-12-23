@@ -34,6 +34,20 @@ import {
 } from "../report-writer/components/section-editor";
 import { downloadBlob } from "./components/artifact-browser";
 import type { SampleRow, SourceRow } from "./components/source-list";
+import {
+  DEFAULT_PROOFREAD_FORM,
+  proofreadProblem,
+  type ProofreadForm,
+} from "@/lib/report-writer/proofread";
+import {
+  EMPTY_WEB_SEARCH,
+  webSearchFromExample,
+  webSearchPayload,
+  webSearchProblem,
+  type ExampleWebResearch,
+  type WebResearchSettings,
+  type WebSearchForm,
+} from "@/lib/report-writer/web-research";
 
 export interface ExampleFile {
   name: string;
@@ -47,6 +61,8 @@ export interface ExampleInfo {
   description: string;
   files?: ExampleFile[];
   sample_report?: { name: string; size: number } | null;
+  /** The example's web search, filled into the form when the example loads. */
+  web_research?: ExampleWebResearch | null;
 }
 
 interface StageResult {
@@ -62,6 +78,7 @@ export const STAGE_LABELS: Record<Stage, string> = {
   normalize: "1. Normalize",
   curate: "2. Curate",
   synthesize: "3. Synthesize",
+  proofread: "4. Proofread",
   rebuild: "Rebuild report",
 };
 
@@ -136,6 +153,15 @@ export function useReportWriter() {
   const [settings, setSettings] = useState(DEFAULT_SETTINGS);
   const [sources, setSources] = useState<SourceRow[]>([]);
   const [sample, setSample] = useState<SampleRow | null>(null);
+  const [webSearch, setWebSearch] = useState<WebSearchForm>(EMPTY_WEB_SEARCH);
+  const [webSettings, setWebSettings] = useState<WebResearchSettings | null>(
+    null,
+  );
+  const [proofread, setProofread] = useState<ProofreadForm>(
+    DEFAULT_PROOFREAD_FORM,
+  );
+  /** Whether the API's gaik has the proofread stage; false until the API says. */
+  const [proofreads, setProofreads] = useState(false);
   const specInputRef = useRef<HTMLInputElement>(null);
 
   // Workspace
@@ -158,6 +184,10 @@ export function useReportWriter() {
   useEffect(() => () => abortRef.current?.abort(), []);
 
   useEffect(() => {
+    fetch(`${API}/web-research`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then(setWebSettings)
+      .catch(() => setWebSettings(null));
     getOk(`${API}/examples`)
       .then((r) => r.json())
       .then((data) => {
@@ -166,16 +196,9 @@ export function useReportWriter() {
         setExamples(data.examples);
         if (typeof data.supports?.source_precedence === "boolean")
           setTakesPrecedence(data.supports.source_precedence);
-        // ?example=<id> opens an example, e.g. from the Construction Report Writing use case.
-        const id = new URLSearchParams(window.location.search).get("example");
-        if (!id) return;
-        const ex = (data.examples as ExampleInfo[]).find((e) => e.id === id);
-        if (!ex) throw new Error(`Unknown example "${id}" in the URL.`);
-        setExampleId(id);
-        return loadExample(ex);
+        setProofreads(data.supports?.proofread === true);
       })
       .catch((e) => toast.error(`Loading examples failed: ${message(e)}`));
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once on mount; the URL example loads once
   }, []);
 
   // -- Spec --
@@ -284,6 +307,8 @@ export function useReportWriter() {
     setSettings(DEFAULT_SETTINGS);
     setSources([]);
     setSample(null);
+    setWebSearch(EMPTY_WEB_SEARCH);
+    setProofread(DEFAULT_PROOFREAD_FORM);
     resetWorkspace();
   }
 
@@ -297,6 +322,7 @@ export function useReportWriter() {
       }))
     )
       return;
+    setExampleId(ex.id);
     setLoadingExample(true);
     try {
       const base = `${API}/examples/${encodeURIComponent(ex.id)}`;
@@ -313,6 +339,7 @@ export function useReportWriter() {
         }),
       );
       applySpec(spec, Object.fromEntries(files.map((f) => [f.name, f])));
+      setWebSearch(webSearchFromExample(ex.web_research));
       resetWorkspace();
       setLoadedExampleId(ex.id);
       toast.success(`Example loaded: ${ex.title}`);
@@ -337,6 +364,8 @@ export function useReportWriter() {
         rows.filter((r) => r.file).map((r) => [r.name, r.file as File]),
       );
       applySpec(spec, have);
+      // A report spec does not carry the previous report's search instructions or consent.
+      setWebSearch(EMPTY_WEB_SEARCH);
       toast.success("Spec loaded. Add any source files marked missing.");
       // Before Run: on this API the spec's precedence does not decide conflicts.
       const notice = precedenceNotice(spec.source_precedence, takesPrecedence);
@@ -373,9 +402,20 @@ export function useReportWriter() {
       sources.length > 0 &&
       sources.every((r) => r.file) &&
       (!sample || sample.file !== null) &&
-      sections.length > 0,
+      sections.length > 0 &&
+      (!webSearch.on ||
+        (webSettings?.enabled === true &&
+          webSearchProblem(
+            webSearch.domains,
+            webSearch.instructions,
+            webSettings.allowed_domains,
+          ) === null)),
     curate: stageReady("curate", artifacts, hasSample),
     synthesize: stageReady("synthesize", artifacts, hasSample),
+    proofread:
+      proofreads &&
+      stageReady("proofread", artifacts, hasSample) &&
+      proofreadProblem(proofread.instructions) === null,
     rebuild: stageReady("rebuild", artifacts, hasSample),
   };
   const paths = [...Object.keys(artifacts), ...(docx ? [DOCX_PATH] : [])];
@@ -401,6 +441,11 @@ export function useReportWriter() {
         for (const r of sources.filter((r) => r.sourceClass === sourceClass))
           form.append("files", r.file!, r.name);
       if (sample) form.append("sample_report", sample.file!, sample.name);
+      const web = webSearchPayload(webSearch);
+      if (web) form.append("web_research", web);
+    }
+    if (stage === "proofread" && proofread.instructions.trim()) {
+      form.append("proofread_instructions", proofread.instructions.trim());
     }
 
     const response = await apiFetch(`${API}/run`, {
@@ -428,7 +473,8 @@ export function useReportWriter() {
       if (result.stage !== stage)
         throw new Error(`Expected a ${stage} result, got "${result.stage}".`);
       next = parseArtifacts(result.artifacts);
-      const builds = stage === "synthesize" || stage === "rebuild";
+      const builds =
+        stage === "synthesize" || stage === "proofread" || stage === "rebuild";
       if (builds && settings.docx && typeof result.docx_b64 !== "string")
         throw new Error(`The ${stage} result has no report.docx.`);
       if (!result.usage || typeof result.usage !== "object")
@@ -474,7 +520,11 @@ export function useReportWriter() {
       for (const stage of stages)
         ws = await runStage(stage, ws, controller.signal);
       setFinishedRuns((count) => count + 1);
-      if (stages.includes("synthesize") || stages.includes("rebuild"))
+      if (
+        stages.includes("synthesize") ||
+        stages.includes("proofread") ||
+        stages.includes("rebuild")
+      )
         toast.success("Report ready");
     } catch (e) {
       if (
@@ -509,7 +559,7 @@ export function useReportWriter() {
     toast.success(`Saved ${path}`);
   }
 
-  const busy = running !== null;
+  const busy = loadingExample || running !== null;
 
   return {
     // spec
@@ -540,6 +590,13 @@ export function useReportWriter() {
     setSources,
     sample,
     setSample,
+    webSearch,
+    setWebSearch,
+    webSettings,
+    proofread,
+    setProofread,
+    /** The API's gaik has the proofread stage (Stage 4 is hidden without it). */
+    proofreads,
     specInputRef,
     // workspace
     artifacts,

@@ -3,6 +3,7 @@
   "pages": [
     "software-components",
     "source-tracing",
+    "web-research",
     "hybrid-search",
     "multi-provider-llm",
     "software-modules",

@@ -101,7 +101,7 @@ test("only GPT-6 models on OpenAI or Azure take a reasoning effort", () => {
       expect(takesReasoningEffort(provider, model)).toBe(true);
   expect(takesReasoningEffort("openai", "gpt-5.6-terra")).toBe(false);
   expect(takesReasoningEffort("azure", "my-deployment")).toBe(false);
-  expect(takesReasoningEffort("anthropic_foundry", "claude-sonnet-5-5")).toBe(
+  expect(takesReasoningEffort("anthropic_foundry", "claude-sonnet-5-6")).toBe(
     false,
   );
   expect(takesReasoningEffort("vertex", "gemini-3.8-flash")).toBe(false);
@@ -118,7 +118,7 @@ test("an effort is low, medium or high, and nothing else", () => {
 
 test("a request carries the picked effort only for a model that takes it", () => {
   const gpt = { provider: "azure", model: "gpt-6.2-sol" };
-  const claude = { provider: "anthropic_foundry", model: "claude-sonnet-5-5" };
+  const claude = { provider: "anthropic_foundry", model: "claude-sonnet-5-6" };
   expect(reasoningEffortFor("high", gpt)).toBe("high");
   expect(reasoningEffortFor(null, gpt)).toBeNull();
   expect(reasoningEffortFor("high", claude)).toBeNull();

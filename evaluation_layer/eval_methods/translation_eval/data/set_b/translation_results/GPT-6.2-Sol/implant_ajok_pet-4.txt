@@ -1,0 +1,19 @@
+Light, easy to use. In a moment you’ll see the software, which is developing fast. One thing worth noting is that we have three different tip sizes for the scanner. There’s a small tip for pediatric patients and patients who gag easily. Then, if there are missing teeth, there’s a tip that’s even bigger than the standard one, which makes scanning quicker and easier.
+
+For working with labs, there’s the free Dexi CS Connect service. All you need is the lab’s email address, and you can link any lab so it can receive these scans. The lab doesn’t have to commit to using any particular software. There’s an inbox where your scans show up.
+
+And it’s web-based, so you can basically use it on any device, anywhere, to keep track of the cases you’ve sent in and talk to the lab about them. And to save you having to think about it, once you’ve sent the scans, the lab decides what format it needs for whichever software it’s using. So you don’t have to ask the lab what format it needs the file in.
+
+Right, so the wireless version works with a WiFi adapter that you plug into the computer, and the scanner itself runs on a battery.
+
+The scanner runs for an hour on a single charge. The charging dock, of course, has to be plugged into an outlet to charge the device. But every time you put the scanner upright in the dock after a patient, it charges the battery between patients. So in practice, you can keep using the same battery until its charge capacity drops, and then you can swap it for another one.
+
+So the scanner connects wirelessly on its own once it’s been paired with the computer. You add the patient to this list. And there’s actually a new feature coming on the 15th of this month: as in other scanning programs, you’ll be able to fill out the patient information form before scanning, specifying which tooth and what indication you’re working on.
+
+But since we want scanning to be just scanning for you, without having to commit to any system, you can go straight to the scan step. You don’t have to tell the system in advance what you’re doing. You probably, or hopefully, know what’s going in the patient’s mouth anyway.
+
+There we go. The software is straightforward, similar to the others. At the top there’s a menu that takes you through it step by step. Down at the bottom left you’ve got the upper arch, the lower arch, and the bite. You can add indications using the plus sign here, and it clearly explains what each one means. In this case, we’ll select the implant workflow. The first time you use it, it walks you through what to capture in each folder.
+
+Same, same idea. Basically, you scan the whole arch with the healing abutment in place into this first folder. Then comes the emergence profile: you take the healing abutment out and scan just the gum tissue at that site. Then you put in the scan body and scan just that area once more with it in place. But if you want to speed things up, you can take the healing abutment out right away and scan the whole thing, including the emergence profile, into the first folder.
+
+Now we’ve got an implant in the upper jaw. I’ll pick up the scanner, and there are two buttons.

@@ -430,7 +430,7 @@ Curation fidelity is measured by **quote accuracy** (each quote appears verbatim
 
 ### Report Evaluation
 
-The finished report is scored 0–10 by an LLM judge that looks for factual errors, missing sections, missing required elements and clarity issues. For this use case, the report is also checked against the expected behaviours of the example case and compared with the single-call baseline.
+The finished report is checked against its sources on six criteria: faithfulness, coverage, template adherence (when there is a template), instructions, citations and clarity. Each is scored 0–10, and a report that contradicts a critical fact or lacks a required section needs correction. For this use case, the report is also checked against the expected behaviours of the example case and compared with the single-call baseline.
 
 > 📊 **Report writing evaluation methods:** [`evaluation_layer/eval_methods/report_writing_eval/`](https://github.com/GAIK-project/gaik-toolkit/tree/main/evaluation_layer/eval_methods/report_writing_eval)
 

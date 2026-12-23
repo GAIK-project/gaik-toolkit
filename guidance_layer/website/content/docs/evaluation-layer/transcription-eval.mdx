@@ -64,6 +64,38 @@ We evaluated multiple transcription models on Finnish dental webinar audio conta
 - **Best for Production**: WhisperX (large-v3) and gpt-4o-transcribe offer the best balance of accuracy and reliability
 - **Cost-Optimized**: WhisperX (small) with enhancement provides acceptable quality at lower computational cost
 
+### Evaluation on New Data
+
+The enhancement results above were measured on the same data that the error analysis was done on, so the enhancement rules had been informed by the very transcripts they were scored against. A second round tests the same rules on new data that played no part in that analysis, which shows how well they carry over to unseen recordings.
+
+The new data is 10 Finnish dental lecture recordings (3.5–5 minutes each, about 40 minutes in total). The reference transcripts were drafted with a Finnish Whisper model (`Finnish-NLP/whisper-large-finnish-v3-ct2`) and then corrected by dental students. Because the recordings differ, these numbers are not comparable with the table above.
+
+**Raw transcription**
+
+| Model | WER | CER | Spelling | Substitution | Deletion | Insertion |
+|------|-----|-----|----------|--------------|----------|-----------|
+| whisper_local (`whisper-large-finnish-v3-ct2`) | **14.39%** | 5.22% | 4.54% | 8.23% | 2.25% | 3.91% |
+| gpt-4o-transcribe | 20.98% | 7.86% | 5.92% | 12.70% | 3.79% | 4.49% |
+| whisper (cloud) | 22.50% | 8.35% | 6.55% | 13.40% | 4.33% | 4.77% |
+
+**After enhancement** (two-pass enhancement run with `gpt-6.2-sol`, original → enhanced)
+
+| Error rate | whisper_local | gpt-4o-transcribe |
+|------|------|------|
+| WER | 14.39% → 13.66% | 20.98% → 19.13% |
+| Spelling | 4.54% → 4.02% | 5.92% → 5.19% |
+| Substitution | 8.23% → 7.81% | 12.70% → 11.18% |
+| Deletion | 2.25% → 2.48% | 3.79% → 3.65% |
+| Insertion | 3.91% → 3.37% | 4.49% → 4.30% |
+
+**What we observed**
+
+- **Enhancement carries over**: WER falls on unseen recordings too, by 0.7 points for `whisper_local` and 1.9 points for gpt-4o-transcribe
+- **Cloud models**: They trail `whisper_local` mostly through wrong words, and they also drop more words (about 4% against 2.25%). A skipped clinical term cannot be recovered later
+- **Spoken forms**: The references keep colloquial forms such as *ootte* and *haluutte*, while all three models wrote the standard *olette* and *haluatte*. These count as errors, so normalising both forms before scoring would separate them from errors in clinical content
+- **Spelling variants**: One term appears in several spellings (*zirkonia*, *zirconia*, *tsirkonia*). Mapping accepted variants before scoring avoids penalising differences that do not change the meaning
+- **Domain terms**: Brand names and file formats remain weak points. The cloud `whisper` model missed *STL-muodossa*, and enhancement corrected *Nobel Bioker* to *Nobel Biocare*. A domain glossary in the transcription and enhancement prompts is worth testing
+
 ---
 
 ## Error Classification

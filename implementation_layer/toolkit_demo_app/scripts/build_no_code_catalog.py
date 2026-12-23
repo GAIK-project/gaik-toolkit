@@ -55,7 +55,8 @@ SKILL_SKIP = KIT_SKIP | {
 
 def _read_bytes(path: Path) -> bytes:
     data = path.read_bytes()
-    if path.suffix.lower() in TEXT_SUFFIXES:
+    # A dotfile such as .gitignore has no suffix, but Git checks it out with CRLF on Windows too.
+    if path.suffix.lower() in TEXT_SUFFIXES or path.name == ".gitignore":
         data = data.replace(b"\r\n", b"\n")
     return data
 

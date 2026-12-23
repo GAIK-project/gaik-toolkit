@@ -4,11 +4,7 @@
 #
 # The signatures are downloaded at build time as well, so a new pod can scan as
 # soon as clamd has loaded them, even before its first update gets through.
-FROM debian:bookworm-slim
-
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends clamav clamav-daemon clamav-freshclam ca-certificates \
-    && rm -rf /var/lib/apt/lists/*
+FROM docker.io/clamav/clamav:1.4.7_base@sha256:03622a4d335acc823d7775bb823267e5a9f2373f6f22a2e5c5d467b01a542a0a
 
 COPY clamd.conf freshclam.conf /etc/clamav/
 COPY entrypoint.sh /usr/local/bin/scanner-entrypoint

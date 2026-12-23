@@ -398,6 +398,14 @@ class LiteLLMProvider:
         call = next((c for c in calls if c.function.name == name), None)
         if call is None:
             raise ValueError(f"Claude did not answer with '{name}'.")
+        if getattr(choice, "finish_reason", None) == "stop":
+            # A finished tool call ends in "tool_calls". LiteLLM has no name for Claude
+            # 5.6's `schema_enforcement_failed` (a 200 with an unfinished tool input)
+            # and reports it as "stop".
+            raise ValueError(
+                f"Claude could not produce output matching the schema of '{name}'; "
+                "allow null for values the source may lack, or raise max_tokens."
+            )
         data = json.loads(call.function.arguments or "{}")
         try:
             return response_format.model_validate(data)

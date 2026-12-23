@@ -127,8 +127,8 @@ _DEFAULT_MODELS = (
     ("gpt", "gpt-6.2-sol"),
     ("gpt", "gpt-6.2-astra"),
     ("claude", "claude-haiku-5-5"),
-    ("claude", "claude-sonnet-5-5"),
-    ("claude", "claude-opus-5-5"),
+    ("claude", "claude-sonnet-5-6"),
+    ("claude", "claude-opus-5-6"),
     # Gemini runs in Vertex AI's `eu` multi-region only: the data stays in the EU, and
     # no single EU region serves these models. Gemini 3.8 Flash is left out: there it
     # answered nearly every call with 429 RESOURCE_EXHAUSTED on 2026-12-02
@@ -218,6 +218,11 @@ def _has_credentials(provider: str) -> bool:
         "google": bool(env("GOOGLE_API_KEY") or env("GEMINI_API_KEY")),
         "aitta": bool(_aitta_token()),
     }.get(provider, False)
+
+
+def gemini_provider() -> str | None:
+    """The provider whose server credentials run Gemini, Vertex AI first, or None."""
+    return next((p for p in _FAMILIES["gemini"] if _has_credentials(p)), None)
 
 
 def _server_default() -> tuple[str, str] | None:

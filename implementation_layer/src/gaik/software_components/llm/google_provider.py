@@ -419,6 +419,44 @@ class GoogleProvider:
             usage=usage,
         )
 
+    def transcribe(
+        self, audio: bytes, *, mime_type: str, instruction: str, **kwargs: Any
+    ) -> ChatResponse:
+        """The model's answer to ``instruction`` about a recording sent with the request.
+
+        Location, retries, usage and the blocked-reply check are those of ``chat``. The
+        response is not recorded on a trace span: the component that calls this opens the
+        span and records it, as for every speech-to-text model.
+        """
+        model = kwargs.pop("model", self.model)
+        contents = [
+            genai_types.Content(
+                role="user",
+                parts=[
+                    genai_types.Part.from_text(text=instruction),
+                    genai_types.Part.from_bytes(data=audio, mime_type=mime_type),
+                ],
+            )
+        ]
+        request_config = self._config_for(None, kwargs or None)
+        record_request(request_config.model_dump(exclude_none=True))
+        response = self._in_location(
+            lambda client: client.models.generate_content(
+                model=model, contents=contents, config=request_config
+            ),
+            model,
+        )
+        usage = _usage(response)
+        self.usage.add(usage)
+        check_google_response(response, provider=self.provider, model=model)
+        return ChatResponse(
+            text=response.text or "",
+            model=model,
+            provider=self.provider,
+            raw=response,
+            usage=usage,
+        )
+
     @staticmethod
     def _gemini_schema(model_cls: type[BaseModel]) -> dict[str, Any]:
         """Convert a Pydantic model to a Gemini-compatible JSON schema (``gemini_schema``)."""

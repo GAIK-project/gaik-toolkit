@@ -786,15 +786,20 @@ def _transcription_problems(poc_dir: str) -> list[str]:
     ]
 
 
-def _imports(tree: ast.AST) -> list[tuple[str, int]]:
+def _imports(
+    tree: ast.AST,
+    caught_by: tuple[str, ...] = ("ImportError", "ModuleNotFoundError", "Exception", "bare"),
+) -> list[tuple[str, int]]:
     """Every (module, line) the entrypoint imports, leaving out imports guarded by
-    a ``try`` that catches ImportError: those are optional by the author's intent."""
+    a ``try`` that catches ImportError: those are optional by the author's intent.
+
+    ``caught_by``: the handlers that count as a guard ("bare" is ``except:``)."""
     found: list[tuple[str, int]] = []
 
     def guarded(node: ast.Try) -> bool:
         for handler in node.handlers:
             names = ast.dump(handler.type) if handler.type is not None else "bare"
-            if any(n in names for n in ("ImportError", "ModuleNotFoundError", "Exception", "bare")):
+            if any(n in names for n in caught_by):
                 return True
         return False
 
@@ -897,7 +902,26 @@ _RUN_TIME_DEPENDENCIES = (
         "docling",
         "rag-parser-docling",
     ),
+    # These two fail on import, with gaik's own message. find_spec finds the
+    # module without running it, so the import check above lets them through.
+    (
+        "gaik.software_components.web_research",
+        ("WebResearcher",),
+        "trafilatura",
+        "web-research",
+    ),
+    (
+        "gaik.software_components.web_scraper",
+        ("WebScraper",),
+        "trafilatura",
+        "web-scraper",
+    ),
 )
+
+#: The gaik extras in _RUN_TIME_DEPENDENCIES whose part fails on import, so a
+#: ``try`` around the import does catch it. gaik raises a plain ImportError there,
+#: which ``except ModuleNotFoundError`` lets through.
+_FAILS_ON_IMPORT = frozenset({"web-research", "web-scraper"})
 
 
 def _rag_workflow_reads_text_only(tree: ast.AST) -> bool:
@@ -936,6 +960,7 @@ def _run_time_dependency_problems(tree: ast.AST) -> list[str]:
     """
     problems: list[str] = []
     reported: set[str] = set()
+    unguarded = set(_imports(tree, caught_by=("ImportError", "Exception", "bare")))
     text_only_rag = _rag_workflow_reads_text_only(tree)
     for node in ast.walk(tree):
         if isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
@@ -950,8 +975,15 @@ def _run_time_dependency_problems(tree: ast.AST) -> list[str]:
             for prefix, classes, needed, extra in _RUN_TIME_DEPENDENCIES:
                 part = name if name in classes else prefix.rsplit(".", 1)[-1]
                 uses = module == prefix or module.startswith(prefix + ".") or name in classes
+                if extra in _FAILS_ON_IMPORT:
+                    # Also ``from gaik.software_components import web_research``.
+                    uses = uses or f"{module}.{name}" == prefix
                 if not uses or part in reported or _resolvable(needed):
                     continue
+                if extra in _FAILS_ON_IMPORT:
+                    part = classes[0]
+                    if part in reported or (module, node.lineno) not in unguarded:
+                        continue
                 if part in ("RAGWorkflow", "RAG_workflow"):
                     if text_only_rag:
                         continue
@@ -959,6 +991,11 @@ def _run_time_dependency_problems(tree: ast.AST) -> list[str]:
                         'pass parser="text" to RAGWorkflow (it then reads the '
                         "documents' text layer), or build the pipeline from components "
                         "the image has (for example PyMuPDFParser with the RAG components)"
+                    )
+                elif extra in _FAILS_ON_IMPORT:
+                    way_out = (
+                        "reach the web through an external service with a fallback "
+                        "(technical_spec.external_services), which the run then uses"
                     )
                 else:
                     way_out = (

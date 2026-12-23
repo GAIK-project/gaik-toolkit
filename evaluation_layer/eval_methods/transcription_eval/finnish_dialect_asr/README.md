@@ -2,7 +2,7 @@
 
 Ready-made speech-to-text models handle standard Finnish well and dialects badly. The GAIK
 project trained Whisper large-v3 on open Finnish dialect interviews; it halves the errors on
-dialect speech. Everything (code, results, figures) is in
+dialect speech. It is the best open model we tested on dialects. One paid API, Gemini 4 Hydrogen (November 2026), is slightly ahead. Everything (code, results, figures) is in
 **[GAIK-project/finnish-asr](https://github.com/GAIK-project/finnish-asr)**.
 
 🤗 [Model](https://huggingface.co/GAIK-project/whisper-large-v3-fi-dialects) ·
@@ -11,18 +11,20 @@ dialect speech. Everything (code, results, figures) is in
 📖 Story: [suomeksi](https://gaik-project.github.io/finnish-asr/story/story.fi.html) ·
 [in English](https://gaik-project.github.io/finnish-asr/story/story.en.html)
 
-![Dialect test word error rate of every model: our main model 19.4 %, our first model 21.1 %, the best other model 34.7 %, base Whisper 40.4 %](images/dialect-ranking.svg)
+![Dialect test word error rate of every model: Gemini 4 Hydrogen asked for standard Finnish 19.0 %, our main model 19.4 %, our first model 21.1 %, every other model 34 % or more, base Whisper 40.4 %](images/dialect-ranking.svg)
 
 ## Results
 
 | Model | Dialects (SKN) WER % | Dialects (LA-murre): meaning points | Read (FLEURS) WER % | Parliament (VoxPopuli) WER % |
 |---|--:|--:|--:|--:|
-| **Ours, main model** (since 21 Oct 2026) | **19.4** | **11.7** ² | 7.6 | 11.1 |
+| **Ours, main model** (since 21 Oct 2026) | 19.4 | **11.7** ² | 7.6 | 11.1 |
 | Ours, first model (`v1.0`) | 21.1 | 14.2 | 7.6 | 10.8 |
 | Whisper large-v3 | 40.4 | 25.0 | 7.4 | 12.7 |
+| Gemini 4 Hydrogen ⁴ | **19.0** ¹ | 11.6 ⁴ | **2.2** ¹ | 9.7 ¹ |
 | Gemini 3.5 Flash | 34.7 ¹ | 27.2 ¹ | 5.1 | 11.5 |
+| OpenAI gpt-transcribe ⁴ | 41.4 | – | 4.7 | 10.2 |
 | OpenAI gpt-4o-transcribe | 62.5 | 34.2 | 4.0 | 11.4 |
-| ElevenLabs Scribe v2 | 44.9 | – | **3.3** | **9.1** |
+| ElevenLabs Scribe v2 | 44.9 | – | 3.3 | **9.1** |
 | Google Chirp 3 | 41.3 | – | 4.8 | 11.6 |
 | NVIDIA Nemotron 3.5 Transcribe ³ | 47.6 | – | 8.2 | 11.1 |
 
@@ -31,10 +33,14 @@ meaning-error points per 100 reference words from a blind LLM judge (Claude Opus
 critical error 10 points, major 5, minor 1; dialect forms, fillers and punctuation are not errors).
 How they are counted: [finnish_asr_benchmark](../finnish_asr_benchmark/README.md#meaning-points).
 ¹ asked for standard Finnish. ² judge round 5 (the first model 14.0 in the same round; the other rows are round 4).
-³ the newest model here, released 28 Oct 2026 and measured two days later with its card's vLLM server and benchmark
+³ released 28 Oct 2026 and measured two days later with its card's vLLM server and benchmark
 prompts. Its card makes no claim about dialects, and lists FLEURS and VoxPopuli among its training sources.
+⁴ measured on 14 Dec 2026. Gemini 4 Hydrogen's lead over our model on SKN is within chance (95 % interval −1.1 to +0.4
+points). On LA-murre it was judged in round 7, where our main model got 13.4: 1.8 points ahead (95 % interval 0.3 to 3.3),
+and a second judge agrees. Compare within a round only. Whether Google trained on these corpora is unknown. Three more
+models from that day are in [finnish_asr_benchmark](../finnish_asr_benchmark/README.md#results).
 
-![Word error rate of Whisper large-v3, our model, gpt-4o-transcribe and Gemini 3.5 Flash on SKN dialects, FLEURS and VoxPopuli](images/across-sets.svg)
+![Word error rate of Whisper large-v3, our model, gpt-transcribe and Gemini 4 Hydrogen on SKN dialects, FLEURS and VoxPopuli](images/across-sets.svg)
 
 A second dialect corpus (LA-murre, 10 localities no model was trained on) has dialect-spelled
 references, so blind LLM judges (Claude Opus 5.5, GPT-6.1-sol, gpt-oss-120b) counted meaning errors
@@ -64,7 +70,7 @@ not judged on LA-murre's meaning points. Earlier versions are branches and tags 
   sentence with a person's standard-Finnish transcript, plus FLEURS and VoxPopuli. The 10 test
   municipalities were kept out of training.
 - **Training:** LoRA on Whisper large-v3, 6.5 h on one AMD MI250X on LUMI (the first model about 3 h).
-- **Use it for** dialect and older speakers' speech. For standard Finnish full of brand names, plain
+- **Use it for** dialect and older speakers' speech, above all when the audio must stay on your own hardware. For standard Finnish full of brand names, plain
   Whisper large-v3 or an API service is better ([finnish_asr_benchmark](../finnish_asr_benchmark/README.md)).
 
 Details, every model's numbers, the timestamp variant and the limits:

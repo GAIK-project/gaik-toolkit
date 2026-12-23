@@ -2,8 +2,15 @@
 // page and its Next route. Pure functions only.
 import { strToU8, zipSync } from "fflate";
 import type { ReportWriterLimits } from "@/lib/report-writer/limits";
+import { MAX_PROOFREAD_INSTRUCTIONS } from "@/lib/report-writer/proofread";
 
-export const STAGES = ["normalize", "curate", "synthesize", "rebuild"] as const;
+export const STAGES = [
+  "normalize",
+  "curate",
+  "synthesize",
+  "proofread",
+  "rebuild",
+] as const;
 export type Stage = (typeof STAGES)[number];
 export type SourceClass = "primary" | "secondary";
 
@@ -279,7 +286,7 @@ export function parseSpec(value: unknown): ReportSpec {
 // ---------------------------------------------------------------------------
 
 export const ARTIFACT_PATH =
-  /^(normalized\/[\w.-]+\.(md|json)|knowledge\/[\w.-]+\.json|report\/sections\/[\w.-]+\.md|report\/review_log\.json|report\/report\.md|sample_report\.md)$/;
+  /^(normalized\/[\w.-]+\.(md|json)|knowledge\/[\w.-]+\.json|report\/sections\/[\w.-]+\.md|report\/review_log\.json|report\/proofread_log\.json|report\/report\.md|sample_report\.md)$/;
 
 export const DOCX_PATH = "report/report.docx";
 
@@ -289,6 +296,7 @@ export type ArtifactKind =
   | "knowledge"
   | "section"
   | "review_log"
+  | "proofread_log"
   | "report";
 
 export function classifyArtifact(path: string): {
@@ -307,7 +315,9 @@ export function classifyArtifact(path: string): {
           ? "section"
           : path === "report/review_log.json"
             ? "review_log"
-            : "report";
+            : path === "report/proofread_log.json"
+              ? "proofread_log"
+              : "report";
   return { kind, editable: kind === "knowledge" || kind === "section" };
 }
 
@@ -347,6 +357,8 @@ export function stageReady(
   if (stage === "curate") return has("normalized/");
   if (stage === "synthesize")
     return has("knowledge/") && (!hasSample || "sample_report.md" in artifacts);
+  if (stage === "proofread")
+    return "report/report.md" in artifacts && has("report/sections/");
   return has("report/sections/");
 }
 
@@ -394,6 +406,8 @@ export function staleAfterStage(s: Staleness, stage: Stage): Staleness {
       return { ...s, knowledge: false, report: true };
     case "synthesize":
       return { ...FRESH, knowledge: s.knowledge };
+    case "proofread":
+      return { ...s, assembled: false };
     case "rebuild":
       return { ...s, assembled: false };
   }
@@ -447,6 +461,9 @@ function parseField<T>(
   return parse(value);
 }
 
+/** Instructions (2,000 characters), ten domains and the JSON around them fit well inside. */
+const MAX_WEB_RESEARCH_FIELD = 8000;
+
 /** The refusal for a malformed or oversized run request, or null when valid. */
 export function checkRunForm(
   form: FormData,
@@ -484,6 +501,35 @@ export function checkRunForm(
     return {
       status: 400,
       error: `Too many review attempts (max ${limits.maxReviewAttempts}).`,
+    };
+
+  // The optional web search (lib/report-writer/web-research.ts); the API checks its content.
+  const web = form.getAll("web_research");
+  if (web.length > 1 || web.some((v) => typeof v !== "string"))
+    return { status: 400, error: "web_research must be one text field." };
+  if (web.length && stage !== "normalize")
+    return { status: 400, error: "Web search runs only with the normalize stage." };
+  if (web.length && (web[0] as string).length > MAX_WEB_RESEARCH_FIELD)
+    return { status: 400, error: "The web search settings are too long." };
+
+  const proofread = form.getAll("proofread_instructions");
+  if (proofread.length > 1 || proofread.some((v) => typeof v !== "string"))
+    return {
+      status: 400,
+      error: "proofread_instructions must be one text field.",
+    };
+  if (proofread.length && (proofread[0] as string).trim() && stage !== "proofread")
+    return {
+      status: 400,
+      error: "Proofread instructions run only with the proofread stage.",
+    };
+  if (
+    proofread.length &&
+    (proofread[0] as string).trim().length > MAX_PROOFREAD_INSTRUCTIONS
+  )
+    return {
+      status: 400,
+      error: `Proofread instructions must be at most ${MAX_PROOFREAD_INSTRUCTIONS} characters.`,
     };
 
   const uploads = [...form.getAll("files"), ...form.getAll("sample_report")];

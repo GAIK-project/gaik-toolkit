@@ -2,6 +2,7 @@
 
 import { Wand2 } from "lucide-react";
 import { useEffect, useRef } from "react";
+import toast from "react-hot-toast";
 import { ExampleOverview } from "./components/example-overview";
 import { ReportResults } from "./components/report-results";
 import { StageStepper } from "./components/stage-stepper";
@@ -17,15 +18,21 @@ export function ReportWriterExampleSection({
   rw: ReportWriter;
   onCreate: () => void;
 }) {
-  const { examples, loadedExampleId, loadExample } = rw;
+  const { examples, loadedExampleId, loadingExample, loadExample } = rw;
 
-  // Load the first example once, as soon as the list is there.
+  // Choose once while the example tab is open. A linked report and the default
+  // must never compete to populate the same form.
   const asked = useRef(false);
   useEffect(() => {
-    if (asked.current || examples.length === 0 || loadedExampleId) return;
+    if (asked.current || !examples.length || loadedExampleId || loadingExample)
+      return;
     asked.current = true;
-    void loadExample(examples[0]);
-  }, [examples, loadedExampleId, loadExample]);
+    const id = new URLSearchParams(window.location.search).get("example");
+    const linked = id ? examples.find((ex) => ex.id === id) : undefined;
+    if (id && !linked)
+      toast.error("Unknown report example. Loading the first example instead.");
+    void loadExample(linked ?? examples[0]);
+  }, [examples, loadedExampleId, loadingExample, loadExample]);
 
   return (
     <div className="space-y-6">
@@ -38,6 +45,9 @@ export function ReportWriterExampleSection({
         ready={rw.ready}
         progress={rw.progress}
         error={rw.error}
+        proofread={rw.proofread}
+        proofreads={rw.proofreads}
+        onProofreadChange={rw.setProofread}
         onRun={rw.run}
         onStop={rw.stop}
         runAllHint="The example is loading."

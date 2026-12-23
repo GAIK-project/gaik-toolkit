@@ -192,11 +192,11 @@ def get_openai_config(use_azure: bool = True) -> OpenAIConfig:
             api_key=api_key,
             azure_endpoint=endpoint,
             api_version=api_version,
-            model=model or "gpt-4.1",
+            model=model or "gpt-6-luna",
         )
 
     api_key = _first_env("OPENAI_API_KEY")
-    model = _first_env("OPENAI_MODEL") or "gpt-4o-2024-11-20"
+    model = _first_env("OPENAI_MODEL") or "gpt-6-luna"
     return OpenAIConfig(
         use_azure=False,
         api_key=api_key,
@@ -456,7 +456,7 @@ class VisionParser:
                 timeout = 600.0
 
         return OpenAIConfig(
-            model=config.get("model") or "gpt-4.1",
+            model=config.get("model") or "gpt-6-luna",
             use_azure=(
                 provider == Provider.AZURE.value
                 if provider is not None

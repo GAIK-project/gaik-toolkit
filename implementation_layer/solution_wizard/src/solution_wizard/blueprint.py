@@ -277,6 +277,7 @@ RESERVED_ENV_NAMES = frozenset(
     {
         "EMBEDDING_MODEL",
         "LLM_PROVIDER",
+        "SEARXNG_URL",
         "TTS_ENDPOINT",
         "API_BASE",
         "API_TIMEOUT_SECONDS",

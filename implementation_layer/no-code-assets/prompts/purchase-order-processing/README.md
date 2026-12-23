@@ -67,9 +67,9 @@ multi document PO/
 
 ## How to use
 
-### Step 1 — Open ChatGPT (GPT-4o recommended)
+### Step 1 — Open ChatGPT (GPT-6 Luna recommended)
 
-Use GPT-4o or a later model. Earlier models may struggle with multi-document cross-referencing.
+Use GPT-6 Luna or a later model. Earlier models may struggle with multi-document cross-referencing.
 
 ### Step 2 — Upload all files in one message
 

@@ -346,6 +346,7 @@ _COMPONENT_STAGES: dict[str, set[str]] = {
     "AnswerGenerator": {"answer"},
     "PostgresAgent": {"answer"},
     "TabularAgent": {"answer"},
+    "WebResearcher": {"answer"},
     "MultiSourceReportGenerator": {"answer"},
     "ReportWriter": {"answer"},
     "KnowledgeCurator": {"answer"},

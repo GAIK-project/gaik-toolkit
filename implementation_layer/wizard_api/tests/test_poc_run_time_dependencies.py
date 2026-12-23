@@ -125,3 +125,61 @@ def test_one_vision_workflow_beside_a_text_one_is_refused(tmp_path, image_withou
     [problem] = package_problems(_package(tmp_path, source))
 
     assert "uses RAGWorkflow" in problem
+
+
+@pytest.fixture
+def image_without_web_extras(monkeypatch):
+    """find_spec finds gaik's web modules; the package they import is missing."""
+    monkeypatch.setattr(poc_service, "_gaik_available", lambda: True)
+    monkeypatch.setattr(poc_service, "_resolvable", lambda module: module != "trafilatura")
+
+
+@pytest.mark.parametrize(
+    ("line", "part", "extra"),
+    [
+        (
+            "from gaik.software_components.web_research import ResearchRequest, WebResearcher",
+            "WebResearcher",
+            "web-research",
+        ),
+        ("import gaik.software_components.web_research", "WebResearcher", "web-research"),
+        ("from gaik.software_components import web_research", "WebResearcher", "web-research"),
+        ("from gaik.software_components import web_scraper", "WebScraper", "web-scraper"),
+        (
+            "from gaik.software_components.web_scraper import WebScraper",
+            "WebScraper",
+            "web-scraper",
+        ),
+    ],
+)
+def test_a_web_part_without_its_extra_is_refused_before_the_run(
+    tmp_path, image_without_web_extras, line, part, extra
+):
+    [problem] = package_problems(_package(tmp_path, f"{line}\n"))
+
+    assert f"uses {part}, which needs trafilatura (gaik extra {extra})" in problem
+    assert "external service with a fallback" in problem
+
+
+_GUARDED_WEB = (
+    "from gaik.software_components.parsers import PyMuPDFParser\n"
+    "try:\n"
+    "    from gaik.software_components.web_research import WebResearcher\n"
+    "except {caught}:\n"
+    "    WebResearcher = None\n"
+)
+
+
+@pytest.mark.parametrize("caught", ["ImportError", "(ImportError, OSError)", "Exception"])
+def test_a_guarded_web_import_is_ready(tmp_path, image_without_web_extras, caught):
+    """Unlike RAGWorkflow, it fails on import, where the except catches it."""
+    assert package_problems(_package(tmp_path, _GUARDED_WEB.format(caught=caught))) == []
+
+
+def test_a_guard_that_misses_gaiks_import_error_is_refused(tmp_path, image_without_web_extras):
+    """gaik raises ImportError, the parent of what this handler catches."""
+    source = _GUARDED_WEB.format(caught="ModuleNotFoundError")
+
+    [problem] = package_problems(_package(tmp_path, source))
+
+    assert "uses WebResearcher" in problem

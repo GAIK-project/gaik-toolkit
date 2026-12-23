@@ -30,10 +30,12 @@ from gaik.software_components.report_synthesizer.models import Report
 from gaik.software_components.source_normalizer.models import NormalizedSources
 from gaik.software_components.source_normalizer.paths import SourcePathError
 
+from .prompts import DEFAULT_PROOFREAD_INSTRUCTIONS
 from .report_writer import ReportWriter
 from .spec import ModelSettings, ReportSpec, RunSettings, StepOptions
 
 __all__ = [
+    "DEFAULT_PROOFREAD_INSTRUCTIONS",
     "ReportWriter",
     "ReportSpec",
     "ModelSettings",

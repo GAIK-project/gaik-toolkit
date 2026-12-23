@@ -154,6 +154,17 @@
       "output": "Markdown report, optional Word (.docx)",
       "needs": ["gaik[report-writer]", "Pandoc for Word output"],
       "tryPrompt": "Use the generate-structured-reports skill ({url}) to write a report from my files. I will give you the sources and, if I have one, a template."
+    },
+    {
+      "id": "evaluate-reports",
+      "group": "developer",
+      "path": "agent-skills/skills/evaluate-reports",
+      "title": "Evaluating reports",
+      "tagline": "Score a finished report against its sources on six criteria, with every finding listed.",
+      "input": "The report, its source files and the writing instructions; optional template",
+      "output": "Scores and findings (Markdown and JSON)",
+      "needs": ["gaik[report-writer]", "API key for a judge model"],
+      "tryPrompt": "Use the evaluate-reports skill ({url}) to check my report against its sources. I will give you the report, the source files and, if I have one, the template."
     }
   ],
   "prompts": [

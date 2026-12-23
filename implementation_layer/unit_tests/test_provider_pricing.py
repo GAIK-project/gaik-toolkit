@@ -17,6 +17,10 @@ def test_native_provider_aliases_preserve_pricing():
     )
 
 
+def test_gemini_4_hydrogen_list_price():
+    assert lookup_price("vertex", "gemini-4-hydrogen") == (1.50, 7.50)
+
+
 def test_custom_endpoint_does_not_inherit_model_vendors_price():
     assert lookup_price("aitta", "gpt-6-luna") == (0.0, 0.0)
     assert lookup_price("openai_compatible", "gpt-6-luna") == (0.0, 0.0)
@@ -26,7 +30,9 @@ def test_custom_endpoint_does_not_inherit_model_vendors_price():
     ("model", "rates"),
     [
         ("claude-sonnet-5", (2.00, 10.00)),
+        ("claude-sonnet-5-6", (2.00, 10.00)),
         ("claude-opus-5-5", (4.00, 20.00)),
+        ("claude-opus-5-6", (4.00, 20.00)),
         ("claude-opus-5", (5.00, 25.00)),
         ("claude-opus-4-8", (5.00, 25.00)),
         ("claude-opus-4-7", (5.00, 25.00)),
@@ -79,6 +85,8 @@ def test_openai_list_prices_agree_between_parser_and_judge(model, rates):
         ("claude", "claude-haiku-4-5-20251001", 0.1, 1.00),
         ("anthropic_foundry", "claude-sonnet-4-6", 0.1, 3.00),
         ("anthropic", "claude-opus-5-5", 0.05, 4.00),
+        ("anthropic", "claude-opus-5-6", 0.05, 4.00),
+        ("anthropic", "claude-sonnet-5-6", 0.05, 2.00),
         ("anthropic", "claude-fable-5-1", 0.025, 10.00),
         ("anthropic", "claude-fable-5-2", 0.025, 8.00),
         ("anthropic", "claude-fable-5-2-20261120", 0.025, 8.00),

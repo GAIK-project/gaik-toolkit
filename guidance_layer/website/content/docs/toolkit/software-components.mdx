@@ -47,7 +47,7 @@ except InputLimitError as error:
 
 ### Transcriber
 
-The Transcriber converts spoken audio or video recordings into written text. It uses an OpenAI or Azure OpenAI speech-to-text model (`gpt-4o-transcribe` by default, or `whisper-1`), the `transcription_model` of a LiteLLM config, or a local Whisper server (`whisper_local`) and optionally applies a GPT-based post-processing step (the Transcript Enhancer below) to fix transcription errors in the raw output — misspellings, inconsistent terms, and split or merged words — without rewriting it. It handles long recordings automatically through chunked processing, making it suitable for real-world audio captured in noisy or uncontrolled environments.
+The Transcriber converts spoken audio or video recordings into written text. It uses an OpenAI or Azure OpenAI speech-to-text model (`gpt-4o-transcribe` by default, `gpt-transcribe` or `whisper-1`), Gemini 4 Hydrogen on Google Vertex AI (`gemini-4-hydrogen`), the `transcription_model` of a LiteLLM config, or a local Whisper server (`whisper_local`) and optionally applies a GPT-based post-processing step (the Transcript Enhancer below) to fix transcription errors in the raw output — misspellings, inconsistent terms, and split or merged words — without rewriting it. It handles long recordings automatically through chunked processing, making it suitable for real-world audio captured in noisy or uncontrolled environments.
 
 <Mermaid chart={`
 flowchart LR
@@ -70,7 +70,8 @@ flowchart LR
 `} />
 
 **Key features:**
-- `gpt-4o-transcribe` by default; Whisper (`whisper-1`) or a local Whisper server on request
+- `gpt-4o-transcribe` by default; `gpt-transcribe`, Whisper (`whisper-1`), Gemini 4 Hydrogen or a local Whisper server on request
+- With Gemini, your own prompt works as an instruction, such as "write the words exactly as spoken"; for Finnish it writes standard word forms unless you ask otherwise
 - Optional GPT enhancement that repairs ASR errors without rewriting the transcript
 - Automatic chunking for recordings of any length
 - Supports MP3, WAV, M4A, OGG, and video formats
@@ -902,6 +903,49 @@ flowchart LR
 
 - **Implementation code**: [software_components/web_scraper](https://github.com/GAIK-project/gaik-toolkit/tree/main/implementation_layer/src/gaik/software_components/web_scraper)
 - **Usage examples**: [examples/web_scraper](https://github.com/GAIK-project/gaik-toolkit/tree/main/implementation_layer/examples/software_components/web_scraper)
+
+---
+
+### Web Research
+
+Web Research answers a question from the web and returns a document in which every quote was found, by code, on the page it cites. You say what to find and where to look (domains, country, language, time range, pages to read). One of three modes finds the pages: any gaik model running a search loop over a self-hosted [SearXNG](https://github.com/searxng/searxng), OpenAI's native web search, or Claude's native web search. Then gaik fetches each cited page itself, checks each quote against the page text and writes the findings from verified quotes only, so all three modes meet the same standard.
+
+<Mermaid chart={`
+flowchart LR
+    R("🔎 Request<br/>instructions · domains · country") --> M
+    subgraph M["Find pages: one mode"]
+        direction TB
+        S["searxng<br/>any model + SearXNG"]
+        O["openai<br/>native web_search"]
+        C["claude<br/>native web_search"]
+    end
+    M --> F["Fetch cited pages<br/>WebScraper · PDFs"]
+    F --> V["Check each quote<br/>in code"]
+    V --> W["Write findings<br/>verified quotes only"]
+    W --> D1("📝 Research document<br/>Markdown · Word · JSON")
+    W --> D2("📄 Source file<br/>for the Report Writer")
+
+    style R fill:#dbeafe,stroke:#3b82f6,color:#1e3a5f
+    style V fill:#fef3c7,stroke:#d97706,color:#78350f
+    style D1 fill:#dcfce7,stroke:#16a34a,color:#14532d
+    style D2 fill:#dcfce7,stroke:#16a34a,color:#14532d
+    style M fill:#f5f3ff,stroke:#7c3aed,color:#2e1065
+`} />
+
+**Key features:**
+- `WebResearcher(config, mode="searxng" | "openai" | "claude")`, then `run(ResearchRequest(...))`, or `run("a free-text prompt")`
+- Every finding carries verbatim quotes and numbered citations; claims whose quote is not on the page are listed as not verified and never reach a report
+- `to_source_document()` writes one concise Markdown file of the verified findings to add to a report's sources; `save_sources()` one file per page
+- Reads stay inside the request's domains, on public addresses, with robots.txt obeyed; cited PDFs are read too
+- Install: `pip install "gaik[web-research]"` (`claude` mode also `gaik[llm-anthropic]`); `searxng` mode needs a SearXNG that answers JSON, see [Web Research](/toolkit/web-research)
+
+**Potential applications:**
+- Background facts from official sites for a report, with each fact traceable to its page
+- A research assistant limited to a list of trusted sites
+- Checking what a set of public sources says about a question, and where they disagree
+
+- **Implementation code**: [software_components/web_research](https://github.com/GAIK-project/gaik-toolkit/tree/main/implementation_layer/src/gaik/software_components/web_research)
+- **Usage examples**: [examples/web_research](https://github.com/GAIK-project/gaik-toolkit/tree/main/implementation_layer/examples/software_components/web_research)
 
 ---
 
