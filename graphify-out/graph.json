@@ -307085,16 +307085,16 @@
       "id": "extraction_eval_readme_ie_evaluation_py"
     },
     {
-      "label": "Sample 1 - Positive Safety Observation (Matti M\u00f6tt\u00f6nen)",
+      "label": "Sample 1 - Positive Safety Observation (Matti Meik\u00e4l\u00e4inen)",
       "file_type": "document",
       "source_file": "implementation_layer/eval_methods/extraction_eval/data/transcripts/Sample 1.txt",
       "source_location": null,
       "source_url": null,
       "captured_at": "2025-08-26",
-      "author": "Matti M\u00f6tt\u00f6nen",
+      "author": "Matti Meik\u00e4l\u00e4inen",
       "contributor": null,
       "community": 86,
-      "norm_label": "sample 1 - positive safety observation (matti mottonen)",
+      "norm_label": "sample 1 - positive safety observation (matti meikalainen)",
       "id": "sample1_workplace_safety_observation_matti"
     },
     {

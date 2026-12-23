@@ -2,13 +2,13 @@
   "nodes": [
     {
       "id": "sample1_workplace_safety_observation_matti",
-      "label": "Sample 1 - Positive Safety Observation (Matti Möttönen)",
+      "label": "Sample 1 - Positive Safety Observation (Matti Meikäläinen)",
       "file_type": "document",
       "source_file": "implementation_layer/eval_methods/extraction_eval/data/transcripts/Sample 1.txt",
       "source_location": null,
       "source_url": null,
       "captured_at": "2025-08-26",
-      "author": "Matti Möttönen",
+      "author": "Matti Meikäläinen",
       "contributor": null
     },
     {

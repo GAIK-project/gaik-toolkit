@@ -13,7 +13,7 @@
     },
     {
       "id": "gt_sample1_form_safety_report",
-      "label": "GT Sample 1 Safety Report (Matti Möttönen - water cart parking)",
+      "label": "GT Sample 1 Safety Report (Matti Meikäläinen - water cart parking)",
       "file_type": "document",
       "source_file": "implementation_layer/eval_methods/extraction_eval/data/GT/Sample 1_form.json",
       "source_location": null,
@@ -90,7 +90,7 @@
     },
     {
       "id": "pred_sample1_form_safety_report",
-      "label": "Prediction Sample 1 Safety Report (Matti Möttönen - water cart positive safety)",
+      "label": "Prediction Sample 1 Safety Report (Matti Meikäläinen - water cart positive safety)",
       "file_type": "document",
       "source_file": "implementation_layer/eval_methods/extraction_eval/data/predictions/Sample 1_form.json",
       "source_location": null,
