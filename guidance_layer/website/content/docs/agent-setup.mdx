@@ -3,7 +3,7 @@ title: Set up GAIK with your coding agent
 description: Instructions a coding agent follows to add gaik to a project, connect the GAIK MCP server and install the GAIK agent skills
 ---
 
-This page is written for an AI coding agent: Claude Code, Codex, Cursor, VS Code with GitHub Copilot, Gemini CLI or another. Give it to your agent with one line:
+This page is written for an AI coding agent: Claude Code, Codex, Cursor, VS Code with GitHub Copilot, Antigravity or another. Give it to your agent with one line:
 
 ```text
 Set up GAIK for me. Fetch https://gaik-project.github.io/gaik-toolkit/agent-setup.md and follow it.
@@ -83,7 +83,7 @@ uvx --from "gaik[mcp]==VERSION" gaik-mcp --root . --env-file .env
 
 ### Register the server
 
-**Claude Code.** This writes `.mcp.json` in the project, which the team can share:
+**Claude Code.** This writes `.mcp.json` in the project, which the team can share and which GitHub Copilot reads too:
 
 ```bash
 claude mcp add gaik --scope project -- uvx --from "gaik[mcp]==VERSION" gaik-mcp --root . --env-file .env
@@ -114,21 +114,34 @@ tool_timeout_sec = 900
 }
 ```
 
-**VS Code with GitHub Copilot.** `.vscode/mcp.json` in the project. The top-level key is `servers`:
+**VS Code with GitHub Copilot, and Copilot CLI.** `.mcp.json` in the project's root folder, the same file Claude Code reads. Merge the entry into an existing file and keep the other servers. Do not create a `.vscode/mcp.json`: VS Code keeps that format only for existing setups.
 
 ```json
 {
-  "servers": {
+  "mcpServers": {
     "gaik": {
       "type": "stdio",
       "command": "uvx",
-      "args": ["--from", "gaik[mcp]==VERSION", "gaik-mcp", "--root", "${workspaceFolder}", "--env-file", "${workspaceFolder}/.env"]
+      "args": ["--from", "gaik[mcp]==VERSION", "gaik-mcp", "--root", ".", "--env-file", ".env"]
     }
   }
 }
 ```
 
-**Any other MCP client** (Gemini CLI, Windsurf, Claude Desktop and others): a stdio server with the command `uvx` and the arguments above. Use absolute paths when you do not know which folder the client starts the server in.
+**Antigravity.** `.agents/mcp_config.json` in the project, with absolute paths:
+
+```json
+{
+  "mcpServers": {
+    "gaik": {
+      "command": "uvx",
+      "args": ["--from", "gaik[mcp]==VERSION", "gaik-mcp", "--root", "/absolute/path/to/project", "--env-file", "/absolute/path/to/project/.env"]
+    }
+  }
+}
+```
+
+**Any other MCP client** (Claude Desktop, Windsurf, Gemini CLI and others): a stdio server with the command `uvx` and the arguments above. Use absolute paths when you do not know which folder the client starts the server in.
 
 ### Check the server
 

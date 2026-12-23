@@ -53,7 +53,7 @@ docker compose up --build
 
 ## Conventions
 
-From `implementation_layer/toolkit_demo_app/CLAUDE.md`:
+From `implementation_layer/toolkit_demo_app/AGENTS.md`:
 
 1. **Use gaik toolkit** from PyPI -- backend API uses `gaik` package components
 2. **Use bun and uv**, not npm/pip
