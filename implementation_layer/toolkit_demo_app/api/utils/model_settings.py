@@ -589,6 +589,9 @@ _LITELLM_SERVICE = {
 }
 _CLAUDE_PROVIDERS = frozenset({"anthropic", "anthropic_foundry"})
 _GEMINI_EMBEDDING_MODEL = "gemini-embedding-001"
+# A menu model is a chat model: LITELLM_TRANSCRIPTION_MODEL and LITELLM_SPEECH_MODEL, set
+# for another use, must not make its config an audio one.
+_NO_AUDIO = {"transcription_model": "", "speech_model": ""}
 # OpenAI's embedding models, which a deployment's EMBEDDING_MODEL may name.
 _OPENAI_EMBEDDING_PREFIXES = ("text-embedding-3-", "text-embedding-ada-")
 
@@ -671,6 +674,7 @@ def litellm_config(provider: str, model: str) -> dict | None:
         "base_url": None,
         "api_version": None,
         "embedding_model": f"{service}/{embedding}",
+        **_NO_AUDIO,
     }
     if provider == "vertex":
         overrides.update(
@@ -708,6 +712,7 @@ def _claude_litellm_config(provider: str, service: str, model: str) -> dict:
         "max_tokens": own.get("max_tokens"),
         # Claude has no embeddings, as through gaik's Claude connector.
         "embedding_model": "",
+        **_NO_AUDIO,
     }
     if provider == "anthropic_foundry":
         # Checked as gaik's Claude connector checks it: one DNS label.

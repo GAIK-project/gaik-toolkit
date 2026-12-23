@@ -65,11 +65,14 @@ def test_a_gemini_api_model_uses_the_google_key(monkeypatch):
 def test_the_deployments_own_litellm_settings_are_not_inherited(monkeypatch):
     monkeypatch.setenv("LITELLM_API_KEY", "other")
     monkeypatch.setenv("LITELLM_BASE_URL", "https://proxy.example")
+    monkeypatch.setenv("LITELLM_TRANSCRIPTION_MODEL", "azure/whisper")
+    monkeypatch.setenv("LITELLM_SPEECH_MODEL", "azure/tts")
 
     config = litellm_config("vertex", "gemini-4-argon")
 
     assert config["api_key"] is None
     assert config["base_url"] is None
+    assert (config["transcription_model"], config["speech_model"]) == ("", "")
 
 
 def test_embeddings_stay_on_the_same_service():

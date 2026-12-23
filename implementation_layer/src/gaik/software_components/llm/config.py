@@ -104,6 +104,8 @@ def get_llm_config(
             "base_url": _env("LITELLM_BASE_URL"),
             "api_version": _env("LITELLM_API_VERSION"),
             "embedding_model": _env("LITELLM_EMBEDDING_MODEL", default=""),
+            "transcription_model": _env("LITELLM_TRANSCRIPTION_MODEL", default=""),
+            "speech_model": _env("LITELLM_SPEECH_MODEL", default=""),
         }
     else:
         raise ValueError(f"Unsupported provider: {name}")

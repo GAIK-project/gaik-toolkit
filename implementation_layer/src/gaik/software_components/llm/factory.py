@@ -30,6 +30,22 @@ def create_llm_client(config: dict) -> ProviderClient:
     return traced_client(_create_llm_client(config))
 
 
+def litellm_audio_model(config: dict, key: str, *, component: str) -> str:
+    """The audio model a LiteLLM config names under ``key`` (``transcription_model`` or
+    ``speech_model``).
+
+    The config's service is its chat model's and need not do audio (Claude, Gemini), so a
+    config that names no audio model is refused as any other config without audio is.
+    """
+    model = config.get(key)
+    if not model:
+        raise NotImplementedError(
+            f"{component} needs a LiteLLM config that names its {key} "
+            f"(LITELLM_{key.upper()}), e.g. azure/<deployment>, or an OpenAI/Azure config."
+        )
+    return model
+
+
 def _create_llm_client(config: dict) -> ProviderClient:
     name = resolve_provider(config=config)
     config = {**config, "provider": name, "use_azure": name == Provider.AZURE.value}
@@ -73,10 +89,11 @@ def _create_llm_client(config: dict) -> ProviderClient:
 def assert_openai_or_azure(config: dict, *, component: str) -> None:
     """Raise NotImplementedError if config picks a non-OpenAI/Azure provider.
 
-    Audio components (transcriber, parallel_transcriber, text_to_speech) only
-    support OpenAI and Azure: Anthropic has no audio API and Google's audio is
-    served through different APIs. An OpenAI-compatible chat endpoint does not
-    imply support for OpenAI's transcription or speech endpoints.
+    The audio components (transcriber, parallel_transcriber, text_to_speech) call it
+    for any provider but LiteLLM, which has its own ``transcribe`` and ``speech``:
+    Anthropic has no audio API and Google's audio is served through different APIs.
+    An OpenAI-compatible chat endpoint does not imply support for OpenAI's
+    transcription or speech endpoints.
     """
     # A bare legacy config means standard OpenAI, as in create_openai_client().
     provider = resolve_provider(config={"use_azure": False, **config})
@@ -84,7 +101,8 @@ def assert_openai_or_azure(config: dict, *, component: str) -> None:
         raise NotImplementedError(
             f"{component} only supports OpenAI/Azure (got provider='{provider}'). "
             "OpenAI-compatible chat endpoints do not necessarily support "
-            "transcription or text-to-speech. Configure an OpenAI/Azure audio provider."
+            "transcription or text-to-speech. Configure an OpenAI/Azure audio provider, "
+            "or a LiteLLM config with a transcription_model or speech_model."
         )
 
 

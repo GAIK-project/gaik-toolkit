@@ -34,6 +34,7 @@ from .schema import (
     ExtractionRequirements,
     _holds_items,
     _parse_with,
+    _pricing_provider,
     apply_composite_field_policies,
     apply_field_policies,
     normalize_composite_extracted_data,
@@ -193,7 +194,9 @@ class DataExtractor:
 
             usage_dict = openai_usage_to_dict(resp)
             usage = (
-                build_usage_record("openai", self.model, usage_dict, duration_s)
+                build_usage_record(
+                    _pricing_provider(self.client), self.model, usage_dict, duration_s
+                )
                 if usage_dict["total_tokens"] > 0
                 else None
             )

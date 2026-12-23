@@ -14,7 +14,11 @@ from gaik.observability.tracing import llm_span
 from gaik.software_components.config import create_openai_client, get_openai_config
 from gaik.software_components.endpoints import check_endpoint, log_endpoint
 from gaik.software_components.env_file import load_env_file
-from gaik.software_components.llm.factory import assert_openai_or_azure
+from gaik.software_components.llm.factory import (
+    assert_openai_or_azure,
+    create_llm_client,
+    litellm_audio_model,
+)
 from gaik.software_components.llm.providers import resolve_provider
 
 logger = logging.getLogger(__name__)
@@ -46,6 +50,12 @@ _TTS_1_FAMILY = re.compile(r"tts(?:-1)?(?:-hd)?(?:-\d+)?", re.IGNORECASE)
 _PLAIN_DEFAULT_VOICE = "alloy"
 
 
+def _is_tts_1(model: str) -> bool:
+    """Whether the name is the tts-1 family's, also with LiteLLM's service before it
+    (``azure/tts-hd``)."""
+    return bool(_TTS_1_FAMILY.fullmatch(model.strip().rsplit("/", 1)[-1]))
+
+
 def _default_voice(model: str, chosen: bool | None = None) -> str:
     """The voice used when the caller names none.
 
@@ -67,7 +77,7 @@ def _takes_instructions(model: str, chosen: bool | None = None) -> bool:
     the name when not: a name with ``gpt`` (``gpt-4o-mini-tts``) gets them. An Azure
     ``gpt-4o-mini-tts`` deployment named otherwise needs ``send_instructions=True``.
     """
-    if _TTS_1_FAMILY.fullmatch(model.strip()):
+    if _is_tts_1(model):
         return False
     if chosen is not None:
         return bool(chosen)
@@ -142,21 +152,30 @@ class TextToSpeech:
         # Resolve like create_openai_client: a bare legacy config (neither
         # ``provider`` nor ``use_azure``) means standard OpenAI, whatever LLM_PROVIDER says.
         provider = resolve_provider(config={"use_azure": False, **self.api_config})
-        assert_openai_or_azure({"provider": provider}, component="TextToSpeech")
-        # Azure speech goes through _synthesize_with_azure_endpoint's raw HTTP call, which
-        # never touches this client; building it there would demand an unused AZURE_ENDPOINT.
-        self.client = (
-            None
-            if self.api_config.get("use_azure", False)
-            else create_openai_client(self.api_config)
-        )
+        self._litellm = provider == "litellm"
+        if self._litellm:
+            if "/" not in (model or ""):
+                # A plain name goes to the config's own service, which must do speech.
+                litellm_audio_model(self.api_config, "speech_model", component="TextToSpeech")
+            # gaik's LiteLLM connector makes the speech (its ``speech`` method).
+            self.client = create_llm_client(self.api_config)
+        else:
+            assert_openai_or_azure({"provider": provider}, component="TextToSpeech")
+            # Azure speech goes through _synthesize_with_azure_endpoint's raw HTTP call,
+            # which never touches this client; building it there would demand an unused
+            # AZURE_ENDPOINT.
+            self.client = (
+                None
+                if self.api_config.get("use_azure", False)
+                else create_openai_client(self.api_config)
+            )
         if self.api_config.get("use_azure", False) and self._azure_tts_endpoint():
             # Refuse a wrong address when the speaker is built, not at the first request.
             self._check_azure_tts_endpoint(self._azure_tts_endpoint())
         self.model = model or self._resolve_default_model()
         if (
             self.send_instructions is None
-            and not _TTS_1_FAMILY.fullmatch(self.model.strip())
+            and not _is_tts_1(self.model)
             and "gpt" not in self.model.lower()
         ):
             # The name says neither tts-1 nor gpt: say once, here, what is not sent.
@@ -225,11 +244,14 @@ class TextToSpeech:
         use_azure = self.api_config.get("use_azure", False)
         with llm_span(
             "TextToSpeech",
-            provider="azure" if use_azure else "openai",
+            provider="litellm" if self._litellm else "azure" if use_azure else "openai",
             model=self.model,
             operation="text_to_speech",
         ) as call:
-            if use_azure:
+            if self._litellm:
+                speech = {key: value for key, value in request.items() if key != "input"}
+                audio_bytes = self.client.speech(text, **speech)
+            elif use_azure:
                 audio_bytes = self._synthesize_with_azure_endpoint(request)
             else:
                 with self.client.audio.speech.with_streaming_response.create(**request) as response:
@@ -249,6 +271,8 @@ class TextToSpeech:
 
     def _resolve_default_model(self) -> str:
         load_env_file()
+        if self._litellm:
+            return self.api_config["speech_model"]
         if self.api_config.get("use_azure", False):
             return os.getenv("AZURE_TTS_MODEL", DEFAULT_MODEL)
         return os.getenv("OPENAI_TTS_MODEL", DEFAULT_MODEL)

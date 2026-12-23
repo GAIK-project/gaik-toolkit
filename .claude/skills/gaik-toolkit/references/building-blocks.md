@@ -105,7 +105,7 @@ passed without environment variables. A missing required field raises `ValueErro
 | `vertex` | `GOOGLE_PROJECT_ID` (or `GOOGLE_CLOUD_PROJECT`) [`GOOGLE_CLOUD_LOCATION`, `GOOGLE_SERVICE_ACCOUNT_JSON`, `GOOGLE_MODEL`]; otherwise application-default credentials |
 | `anthropic` | `ANTHROPIC_API_KEY` [`ANTHROPIC_MODEL`, `ANTHROPIC_MAX_TOKENS`] |
 | `anthropic_foundry` | `ANTHROPIC_FOUNDRY_API_KEY` (or `AZURE_API_KEY`), `ANTHROPIC_FOUNDRY_RESOURCE` [`ANTHROPIC_MODEL`] |
-| `litellm` | `LITELLM_MODEL`, provider-prefixed (`azure/<deployment>`) [`LITELLM_API_KEY`, `LITELLM_BASE_URL`, `LITELLM_API_VERSION`, `LITELLM_EMBEDDING_MODEL`]; unset credentials fall back to LiteLLM's own variables for that backend |
+| `litellm` | `LITELLM_MODEL`, provider-prefixed (`azure/<deployment>`) [`LITELLM_API_KEY`, `LITELLM_BASE_URL`, `LITELLM_API_VERSION`, `LITELLM_EMBEDDING_MODEL`, `LITELLM_TRANSCRIPTION_MODEL`, `LITELLM_SPEECH_MODEL`]; unset credentials fall back to LiteLLM's own variables for that backend |
 
 ### ProviderClient interface
 
@@ -135,7 +135,7 @@ own legacy default, Azure.
 ### Helpers
 
 - `build_compat_client(config)` — used by component constructors: returns the raw `OpenAI`/`AzureOpenAI` client for `openai`/`azure` configs, legacy `use_azure` dicts and bare dicts (preserving the original call paths), and a `ProviderClient` for every other provider, Aitta and `openai_compatible` included.
-- `assert_openai_or_azure(config, component=...)` — guard used by audio components (transcriber, parallel_transcriber, text_to_speech) to reject every provider except OpenAI/Azure with `NotImplementedError`; an OpenAI-compatible chat endpoint does not imply transcription or speech endpoints.
+- `assert_openai_or_azure(config, component=...)` — guard used by audio components (transcriber, parallel_transcriber, text_to_speech) to reject every provider except OpenAI/Azure with `NotImplementedError` (they do not call it for a LiteLLM config, which must name its audio model); an OpenAI-compatible chat endpoint does not imply transcription or speech endpoints.
 
 ### Provider support matrix
 
@@ -144,7 +144,7 @@ own legacy default, Azure.
 | Extractor, Doc Classifier, Enhance Transcript, Answer Generator | ✅ | ✅ | ✅ | ✅ | ✅ |
 | Embedder | ✅ | explicit `embedding_model` | ✅ (`gemini-embedding-001`) | ❌ → Voyage | explicit `embedding_model` |
 | VisionParser, MultimodalParser, VisionExtractor | ✅ | ✅ (image-capable model) | ✅ | ✅ | ✅ |
-| Transcriber, Parallel Transcriber, TextToSpeech | ✅ | ❌ NotImplementedError | ❌ | ❌ | ❌ |
+| Transcriber, Parallel Transcriber, TextToSpeech | ✅ | ❌ NotImplementedError | Transcriber with `gemini-4-hydrogen` | ❌ | explicit `transcription_model` / `speech_model` |
 
 ### Extras
 
