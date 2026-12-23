@@ -57,7 +57,7 @@ CURRENCY_WORDS = [
     ("Euro 1.245,60", "1245.60"),
     ("1,245.60 dollars", "1245.60"),
     ("250 KRONOR", "250"),
-    ("99,50 puntaa", "99.50"),
+    ("99,50 kruunua", "99.50"),
 ]
 # Without the word the number left would be wrong or stand for something else.
 OTHER_WORDS = [
@@ -66,6 +66,8 @@ OTHER_WORDS = [
     "80 senttiä",
     "30 min",
     "12,5 kg",
+    "5 pounds",  # a weight as well as a currency
+    "5 puntaa",
     "5 euroa/h",
     "noin 45 euroa",
     "45,60 europaa",

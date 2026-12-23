@@ -3003,10 +3003,10 @@ DECIMAL_JSON_SCHEMA_OR_NULL = {"anyOf": [{"type": "string"}, {"type": "null"}]}
 # Currency codes and signs, and the currencies as words in English, Finnish and
 # Scandinavian text ("45,60 euroa"). Only currencies: a word that scales the number
 # ("1,2 miljoonaa") or another unit ("30 min") must not be stripped, since the number
-# left would be wrong.
+# left would be wrong. "Pounds" is left out: it is a weight too.
 _CURRENCY = (
     r"(?:\b(?:EUR|USD|GBP|JPY|CHF|SEK|NOK|DKK|CAD|AUD|INR"
-    r"|euro[ans]?|dollars?|dollaria?|pounds?|puntaa?|kruunua?|kron(?:a|or|e|er)"
+    r"|euro[ans]?|dollars?|dollaria?|kruunua?|kron(?:a|or|e|er)"
     r"|francs?|frangia?|yen|jeniä?|rupees?|rupiaa?)\b|[€$£¥₹])"
 )
 _CURRENCY_NOISE_RE = re.compile(r"(?i)" + _CURRENCY)
@@ -3130,7 +3130,7 @@ from pydantic import BeforeValidator, WithJsonSchema
 
 _CURRENCY = (
     r"(?:\b(?:EUR|USD|GBP|JPY|CHF|SEK|NOK|DKK|CAD|AUD|INR"
-    r"|euro[ans]?|dollars?|dollaria?|pounds?|puntaa?|kruunua?|kron(?:a|or|e|er)"
+    r"|euro[ans]?|dollars?|dollaria?|kruunua?|kron(?:a|or|e|er)"
     r"|francs?|frangia?|yen|jeniä?|rupees?|rupiaa?)\b|[€$£¥₹])"
 )
 _CURRENCY_NOISE_RE = _re.compile(r"(?i)" + _CURRENCY)
