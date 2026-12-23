@@ -85,12 +85,15 @@ def test_a_litellm_key_endpoint_or_embedding_of_the_deployment_is_never_inherite
     monkeypatch.setenv("LITELLM_API_KEY", "other-key")
     monkeypatch.setenv("LITELLM_BASE_URL", "https://other.example.org")
     monkeypatch.setenv("LITELLM_EMBEDDING_MODEL", "azure/text-embedding-3-small")
+    monkeypatch.setenv("LITELLM_TRANSCRIPTION_MODEL", "azure/whisper")
+    monkeypatch.setenv("LITELLM_SPEECH_MODEL", "azure/tts")
 
     config = litellm_config("anthropic_foundry", "claude-sonnet-5-6")
 
     assert config["api_key"] == "foundry-key"
     assert config["base_url"] == "https://gaik-res.services.ai.azure.com"
     assert config["embedding_model"] == ""
+    assert (config["transcription_model"], config["speech_model"]) == ("", "")
 
 
 def test_an_older_gaik_keeps_the_claude_connector(monkeypatch):
