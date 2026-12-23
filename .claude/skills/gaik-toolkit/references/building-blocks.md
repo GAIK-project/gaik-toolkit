@@ -135,7 +135,7 @@ own legacy default, Azure.
 ### Helpers
 
 - `build_compat_client(config)` — used by component constructors: returns the raw `OpenAI`/`AzureOpenAI` client for `openai`/`azure` configs, legacy `use_azure` dicts and bare dicts (preserving the original call paths), and a `ProviderClient` for every other provider, Aitta and `openai_compatible` included.
-- `assert_openai_or_azure(config, component=...)` — guard used by audio components (transcriber, parallel_transcriber, text_to_speech) to reject every provider except OpenAI/Azure (and LiteLLM, whose config must name the audio model) with `NotImplementedError`; an OpenAI-compatible chat endpoint does not imply transcription or speech endpoints.
+- `assert_openai_or_azure(config, component=...)` — guard used by audio components (transcriber, parallel_transcriber, text_to_speech) to reject every provider except OpenAI/Azure with `NotImplementedError` (they do not call it for a LiteLLM config, which must name its audio model); an OpenAI-compatible chat endpoint does not imply transcription or speech endpoints.
 
 ### Provider support matrix
 

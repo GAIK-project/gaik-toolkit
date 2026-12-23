@@ -54,6 +54,14 @@ _GEMINI_SERVICES = frozenset({"vertex_ai", "gemini"})
 _VERTEX_SETTINGS = ("vertex_project", "vertex_location", "vertex_credentials")
 _VERTEX_SERVICES = frozenset({"vertex_ai", "vertex_ai_beta"})
 _SERVICE_CREDENTIALS = ("api_key", "api_base", "api_version", *_VERTEX_SETTINGS)
+# LiteLLM's second names for a service, which take the same key and address.
+_SAME_SERVICE = {
+    "ollama_chat": "ollama",
+    "cohere_chat": "cohere",
+    "text-completion-openai": "openai",
+}
+# One Microsoft Foundry resource serves these at one address with one key.
+_AZURE_SERVICES = frozenset({"azure", "azure_ai", "azure_text"})
 # LiteLLM's services for Claude: the Anthropic API and Microsoft Foundry.
 _CLAUDE_SERVICES = frozenset({"anthropic", "azure_ai"})
 
@@ -153,7 +161,7 @@ def _check_vertex_location(model: str, location: str) -> None:
         from litellm.llms.vertex_ai.vertex_llm_base import VertexBase
     except ImportError:  # A LiteLLM without the lookup does not swap locations.
         return
-    name = model.split("/", 1)[1] if model.startswith("vertex_ai/") else model
+    name = model.split("/", 1)[1] if model.split("/", 1)[0] in _VERTEX_SERVICES else model
     used = VertexBase.get_vertex_region(location, name)
     if used != location:
         raise EndpointNotAllowedError(
@@ -446,17 +454,46 @@ class LiteLLMProvider:
             if callable(close):
                 close()
 
-    def _check_audio_model(self, model: str, name: str) -> None:
-        """Refuse a plain audio model without ``litellm_provider``, as for chat.
+    def _check_audio_model(self, model: str, name: str, kwargs: dict[str, Any]) -> None:
+        """Refuse a plain audio model whose service nothing names, as for chat.
 
         LiteLLM would guess its service from the name and send the config's key
         there: ``whisper-1`` goes to OpenAI with, say, an Anthropic key.
         """
-        if "/" not in model and not self.litellm_provider:
+        if "/" not in model and not (self.litellm_provider or kwargs.get("custom_llm_provider")):
             raise ValueError(
                 f"LiteLLM needs a provider-prefixed {name}, e.g. azure/whisper, or "
                 "litellm_provider in the config"
             )
+
+    def _request_service(self, model: str, kwargs: dict[str, Any]) -> str:
+        """The service LiteLLM sends an audio or embedding request to."""
+        if kwargs.get("custom_llm_provider"):
+            # LiteLLM routes by a service named with the call, whatever the model.
+            return str(kwargs["custom_llm_provider"])
+        named = self._service(model) if "/" in model or self.litellm_provider else ""
+        address = self._config.get("base_url")
+        if named and address:
+            return named
+        # LiteLLM picks the service of a plain embedding model, by its name or the
+        # address, and sends some azure/ names to OpenAI when it has no address.
+        try:
+            return litellm.get_llm_provider(
+                model,
+                custom_llm_provider=None if "/" in model else self.litellm_provider,
+                api_base=address,
+            )[1]
+        except Exception:
+            return named
+
+    def _shares_chat_service(self, service: str) -> bool:
+        """Whether the config's key and address, the chat model's, serve ``service`` too."""
+        chat = self._service(self.model)
+        if self._config.get("base_url"):
+            # A LiteLLM proxy serves every model at its address.
+            if chat == "litellm_proxy" or {chat, service} <= _AZURE_SERVICES:
+                return True
+        return _SAME_SERVICE.get(service, service) == _SAME_SERVICE.get(chat, chat)
 
     def _own_service_options(self, model: str, kwargs: dict[str, Any]) -> dict[str, Any]:
         """The options for an audio or embedding request, with only its own
@@ -470,18 +507,12 @@ class LiteLLMProvider:
         location is used as given or refused, as for chat.
         """
         options = self._options(kwargs, chat=False)
-        if kwargs.get("custom_llm_provider"):
-            # LiteLLM routes by a service named with the call, whatever the model.
-            service = str(kwargs["custom_llm_provider"])
-        elif "/" in model or self.litellm_provider:
-            service = self._service(model)
-        else:
-            # A plain embedding model: the service LiteLLM itself picks for it.
-            try:
-                service = litellm.get_llm_provider(model)[1]
-            except Exception:
-                service = ""
-        same_service = service == self._service(self.model)
+        if options.get("base_url") is not None:
+            # LiteLLM reads api_base first, so the config's would win over the call's.
+            kwargs = {"api_base": options.pop("base_url"), **kwargs}
+            options["api_base"] = kwargs["api_base"]
+        service = self._request_service(model, kwargs)
+        same_service = self._shares_chat_service(service)
         for key in _SERVICE_CREDENTIALS:
             if key in kwargs:
                 continue
@@ -492,7 +523,7 @@ class LiteLLMProvider:
                 options.pop(key, None)
         if "/" not in model and self.litellm_provider:
             options.setdefault("custom_llm_provider", self.litellm_provider)
-        if service == "vertex_ai" and options.get("vertex_location"):
+        if service in _VERTEX_SERVICES and options.get("vertex_location"):
             _check_vertex_location(model, str(options["vertex_location"]))
         return options
 
@@ -507,22 +538,30 @@ class LiteLLMProvider:
         return options
 
     def transcribe(self, file: Any, **kwargs: Any) -> Transcript:
-        """``file`` (an open audio file) transcribed by ``litellm.transcription``.
+        """``file`` (an open audio file, or its name and the file) transcribed by
+        ``litellm.transcription``.
 
         The model is ``model`` or the config's ``transcription_model``; ``language``,
         ``prompt`` and ``response_format`` (``json``, ``srt``, ...) pass on when set.
-        gaik retries as for chat, rewinding the file before each try.
+        gaik retries as for chat, rewinding the file before each try. A stream that
+        cannot be rewound is sent once.
         """
         model = kwargs.pop("model", None) or self._config.get("transcription_model")
         if not model:
             raise ValueError("LiteLLM transcription requires a transcription_model")
-        self._check_audio_model(str(model), "transcription_model")
+        self._check_audio_model(str(model), "transcription_model", kwargs)
         options = self._audio_options(str(model), kwargs)
-        start = file.tell() if hasattr(file, "tell") else None
+        stream = file[1] if isinstance(file, tuple) else file
+        start = None
+        if hasattr(stream, "read"):
+            if stream.seekable():
+                start = stream.tell()
+            else:
+                options["num_retries"] = 0
 
         def call(**request: Any) -> Any:
             if start is not None:
-                file.seek(start)
+                stream.seek(start)
             # The SDK underneath retries on its own unless told not to. LiteLLM's Azure
             # client does not take the setting, so there each try may send three times.
             return litellm.transcription(**request, max_retries=0)
@@ -542,7 +581,7 @@ class LiteLLMProvider:
         model = kwargs.pop("model", None) or self._config.get("speech_model")
         if not model:
             raise ValueError("LiteLLM speech requires a speech_model")
-        self._check_audio_model(str(model), "speech_model")
+        self._check_audio_model(str(model), "speech_model", kwargs)
         if not kwargs.get("voice"):
             raise ValueError("LiteLLM speech requires a voice")
         options = self._audio_options(str(model), kwargs)

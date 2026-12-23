@@ -207,9 +207,9 @@ def requests_sent(monkeypatch):
 
 
 def _carries(request: httpx.Request, text: str) -> bool:
-    return (
-        text in str(request.url) or text in str(request.headers) or text.encode() in request.read()
-    )
+    # The headers' own values: their repr hides the authorization header.
+    headers = " ".join(request.headers.values())
+    return text in str(request.url) or text in headers or text.encode() in request.read()
 
 
 @pytest.mark.parametrize(
@@ -388,7 +388,7 @@ def test_audio_on_vertex_stays_in_the_named_location_or_is_refused(monkeypatch):
     """LiteLLM swaps a location its price list does not name for the model."""
     from litellm.llms.vertex_ai.vertex_llm_base import VertexBase
 
-    seen = _stub(monkeypatch, "transcription") + _stub(monkeypatch, "speech")
+    heard, spoken = _stub(monkeypatch, "transcription"), _stub(monkeypatch, "speech")
     client = create_llm_client(VERTEX_CHAT)
     monkeypatch.setattr(VertexBase, "get_vertex_region", lambda location, model: "us-central1")
 
@@ -396,4 +396,148 @@ def test_audio_on_vertex_stays_in_the_named_location_or_is_refused(monkeypatch):
         client.transcribe(_audio(), model="chirp")
     with pytest.raises(ValueError, match="us-central1"):
         client.speech("hei", voice="Kore", model="gemini-tts")
-    assert seen == []
+    with pytest.raises(ValueError, match="us-central1"):
+        client.speech("hei", voice="Kore", model="vertex_ai_beta/gemini-tts")
+    assert heard == spoken == []
+
+
+@pytest.fixture
+def embeddings_sent(monkeypatch, requests_sent):
+    sent: list[httpx.Request] = []
+    monkeypatch.setattr(
+        httpx.Client, "send", lambda self, r, **kw: sent.append(r) or _embedding_reply(self, r)
+    )
+    return sent
+
+
+@pytest.mark.parametrize("embedding", ["text-embedding-3-small", "openai/text-embedding-3-small"])
+def test_an_embedding_through_a_litellm_proxy_stays_on_the_proxy(embeddings_sent, embedding):
+    config = {
+        "provider": "litellm",
+        "model": "litellm_proxy/claude",
+        "api_key": "proxy-key",
+        "base_url": "https://proxy.example.org",
+        "allowed_endpoint_hosts": ["proxy.example.org"],
+        "embedding_model": embedding,
+    }
+
+    create_llm_client(config).embed(["hei"])
+
+    (request,) = embeddings_sent
+    assert (request.url.host, request.headers["authorization"]) == (
+        "proxy.example.org",
+        "Bearer proxy-key",
+    )
+
+
+@pytest.mark.parametrize(
+    ("chat", "address", "embedding"),
+    [
+        ("ollama_chat/llama3", "https://ollama.example.org", "ollama/nomic-embed-text"),
+        ("cohere_chat/command-r", None, "cohere/embed-english-v3.0"),
+        ("mistral/mistral-large", "https://api.mistral.ai/v1", "mistral-embed"),
+        # One Foundry resource serves Claude and the embedding deployment.
+        ("azure_ai/claude", "https://res1.services.ai.azure.com", "azure/embedding"),
+    ],
+)
+def test_a_service_under_a_second_name_keeps_the_configs_settings(
+    monkeypatch, chat, address, embedding
+):
+    sent: dict = {}
+
+    def embed(**kwargs):
+        sent.update(kwargs)
+        return SimpleNamespace(data=[{"index": 0, "embedding": [0.1]}], usage=None)
+
+    monkeypatch.setattr(litellm_provider.litellm, "embedding", embed)
+    config = {
+        "provider": "litellm",
+        "model": chat,
+        "api_key": "k",
+        "base_url": address,
+        "allowed_endpoint_hosts": ["ollama.example.org", "api.mistral.ai"],
+    }
+
+    create_llm_client(config).embed(["hei"], model=embedding)
+
+    assert (sent.get("api_key"), sent.get("api_base")) == ("k", address)
+
+
+def test_a_foundry_key_without_its_address_stays_home(embeddings_sent):
+    """LiteLLM would take the address from AZURE_API_BASE, another resource."""
+    config = {"provider": "litellm", "model": "azure_ai/claude", "api_key": "CONFIG-SECRET"}
+
+    create_llm_client(config).embed(["hei"], model="azure/embedding")
+
+    (request,) = embeddings_sent
+    assert not _carries(request, "CONFIG-SECRET")
+
+
+def test_an_azure_name_litellm_sends_to_openai_does_not_take_the_key(requests_sent):
+    config = {"provider": "litellm", "model": "azure/gpt-4o", "api_key": "CONFIG-SECRET"}
+
+    create_llm_client(config).transcribe(_audio(), model="azure/voxtral-mini-transcribe-latest")
+
+    (request,) = requests_sent
+    assert not _carries(request, "CONFIG-SECRET")
+
+
+def test_an_address_passed_with_the_call_gets_the_request(requests_sent, monkeypatch):
+    client = create_llm_client({**AZURE, "embedding_model": "embedding"})
+    own = {"base_url": "https://audio.openai.azure.com", "api_key": "audio-key"}
+
+    client.transcribe(_audio(), **own)
+    client.speech("hei", voice="alloy", **own)
+    monkeypatch.setattr(
+        httpx.Client,
+        "send",
+        lambda self, r, **kw: requests_sent.append(r) or _embedding_reply(self, r),
+    )
+    client.embed(["hei"], **own)
+
+    assert [(r.url.host, r.headers["api-key"]) for r in requests_sent] == [
+        ("audio.openai.azure.com", "audio-key")
+    ] * 3
+
+
+def test_a_named_file_is_sent_whole_again(monkeypatch, waits):
+    reads: list[bytes] = []
+
+    def transcription(**kwargs):
+        reads.append(kwargs["file"][1].read())
+        if len(reads) == 1:
+            raise _busy()
+        return SimpleNamespace(text="ok", usage=None)
+
+    monkeypatch.setattr(litellm_provider.litellm, "transcription", transcription)
+
+    create_llm_client(AZURE).transcribe(("clip.wav", _audio()))
+
+    assert reads == [b"RIFF....WAVEfmt "] * 2
+
+
+def test_a_stream_that_cannot_be_rewound_is_sent_once(monkeypatch, waits):
+    class Stream(io.BytesIO):
+        def seekable(self):
+            return False
+
+        def tell(self):
+            raise io.UnsupportedOperation("tell")
+
+    seen = _stub(monkeypatch, "transcription", _busy())
+
+    with pytest.raises(litellm_provider.litellm.RateLimitError):
+        create_llm_client(AZURE).transcribe(Stream(b"audio"))
+
+    assert [call["read"] for call in seen] == [b"audio"]
+
+
+def test_a_service_named_with_the_call_is_enough_for_a_plain_audio_model(requests_sent):
+    client = create_llm_client(
+        {"provider": "litellm", "model": "anthropic/claude-sonnet-5", "api_key": "k"}
+    )
+
+    client.transcribe(_audio(), model="whisper-1", custom_llm_provider="openai")
+
+    (request,) = requests_sent
+    assert request.headers["authorization"] == "Bearer env-openai"

@@ -78,6 +78,16 @@ def test_each_answer_reports_only_its_own_tokens(monkeypatch):
     assert openai_usage_to_dict(second)["total_tokens"] == 43
 
 
+def test_a_count_given_under_both_names_is_counted_once():
+    from gaik.software_components.extractor.schema import _usage_object
+
+    usage = _usage_object(
+        {"prompt_tokens": 100, "input_tokens": 100, "completion_tokens": 20, "output_tokens": 20}
+    )
+
+    assert usage.total_tokens == 120
+
+
 def test_pricing_takes_an_llm_layer_clients_provider_and_openai_for_the_sdk():
     from gaik.software_components.extractor.schema import _pricing_provider
 

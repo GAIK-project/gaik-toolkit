@@ -545,6 +545,8 @@ class Transcriber:
         # without the legacy use_azure flag still gets an Azure deployment name.
         provider = _audio_provider(self.api_config, self.transcription_model)
         is_azure = provider == "azure"
+        if provider == "litellm" and self.transcription_model != "whisper_local":
+            return _litellm_model(self.api_config, self.transcription_model)
         if self.transcription_model is not None:
             if self.transcription_model not in ALLOWED_TRANSCRIPTION_MODELS:
                 allowed = ", ".join(sorted(ALLOWED_TRANSCRIPTION_MODELS))
@@ -552,9 +554,6 @@ class Transcriber:
                     f"Invalid transcription_model '{self.transcription_model}'. "
                     f"Allowed values: {allowed}"
                 )
-
-            if provider == "litellm" and self.transcription_model != "whisper_local":
-                return _litellm_model(self.api_config, self.transcription_model)
 
             # An explicit choice wins over the config, so asking for Whisper on a
             # config that names gpt-4o (or the other way round) is honoured.
@@ -578,8 +577,6 @@ class Transcriber:
         # "whisper" is a 404 there.
         if is_azure:
             return configured or "whisper"
-        if provider == "litellm":
-            return configured
 
         return "whisper-1" if configured in (None, "", "whisper") else configured
 

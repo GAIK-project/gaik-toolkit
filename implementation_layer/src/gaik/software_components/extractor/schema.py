@@ -135,9 +135,10 @@ def _pricing_provider(client) -> str:
 
 def _usage_object(usage: dict[str, int]) -> SimpleNamespace:
     """``usage`` as the SDK's usage object, which ``openai_usage_to_dict`` reads."""
-    total = usage.get("total_tokens") or sum(
-        usage.get(key, 0)
-        for key in ("prompt_tokens", "input_tokens", "completion_tokens", "output_tokens")
+    # A provider may give both the chat names and the Responses names of one count.
+    total = usage.get("total_tokens") or (
+        (usage.get("input_tokens") or usage.get("prompt_tokens") or 0)
+        + (usage.get("output_tokens") or usage.get("completion_tokens") or 0)
     )
     return SimpleNamespace(**{**usage, "total_tokens": total})
 

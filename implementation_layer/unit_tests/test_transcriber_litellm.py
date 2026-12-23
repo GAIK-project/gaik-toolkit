@@ -54,6 +54,15 @@ def test_a_litellm_config_is_accepted_and_uses_its_transcription_model(tmp_path)
     assert transcriber._resolve_transcription_model() == "whisper-eu"
 
 
+def test_the_configs_own_prefixed_model_may_be_named_again(tmp_path):
+    config = {**CONFIG, "transcription_model": "azure/whisper"}
+    transcriber = module.Transcriber(
+        config, output_dir=tmp_path, transcription_model="azure/whisper"
+    )
+
+    assert transcriber._resolve_transcription_model() == "azure/whisper"
+
+
 CLAUDE_ON_FOUNDRY = {
     "provider": "litellm",
     "model": "claude-sonnet-5-6",
