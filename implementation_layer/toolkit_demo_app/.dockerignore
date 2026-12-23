@@ -28,6 +28,7 @@ api/**/__pycache__/
 .vscode/
 *.swp
 *.swo
+AGENTS.md
 CLAUDE.md
 
 # Git

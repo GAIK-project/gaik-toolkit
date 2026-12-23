@@ -17,9 +17,6 @@ pip install "gaik[mcp]"
 
 For the Jev backend of `classify_text`, add `jev-classifier`: `pip install "gaik[mcp,jev-classifier]"`.
 
-**Note:** the `mcp`, `operations` and `fields-to-docx` extras and the `gaik-mcp` command exist
-from gaik 0.9.0.
-
 The model tools use the provider gaik is configured for (`LLM_PROVIDER` and the provider's
 variables, for example `AZURE_API_KEY` and `AZURE_ENDPOINT`). `parse_document` and
 `fields_to_word` call no model and need no credentials.
@@ -135,7 +132,9 @@ Notes per tool:
   extraction as its instructions. `verdict` is `verified`, `reworded`, `check` (the model's
   quote is not in the text, or it is there but does not support the value, for example it
   holds another number or date: look at it; `evidence` can be filled) or `unchecked` (the
-  value cannot be compared with its quote, or came without one).
+  value cannot be compared with its quote, or came without one). A number field whose `value`
+  is null and `verdict` is `check` has a number in its quote that could not be read: take it
+  from `evidence`.
 - **classify_text** with `backend: "llm"` returns the model's own estimates, which are not
   calibrated, and `confidence` is the probability of the chosen label. `backend: "jev"`
   works only when `GAIK_DECIDE_URL` and `GAIK_DECIDE_API_KEY` are set; the text is then

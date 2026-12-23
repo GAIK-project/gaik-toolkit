@@ -230,6 +230,12 @@ def test_the_six_tools_are_listed_with_their_argument_schemas() -> None:
     assert read_only == {name: name != "fields_to_word" for name in TOOLS}
     open_world = {name for name, tool in tools.items() if tool.annotations.open_world_hint}
     assert open_world == {"transcribe_audio", "generate_fields", "extract_fields", "classify_text"}
+    # A client takes a missing hint as true: the tools that call no model say false.
+    local = {name for name, tool in tools.items() if tool.annotations.open_world_hint is False}
+    assert local == {"parse_document", "fields_to_word"}
+    for name, tool in tools.items():
+        for argument, schema in tool.input_schema["properties"].items():
+            assert schema.get("description"), f"{name}.{argument} has no description"
     # With overwrite the tool replaces a file: a client must be able to ask its user first.
     word = tools["fields_to_word"].annotations
     assert word.destructive_hint is True and word.idempotent_hint is False
@@ -429,6 +435,7 @@ def test_the_text_field_and_label_limits_are_checked_before_any_work(
         _refused(settings, "extract_fields", {"text": "short", "fields": many_fields}),
         _refused(settings, "classify_text", {"text": "x" * 51, "labels": labels}),
         _refused(settings, "classify_text", {"text": "short", "labels": many_labels}),
+        _refused(settings, "classify_text", {"text": "short", "labels": {"only": "one"}}),
         _refused(
             settings,
             "fields_to_word",
@@ -453,10 +460,11 @@ def test_the_text_field_and_label_limits_are_checked_before_any_work(
     assert f"At most {server_settings.MAX_FIELDS} fields." in refusals[2]
     assert "limit is 50 characters" in refusals[3]
     assert f"At most {server_settings.MAX_LABELS} labels." in refusals[4]
-    assert "limit is 50 characters" in refusals[5]
+    assert f"Give 2 to {server_settings.MAX_LABELS} labels." in refusals[5]
     assert "limit is 50 characters" in refusals[6]
-    assert "at least one field" in refusals[7]
-    assert f"At most {server_settings.MAX_FIELDS} fields." in refusals[8]
+    assert "limit is 50 characters" in refusals[7]
+    assert "at least one field" in refusals[8]
+    assert f"At most {server_settings.MAX_FIELDS} fields." in refusals[9]
 
 
 def test_everything_that_goes_into_a_model_request_counts_against_the_text_limit(

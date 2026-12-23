@@ -12,6 +12,8 @@ const nextConfig: NextConfig = {
   allowedDevOrigins: ["*.local", "10.*"],
   reactCompiler: true,
   output: "standalone",
+  // `next dev` would write its own block into this folder's AGENTS.md.
+  agentRules: false,
   images: {
     unoptimized: true,
   },

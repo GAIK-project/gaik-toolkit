@@ -26,7 +26,7 @@ Keep keys out of the configuration file. With stdio, put the provider variables
 committed and pass `--env-file .env`. With HTTP, keep the token in the environment variable
 `GAIK_MCP_TOKEN`. `<host>` below stands for your server's address.
 
-The file formats below were checked against each client's documentation in November 2026.
+The file formats below were checked against each client's documentation in December 2026.
 Clients change these often; check the linked page when something does not load.
 
 ## Claude Code
@@ -111,50 +111,37 @@ codex mcp add gaik -- gaik-mcp --root . --env-file .env
 codex mcp add gaik --url https://<host>/mcp --bearer-token-env-var GAIK_MCP_TOKEN
 ```
 
-## VS Code
+## VS Code and Copilot CLI
 
-[Documentation](https://code.visualstudio.com/docs/agents/reference/mcp-configuration). VS Code
-reads two formats.
+[VS Code documentation](https://code.visualstudio.com/docs/agents/reference/mcp-configuration),
+[Copilot CLI documentation](https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-mcp-servers).
+File: `.mcp.json` at the workspace root, top-level key `mcpServers`. Claude Code reads the
+same file, so [`mcp.json`](./mcp.json) and [`mcp_http.json`](./mcp_http.json) work as they
+are. For every project: `~/.copilot/mcp-config.json`, in the same format.
 
-**`.mcp.json` at the workspace root**, top-level key `mcpServers`: the file Claude Code reads,
-so [`mcp.json`](./mcp.json) and [`mcp_http.json`](./mcp_http.json) work as they are. This is
-the format the documentation names for new configurations; in November 2026 it is behind the
-setting `chat.mcp.workspaceRootConfig.enabled`. It has no `envFile` and no input prompts, so
-the server reads its keys with `--env-file`, and `${GAIK_MCP_TOKEN}` in a header is replaced
-by the environment variable.
+The format has no `envFile` and no input prompts: the server reads its keys with
+`--env-file`, and `${GAIK_MCP_TOKEN}` in a header is replaced by the environment variable.
 
-**`.vscode/mcp.json`**, top-level key `servers`: the older editor format. The documentation
-keeps it for existing setups and plans to remove it in February 2027.
+VS Code keeps the older `.vscode/mcp.json` (top-level key `servers`) for existing setups
+only; do not use it for a new one.
+
+## Antigravity
+
+[Documentation](https://antigravity.google/docs/mcp). File: `.agents/mcp_config.json` in the
+project, or `~/.gemini/config/mcp_config.json` for every project. Give absolute paths:
 
 ```json
 {
-  "servers": {
+  "mcpServers": {
     "gaik": {
-      "type": "stdio",
       "command": "gaik-mcp",
-      "args": ["--root", "${workspaceFolder}"],
-      "envFile": "${workspaceFolder}/.env"
+      "args": ["--root", "<project folder>", "--env-file", "<project folder>/.env"]
     }
   }
 }
 ```
 
-HTTP, with the token asked once and stored by VS Code:
-
-```json
-{
-  "inputs": [
-    { "type": "promptString", "id": "gaik-token", "description": "GAIK MCP token", "password": true }
-  ],
-  "servers": {
-    "gaik": {
-      "type": "http",
-      "url": "https://<host>/mcp",
-      "headers": { "Authorization": "Bearer ${input:gaik-token}" }
-    }
-  }
-}
-```
+HTTP uses `serverUrl` in place of `command` and `args`.
 
 ## Notes
 

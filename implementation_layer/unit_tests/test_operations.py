@@ -830,6 +830,38 @@ def test_extract_fields_returns_values_with_checked_evidence(monkeypatch):
     assert seen["config"]["timeout"] == 120.0
 
 
+def test_an_amount_the_extractor_could_not_read_is_marked_for_a_look(monkeypatch):
+    text = "Site visit on 14.3.2026. The work cost 45,60 euroa. Parking was free."
+    fields = [
+        FieldDefinition(name="cost", type="decimal"),
+        FieldDefinition(name="parking", type="float"),
+        FieldDefinition(name="visit", type="date"),
+        FieldDefinition(name="hours", type="int"),
+    ]
+    record = {"cost": None, "parking": None, "visit": "", "hours": None}
+    citations = [
+        {"field": "cost", "document": 1, "page": 1, "quote": "The work cost 45,60 euroa"},
+        {"field": "parking", "document": 1, "page": 1, "quote": "Parking was free"},
+        {"field": "visit", "document": 1, "page": 1, "quote": "Site visit on 14.3.2026"},
+        {"field": "hours", "document": 1, "page": 1, "quote": "It took 3 hours in all"},
+    ]
+    seen = _extractor(monkeypatch, record, citations)
+
+    values = extract_fields(text, fields, settings=SETTINGS)
+
+    assert [(item.value, item.evidence, item.verdict) for item in values] == [
+        (None, "The work cost 45,60 euroa", "check"),
+        # No digit in the quote, not a number field, and a quote that is not in the text.
+        (None, None, None),
+        (None, None, None),
+        (None, None, None),
+    ]
+    # Only the decimal is asked for as text, so only it says how to write the number.
+    descriptions = {spec.field_name: spec.description for spec in seen["requirements"].fields}
+    assert descriptions["cost"] == "Cost. Give the number alone, without a currency or a unit."
+    assert descriptions["parking"] == "Parking"
+
+
 def test_without_evidence_no_tracing_is_done(monkeypatch):
     tracing = pytest.importorskip("gaik.software_components.source_tracing")
     seen = _extractor(monkeypatch, RECORD, CITATIONS)
