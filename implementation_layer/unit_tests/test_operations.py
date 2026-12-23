@@ -856,10 +856,10 @@ def test_an_amount_the_extractor_could_not_read_is_marked_for_a_look(monkeypatch
         (None, None, None),
         (None, None, None),
     ]
-    # Only the decimal is asked for as text, so only it says how to write the number.
-    descriptions = {spec.field_name: spec.description for spec in seen["requirements"].fields}
-    assert descriptions["cost"] == "Cost. Give the number alone, without a currency or a unit."
-    assert descriptions["parking"] == "Parking"
+    # The extractor's model asks for a bare decimal itself; the hint is there once.
+    assert [spec.description for spec in seen["requirements"].fields][:2] == ["Cost", "Parking"]
+    cost = seen["model"].model_fields["cost"].description
+    assert cost.count("without a currency or a unit") == 1
 
 
 def test_without_evidence_no_tracing_is_done(monkeypatch):

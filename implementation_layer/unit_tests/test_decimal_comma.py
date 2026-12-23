@@ -16,6 +16,7 @@ from gaik.software_components.extractor.schema import (
     FieldSpec,
     _clean_decimal_string,
     _create_parent_with_nested_list_model,
+    create_extraction_model,
 )
 from gaik.software_components.vision_extractor.vision_extractor import (
     _wrap_model_for_verification,
@@ -49,6 +50,38 @@ REJECTED = [
 # A currency marker between digits separates two amounts. Stripping it first would
 # join them: "2€ 550,00" into "2 550,00", read as 2550.00.
 CURRENCY_BETWEEN_DIGITS = ["2€ 550,00", "2 EUR 550,00", "2€550", "12,40 € 3,50", "5 $ 1.20"]
+# A model asked for a price may answer with the currency as the text writes it.
+CURRENCY_WORDS = [
+    ("45,60 euroa", "45.60"),
+    ("1 245,60 euroa", "1245.60"),
+    ("Euro 1.245,60", "1245.60"),
+    ("1,245.60 dollars", "1245.60"),
+    ("250 KRONOR", "250"),
+    ("99,50 puntaa", "99.50"),
+]
+# Without the word the number left would be wrong or stand for something else.
+OTHER_WORDS = [
+    "1,2 miljoonaa euroa",
+    "3 million dollars",
+    "80 senttiä",
+    "30 min",
+    "12,5 kg",
+    "5 euroa/h",
+    "noin 45 euroa",
+    "45,60 europaa",
+    "2 euroa 50 senttiä",
+    "2 euroa 550,00",
+]
+
+
+@pytest.mark.parametrize(("raw", "expected"), CURRENCY_WORDS)
+def test_a_currency_word_is_read_like_its_code(raw, expected):
+    assert _clean_decimal_string(raw) == expected
+
+
+@pytest.mark.parametrize("raw", OTHER_WORDS)
+def test_no_other_word_is_dropped_from_a_number(raw):
+    assert _clean_decimal_string(raw) is None
 
 
 @pytest.mark.parametrize(("raw", "expected"), COMMA_DECIMALS)
@@ -77,7 +110,8 @@ def test_saved_schema_helper_reads_the_same_values():
     exec(compile(DECIMAL_PERSISTED_HELPER_SOURCE, "<schema.py>", "exec"), namespace)  # noqa: S102
     saved = namespace["_clean_decimal_string"]
 
-    for raw in [r for r, _ in COMMA_DECIMALS + UNCHANGED] + REJECTED + CURRENCY_BETWEEN_DIGITS:
+    read = [r for r, _ in COMMA_DECIMALS + UNCHANGED + CURRENCY_WORDS]
+    for raw in read + REJECTED + CURRENCY_BETWEEN_DIGITS + OTHER_WORDS:
         assert saved(raw) == _clean_decimal_string(raw), raw
 
 
@@ -123,6 +157,42 @@ RAW_ANSWER = {
         },
     ],
 }
+
+
+HINT = "Give the number alone, without a currency or a unit."
+
+
+def test_a_decimal_field_asks_for_the_number_alone():
+    requirements = ExtractionRequirements(
+        use_case_name="Visit",
+        fields=[
+            FieldSpec(field_name="weight", field_type="decimal", description="Weight of the part"),
+            FieldSpec(field_name="price", field_type="decimal", description="Is it paid?"),
+            FieldSpec(field_name="hours", field_type="float", description="Hours"),
+            FieldSpec(
+                field_name="risk", field_type="decimal", description="Risk", enum=["low", "high"]
+            ),
+        ],
+    )
+
+    fields = create_extraction_model(requirements).model_json_schema()["properties"]
+
+    # The labels of "risk" are not numbers, and a float is sent as a number already.
+    assert {name: field["description"] for name, field in fields.items()} == {
+        "weight": f"Weight of the part. {HINT}",
+        "price": f"Is it paid? {HINT}",
+        "hours": "Hours",
+        "risk": "Risk",
+    }
+    assert requirements.fields[0].description == "Weight of the part"
+
+
+def test_nested_rows_ask_for_the_number_alone():
+    rows = _invoice_model().model_json_schema()["$defs"]
+    [row] = [d for d in rows.values() if "unit_price" in d["properties"]]
+
+    assert row["properties"]["unit_price"]["description"] == f"Unit price. {HINT}"
+    assert row["properties"]["quantity"]["description"] == "Quantity"
 
 
 def test_nested_line_item_decimals_survive_validation():

@@ -247,8 +247,11 @@ comparing two runs.
   limit; score that document as refused, not as a model failure.
 - A `decimal` field reads an amount written with a decimal point (`1,234.56`) or a
   decimal comma (`150,00`, `1 234,56`, `1.234,56`); gaik 0.11.0 and earlier turned
-  every decimal comma into `null`. A value it cannot read for certain, such as
-  `1 23,45` or two amounts in one field (`2€ 550,00`), is dropped: an optional field
+  every decimal comma into `null`. A currency code, sign or word beside it is ignored
+  (`45,60 EUR`, `45,60 euroa`; the word only after gaik 0.18.0), and the field's schema
+  asks the model for the number alone, so name the unit you want in the description
+  ("duration in hours"). A value it cannot read for certain, such as `1 23,45`,
+  `1,2 million`, `12,5 kg` or two amounts in one field (`2€ 550,00`), is dropped: an optional field
   becomes `null` with no error, so a null amount that the page shows is a format to
   look at, not a missing value; a field that cannot be `null` (one with an explicit
   default) fails validation instead. One comma

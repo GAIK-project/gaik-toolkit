@@ -2992,15 +2992,27 @@ def sanitize_model_name(name: str, suffix: str = "") -> str:
 # an amount as the document writes it: "150,00" on a Finnish invoice.
 # -----------------------------------------------------------------------------
 
+# What a decimal field's description tells the model besides its own text. The field is
+# sent as a string, so a model may answer "12,5 kg", which the cleaner drops. Asked for
+# the number alone, it also converts the unit where the field names another one.
+_DECIMAL_HINT = "Give the number alone, without a currency or a unit."
+
 DECIMAL_JSON_SCHEMA = {"type": "string"}
 DECIMAL_JSON_SCHEMA_OR_NULL = {"anyOf": [{"type": "string"}, {"type": "null"}]}
 
-_CURRENCY_NOISE_RE = re.compile(r"(?i)\b(EUR|USD|GBP|JPY|CHF|SEK|NOK|DKK|CAD|AUD|INR)\b|[€$£¥₹]")
+# Currency codes and signs, and the currencies as words in English, Finnish and
+# Scandinavian text ("45,60 euroa"). Only currencies: a word that scales the number
+# ("1,2 miljoonaa") or another unit ("30 min") must not be stripped, since the number
+# left would be wrong.
+_CURRENCY = (
+    r"(?:\b(?:EUR|USD|GBP|JPY|CHF|SEK|NOK|DKK|CAD|AUD|INR"
+    r"|euro[ans]?|dollars?|dollaria?|pounds?|puntaa?|kruunua?|kron(?:a|or|e|er)"
+    r"|francs?|frangia?|yen|jeniä?|rupees?|rupiaa?)\b|[€$£¥₹])"
+)
+_CURRENCY_NOISE_RE = re.compile(r"(?i)" + _CURRENCY)
 # A currency marker between digits ("2€ 550,00") separates two amounts;
 # stripping it would join them into one ("2 550,00").
-_CURRENCY_BETWEEN_DIGITS_RE = re.compile(
-    r"(?i)\d\s*(?:\b(?:EUR|USD|GBP|JPY|CHF|SEK|NOK|DKK|CAD|AUD|INR)\b|[€$£¥₹])\s*\d"
-)
+_CURRENCY_BETWEEN_DIGITS_RE = re.compile(r"(?i)\d\s*" + _CURRENCY + r"\s*\d")
 # Exactly one signed amount in one of two notations. Dot decimal: comma only
 # as a thousands separator in groups of exactly 3 digits ("1,234.56").
 # Comma decimal: one comma before a required fraction, thousands optionally
@@ -3022,9 +3034,11 @@ def _clean_decimal_string(v):
     Explicit, conservative policy -- this does not attempt general-purpose
     number parsing:
 
-    - Known currency codes/symbols (EUR, USD, "$", "€", etc.) and surrounding
-      whitespace are stripped. A currency marker between digits ("2€ 550,00")
-      separates two amounts, so that input is rejected instead.
+    - Known currency codes, symbols and words (EUR, USD, "$", "€", "euroa",
+      "dollars", etc.) and surrounding whitespace are stripped. A currency marker
+      between digits ("2€ 550,00") separates two amounts, so that input is
+      rejected instead. No other word is: "1,2 miljoonaa euroa" is not 1.2, and
+      "30 min" is not 30 in a field of hours.
     - What remains must be exactly one well-formed amount, in one of two
       notations. Dot decimal: an optional sign, digits optionally grouped in
       thousands of exactly 3 via ``,``, and an optional ``.``-delimited
@@ -3114,12 +3128,13 @@ from typing import Annotated
 
 from pydantic import BeforeValidator, WithJsonSchema
 
-_CURRENCY_NOISE_RE = _re.compile(
-    r"(?i)\b(EUR|USD|GBP|JPY|CHF|SEK|NOK|DKK|CAD|AUD|INR)\b|[€$£¥₹]"
+_CURRENCY = (
+    r"(?:\b(?:EUR|USD|GBP|JPY|CHF|SEK|NOK|DKK|CAD|AUD|INR"
+    r"|euro[ans]?|dollars?|dollaria?|pounds?|puntaa?|kruunua?|kron(?:a|or|e|er)"
+    r"|francs?|frangia?|yen|jeniä?|rupees?|rupiaa?)\b|[€$£¥₹])"
 )
-_CURRENCY_BETWEEN_DIGITS_RE = _re.compile(
-    r"(?i)\d\s*(?:\b(?:EUR|USD|GBP|JPY|CHF|SEK|NOK|DKK|CAD|AUD|INR)\b|[€$£¥₹])\s*\d"
-)
+_CURRENCY_NOISE_RE = _re.compile(r"(?i)" + _CURRENCY)
+_CURRENCY_BETWEEN_DIGITS_RE = _re.compile(r"(?i)\d\s*" + _CURRENCY + r"\s*\d")
 _SINGLE_AMOUNT_RE = _re.compile(r"^[-+]?(\d{1,3}(,\d{3})+|\d+)(\.\d+)?$")
 _COMMA_DECIMAL_RE = _re.compile(
     r"^(?P<sign>[-+]?)(?P<int>\d{1,3}(?P<sep>[ \u00a0\u202f.])\d{3}(?:(?P=sep)\d{3})*|\d+)"
@@ -3341,6 +3356,14 @@ def _within_enum(field: FieldSpec, value):
     return value
 
 
+def _with_decimal_hint(description: str) -> str:
+    """A decimal field's description with the request for a bare number after it."""
+    text = description.strip()
+    if not text:
+        return _DECIMAL_HINT
+    return f"{text}{'' if text.endswith(('.', '!', '?')) else '.'} {_DECIMAL_HINT}"
+
+
 def create_extraction_model(requirements: ExtractionRequirements) -> type[BaseModel]:
     """
     Create a Pydantic model dynamically from field specifications (strict).
@@ -3352,6 +3375,9 @@ def create_extraction_model(requirements: ExtractionRequirements) -> type[BaseMo
     choices are numbers becomes a ``Literal`` of those numbers (a ``decimal``
     field stays a Decimal, its value kept to the choices after extraction). Other
     choices replace the type with a ``Literal`` of the texts, as for a ``str``.
+
+    A ``decimal`` field's description also asks for the number alone, without a
+    currency or a unit; the ``FieldSpec`` keeps its own text.
     """
     # Map string type names to actual Python types
     # Note: dates use str to allow flexible input formats, then normalized in post-processing
@@ -3379,6 +3405,7 @@ def create_extraction_model(requirements: ExtractionRequirements) -> type[BaseMo
         enum_numbers = _enum_numbers(f)
         # Choices that are labels, not numbers of the field's type: they set the type.
         text_choices = bool(f.enum) and f.field_type != "list[str]" and enum_numbers is None
+        description = f.description
 
         if f.enum and f.field_type == "list[str]":
             # Each item is one of the choices; an empty list means none.
@@ -3462,6 +3489,7 @@ def create_extraction_model(requirements: ExtractionRequirements) -> type[BaseMo
             # (see save_schema_to_python / _save_schema_to_python).
             is_nullable = f.nullable or uses_none_fallback
             annotated = OptionalDecimalField if is_nullable else DecimalField
+            description = _with_decimal_hint(f.description)
         elif f.nullable or uses_none_fallback:
             annotated = annotated | None
 
@@ -3486,7 +3514,7 @@ def create_extraction_model(requirements: ExtractionRequirements) -> type[BaseMo
         else:
             field_defs[f.field_name] = (
                 annotated,
-                Field(default=default_val, description=f.description),
+                Field(default=default_val, description=description),
             )
 
     suffix = "_Extraction"

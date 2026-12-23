@@ -83,7 +83,7 @@ class TestDirectDecimalModel:
         assert schema == {
             "anyOf": [{"type": "string"}, {"type": "null"}],
             "default": None,
-            "description": "p",
+            "description": "p. Give the number alone, without a currency or a unit.",
             "title": "Price",
         }
 
@@ -242,7 +242,8 @@ class TestCleanDecimalStringEdgeCases:
             ("1 234,56 EUR", "1234.56"),  # space grouping, decimal comma (test_decimal_comma.py)
             ("abc1def2", None),  # multiple embedded numbers -- ambiguous, rejected
             ("not a number", None),
-            ("42 dollars", None),  # "dollars" is not a recognized currency token
+            ("42 dollars", "42"),  # a currency as a word (test_decimal_comma.py)
+            ("42 items", None),  # any other word is not dropped
             ("1,23.56", None),  # malformed thousands grouping
             ("3.14.15", None),  # multiple decimal points
         ],

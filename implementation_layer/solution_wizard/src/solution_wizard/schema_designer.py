@@ -75,12 +75,13 @@ from typing import Annotated
 
 from pydantic import BeforeValidator, WithJsonSchema
 
-_CURRENCY_NOISE_RE = _re.compile(
-    r"(?i)\b(EUR|USD|GBP|JPY|CHF|SEK|NOK|DKK|CAD|AUD|INR)\b|[€$£¥₹]"
+_CURRENCY = (
+    r"(?:\b(?:EUR|USD|GBP|JPY|CHF|SEK|NOK|DKK|CAD|AUD|INR"
+    r"|euro[ans]?|dollars?|dollaria?|pounds?|puntaa?|kruunua?|kron(?:a|or|e|er)"
+    r"|francs?|frangia?|yen|jeniä?|rupees?|rupiaa?)\b|[€$£¥₹])"
 )
-_CURRENCY_BETWEEN_DIGITS_RE = _re.compile(
-    r"(?i)\d\s*(?:\b(?:EUR|USD|GBP|JPY|CHF|SEK|NOK|DKK|CAD|AUD|INR)\b|[€$£¥₹])\s*\d"
-)
+_CURRENCY_NOISE_RE = _re.compile(r"(?i)" + _CURRENCY)
+_CURRENCY_BETWEEN_DIGITS_RE = _re.compile(r"(?i)\d\s*" + _CURRENCY + r"\s*\d")
 _SINGLE_AMOUNT_RE = _re.compile(r"^[-+]?(\d{1,3}(,\d{3})+|\d+)(\.\d+)?$")
 _COMMA_DECIMAL_RE = _re.compile(
     r"^(?P<sign>[-+]?)(?P<int>\d{1,3}(?P<sep>[ \u00a0\u202f.])\d{3}(?:(?P=sep)\d{3})*|\d+)"
