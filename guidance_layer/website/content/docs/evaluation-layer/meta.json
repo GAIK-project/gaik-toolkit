@@ -5,6 +5,7 @@
     "value-evaluation-framework",
     "---Output Evaluation Methods---",
     "transcription-eval",
+    "finnish-asr-eval",
     "parsing-eval",
     "classification-eval",
     "extraction-eval",

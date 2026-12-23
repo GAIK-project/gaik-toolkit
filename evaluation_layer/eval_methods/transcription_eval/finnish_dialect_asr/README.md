@@ -1,6 +1,6 @@
-# Finnish dialect speech-to-text: an own Whisper fine-tune
+# Finetuning Finnish ASR
 
-Ready-made speech-to-text models handle standard Finnish well and dialects badly. The GAIK
+ASR (automatic speech recognition) turns speech into text. Ready-made ASR models handle standard Finnish well and dialects badly. The GAIK
 project trained Whisper large-v3 on open Finnish dialect interviews; it halves the errors on
 dialect speech. It is the best open model we tested on dialects. One paid API, Gemini 4 Hydrogen (November 2026), is slightly ahead. Everything (code, results, figures) is in
 **[GAIK-project/finnish-asr](https://github.com/GAIK-project/finnish-asr)**.
@@ -12,6 +12,14 @@ dialect speech. It is the best open model we tested on dialects. One paid API, G
 [in English](https://gaik-project.github.io/finnish-asr/story/story.en.html)
 
 ![Dialect test word error rate of every model: Gemini 4 Hydrogen asked for standard Finnish 19.0 %, our main model 19.4 %, our first model 21.1 %, every other model 34 % or more, base Whisper 40.4 %](images/dialect-ranking.svg)
+
+## Why a model of our own
+
+- **Whisper large-v3, the open model we started from, gets 40.4 % of the words wrong in dialect speech**, against 7.4 % in
+  standard Finnish read aloud.
+- **The other models we tested in October 2026 were not good enough either**: the best of them, Gemini 3.5 Flash, got
+  34.7 % wrong, and OpenAI's gpt-4o-transcribe 62.5 %.
+- A transcript with that many mistakes cannot be used for search, summaries or data extraction.
 
 ## Results
 
@@ -52,8 +60,7 @@ Gemini 3.5 Flash behind plain Whisper:
 The main model since 21 Oct 2026 adds 72 h of Finnish parliament speech (Aalto corpus, via Kielipankki) and
 56 h of LA-murre interviews to the first model's data. It is level with or better than every earlier version on every
 test, and writes names, acronyms and terms more often right: on held-out parliament speech with tagged names and
-terms 12.4 % WER against the first model's 13.7 %. It was
-not judged on LA-murre's meaning points. Earlier versions are branches and tags of the same model:
+terms 12.4 % WER against the first model's 13.7 %. Earlier versions are branches and tags of the same model:
 
 - [`v1.0`](https://huggingface.co/GAIK-project/whisper-large-v3-fi-dialects/tree/v1.0): the first published model
   (13 Oct 2026), with the long-form, timestamp and judge measurements.
@@ -75,6 +82,34 @@ not judged on LA-murre's meaning points. Earlier versions are branches and tags 
 
 Details, every model's numbers, the timestamp variant and the limits:
 [finnish-asr README](https://github.com/GAIK-project/finnish-asr#readme).
+
+## Use the model
+
+The model is free on Hugging Face (Apache 2.0):
+**[GAIK-project/whisper-large-v3-fi-dialects](https://huggingface.co/GAIK-project/whisper-large-v3-fi-dialects)**.
+It runs on your own computer or server; a GPU is recommended, because without one it is slow.
+
+```bash
+pip install "transformers>=5" torch soundfile
+```
+
+```python
+import soundfile as sf
+from transformers import pipeline
+
+asr = pipeline("automatic-speech-recognition", model="GAIK-project/whisper-large-v3-fi-dialects")
+audio, rate = sf.read("clip.wav", dtype="float32")  # mono, up to 30 s
+result = asr({"raw": audio, "sampling_rate": rate}, generate_kwargs={"language": "fi", "task": "transcribe"})
+print(result["text"])
+```
+
+- **Longer recordings:** cut them into pieces of 15 to 25 s at quiet moments, or the model can start to repeat itself.
+  [Ready-made code](https://huggingface.co/GAIK-project/whisper-large-v3-fi-dialects/blob/v1.0/README.md#use-it) is on the
+  card of `v1.0`.
+- **Sentence times:** add `revision="timestamps"`, with the settings on
+  [its card](https://huggingface.co/GAIK-project/whisper-large-v3-fi-dialects/blob/timestamps/README.md).
+- **Names and terms you know in advance:** add `revision="glossary"` and give them as a list, as
+  [its card](https://huggingface.co/GAIK-project/whisper-large-v3-fi-dialects/blob/glossary/README.md) shows.
 
 ## Attribution and acknowledgement
 

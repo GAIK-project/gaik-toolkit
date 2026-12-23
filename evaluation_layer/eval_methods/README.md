@@ -27,7 +27,8 @@ Evaluation methods are organized by:
 | [`parsing_eval/`](parsing_eval/README.md) | Document parsing: GAIK's parsers compared on the public ParseBench benchmark, and a real company's purchase orders |
 | [`classification_eval/`](classification_eval/README.md) | Document classification (`DocumentClassifier`): 100 documents of eight types and none, in PDF, Word and scans |
 | [`extraction_eval/`](extraction_eval/README.md) | Structured data extraction |
-| [`transcription_eval/`](transcription_eval/README.md) | Speech transcription: WER/CER, aligned errors and raw vs enhanced transcripts; subfolders hold the October 2026 [Finnish ASR benchmark](transcription_eval/finnish_asr_benchmark/README.md) and the [Finnish dialect fine-tune](transcription_eval/finnish_dialect_asr/README.md) |
+| [`transcription_eval/`](transcription_eval/README.md) | Speech transcription: WER/CER, aligned errors and raw vs enhanced transcripts; a subfolder holds the [Finnish ASR benchmark](transcription_eval/finnish_asr_benchmark/README.md) |
+| [`transcription_eval/finnish_dialect_asr/`](transcription_eval/finnish_dialect_asr/README.md) | Finetuning Finnish ASR: a Whisper large-v3 for dialect speech, fine-tuned by GAIK, free on Hugging Face, with its results and how to use it |
 | [`translation_eval/`](translation_eval/README.md) | Finnish-to-English translation: blind LLM-judge error points, BLEU, chrF and TER |
 | [`RAG_eval/`](RAG_eval/README.md) | Retrieval-augmented generation: the passages found and the final answers, on questions with known answers |
 | [`data_agents_eval/`](data_agents_eval/README.md) | Questions over tables and databases (`TabularAgent`, `PostgresAgent`): short facts, longer answers and questions without an answer |

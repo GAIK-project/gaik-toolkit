@@ -1,0 +1,207 @@
+---
+title: Finetuning Finnish ASR
+description: Why GAIK fine-tuned Whisper for Finnish dialects, how accurate the model is, and how to use it from Hugging Face.
+---
+
+## The Problem
+
+Automatic speech recognition (ASR) turns speech into text. ASR models write standard
+Finnish well, but not dialects. When we tested
+Whisper large-v3, one of the best open models, it got **40% of the words wrong** in
+dialect speech. On sentences read aloud in standard Finnish, it got only 7% wrong.
+
+Most cloud services were no better on dialects: they got 34% to 63% of the words
+wrong.
+
+Here is what this looks like, with a sentence from Heinola:
+
+| | Text | Words wrong |
+|---|------|------|
+| **What was said** (written in standard Finnish) | vaikka minäkin välistä vien juomaakin sille niin ei se pure mutta se irvistää että luulisi että nyt se puree | |
+| **Whisper large-v3** | aika miekivälistäviä juomaakin sille, niin ei se pure. Mut se hirvisti, että luulis, että nyt se puri. | 8 of 19 |
+| **GAIK model** | Vaikka minäkin välistä vien juomaakin sille, niin ei se pure, mutta se irvisti, että luulisi, että nyt se puri. | 2 of 19 |
+
+In English: "Even when I sometimes bring it something to drink, it doesn't bite, but it
+grimaces so you'd think it bites now."
+
+A transcript with this many mistakes cannot be used for search, summaries or data
+extraction. That is why the GAIK project trained its own model.
+
+[Listen to this sentence and compare the models →](https://gaik-project.github.io/finnish-asr/listen.html)
+
+---
+
+## How We Did It
+
+We did not build a model from nothing. We took Whisper large-v3 and trained it further
+with Finnish speech, which is called **fine-tuning**.
+
+1. **Collected open speech data**: 118 hours of dialect interviews and 72 hours of
+   Finnish parliament speech, plus sentences read aloud and European Parliament
+   speeches
+2. **Paired speech with text**: The model learns to hear dialect and write standard
+   Finnish. A language model added punctuation to the training texts
+3. **Kept the test speech apart**: The dialect test uses ten municipalities that the
+   model never heard in training
+4. **Trained on a supercomputer**: About 6.5 hours on one graphics processor of LUMI,
+   in Kajaani
+5. **Published the model**: Free to use, on Hugging Face
+
+---
+
+## How We Evaluate
+
+| Metric | Meaning |
+|--------|---------|
+| **Word error rate** | Wrong, missing and extra words per 100 words that were said |
+| **Meaning errors** | Points per 100 words for mistakes that change the meaning. A language model gives them without knowing which model wrote the text |
+
+Lower is better for both. The second metric is needed because a different word is not
+always a mistake that matters.
+
+---
+
+## Benchmarking Results
+
+Measured in October 2026:
+
+| Test | Whisper large-v3 | GAIK model |
+|------|------|------|
+| Dialect interviews, word error rate | 40.4% | **19.4%** |
+| Other dialect interviews, meaning errors | 24.4 | **11.7** |
+| Finnish read aloud, word error rate | **7.4%** | 7.6% |
+| European Parliament speech, word error rate | 12.7% | **11.1%** |
+| Finnish parliament speech with names and terms, word error rate | 14.5% | **12.4%** |
+
+### Comparison with Other Models
+
+The dialect interviews again, with newer models added in December 2026:
+
+![Word error rate of each model on Finnish dialect speech: Gemini 4 Hydrogen 19.0%, the GAIK model 19.4%, all others 34% or more](/images/finnish-asr-dialect-ranking.svg)
+
+### Key Findings
+
+- **Half the errors on dialects**: From 40% to 19% of the words, and the number of
+  errors fell in all ten test municipalities
+- **Standard Finnish stayed about the same**: The model did not forget what it knew
+- **The best open model we tested on dialects**: All other open models got 40% or more
+  of the words wrong
+- **One cloud service is slightly ahead**: Gemini 4 Hydrogen gets as few words wrong
+  on dialects, and makes somewhat fewer meaning errors
+- **Cloud services are better on standard Finnish**: Choose one of them if your audio
+  is standard Finnish and may leave your organisation
+
+---
+
+## Using the Model
+
+The model is free on Hugging Face, under the Apache 2.0 licence:
+
+**[GAIK-project/whisper-large-v3-fi-dialects](https://huggingface.co/GAIK-project/whisper-large-v3-fi-dialects)**
+
+It runs on your own computer or server, so the audio does not have to leave your
+organisation. A graphics processor is recommended, because without one it is slow.
+
+Install the packages:
+
+```bash
+pip install "transformers>=5" torch soundfile
+```
+
+Transcribe a clip of up to 30 seconds. The model is downloaded on the first run:
+
+```python
+import soundfile as sf
+from transformers import pipeline
+
+asr = pipeline(
+    "automatic-speech-recognition",
+    model="GAIK-project/whisper-large-v3-fi-dialects",
+)
+audio, rate = sf.read("clip.wav", dtype="float32")  # one channel (mono)
+result = asr(
+    {"raw": audio, "sampling_rate": rate},
+    generate_kwargs={"language": "fi", "task": "transcribe"},
+)
+print(result["text"])
+```
+
+**Longer recordings** must be cut into pieces of 15 to 25 seconds at quiet moments.
+Otherwise the model can start to repeat itself. There is
+[ready-made code for this](https://huggingface.co/GAIK-project/whisper-large-v3-fi-dialects/blob/v1.0/README.md#use-it)
+on Hugging Face.
+
+### Other Versions
+
+Add `revision="..."` to the `pipeline` call to choose another version:
+
+| Version | Choose it when |
+|---------|----------------|
+| Main model (no `revision`) | You are not sure. It is the best choice for most uses |
+| `timestamps` | You need the time of each sentence |
+| `glossary` | You know the names and terms in advance and can give them as a list |
+
+---
+
+## Error Classification
+
+### Rare Brand Names and Terms
+
+**Problem**: The dialect interviews have no brand names or technical terms. The model
+wrote "Nobelbayer" for the brand Nobel Biocare.
+
+**Impact**: Names can be wrong in business recordings, and Whisper large-v3 spells
+them better. Use the `glossary` version, or correct the names afterwards.
+
+### Repeating Text in Long Recordings
+
+**Problem**: When the model gets a long recording in one piece, it can repeat the same
+phrase over and over.
+
+**Impact**: Part of the transcript is lost. Cut the recording into short pieces first.
+
+---
+
+## Real-World Applications
+
+- **Interviews and oral history** - make old recordings searchable
+- **Speech from older people** - for example in care and services
+- **Confidential recordings** - transcribe them on your own server
+
+---
+
+## Quality Considerations
+
+**Is your audio dialect or standard Finnish?** The model helps most with dialects. For
+standard Finnish, compare it with a cloud service first.
+
+**May the audio leave your organisation?** If not, a model that runs on your own server
+is the safer choice.
+
+**Will a person check the text?** One word in five is still wrong in dialect speech.
+Check names, numbers and quotations before you use them.
+
+**Is your audio like the test audio?** The dialect interviews were recorded in the
+1960s and 1970s, mostly with elderly people. Everyday conversation, slang and
+recordings that mix Finnish and English were not tested.
+
+---
+
+## Getting Started
+
+1. [Listen to examples](https://gaik-project.github.io/finnish-asr/listen.html) and compare the models
+2. Pick a few minutes of your own audio, and write down what is said in it
+3. Transcribe it with the GAIK model and with the model you use now
+4. Compare both texts with your own, and count the wrong words
+5. Check names and numbers separately
+
+More information:
+
+- [Model on Hugging Face](https://huggingface.co/GAIK-project/whisper-large-v3-fi-dialects)
+- [Dialect training data on Hugging Face](https://huggingface.co/datasets/GAIK-project/skn-finnish-dialects-asr)
+- [Code, method and all results](https://github.com/GAIK-project/finnish-asr)
+- [Summary and data credits in the GAIK toolkit](https://github.com/GAIK-project/gaik-toolkit/tree/main/evaluation_layer/eval_methods/transcription_eval/finnish_dialect_asr)
+
+The model was developed by Akseli Leskinen at Haaga-Helia University of Applied
+Sciences in the GAIK project, co-funded by the European Union. It was trained on the
+LUMI supercomputer, hosted by CSC – IT Center for Science, Finland.
