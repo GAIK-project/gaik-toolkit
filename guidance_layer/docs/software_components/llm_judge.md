@@ -30,7 +30,7 @@ Anthropic / Google Vertex, or any provider passed as `config=get_llm_config(...)
 from gaik.software_components.validators import LLMJudge, ValidationRubric
 
 judge = LLMJudge(
-    model_provider="google",                 # winner of the Luvata judge benchmark
+    model_provider="google",                 # winner of the purchase order judge benchmark
     model="gemini-3-flash-preview",
     use_vertexai=True,
 )
@@ -42,7 +42,7 @@ result = judge.validate(
         {"item_index": 1, "item_number": "0020", "quantity": "947"},
     ],
     rubric=ValidationRubric(
-        vendor_id="copper-brass",
+        vendor_id="vendor-a",
         field_checks=[
             "Quantity is integer pounds before decimal — '4,279.940 LB' = 4279.",
         ],
@@ -169,8 +169,8 @@ the judge gets a vendor-specific checklist appended to the user prompt.
 
 ## Picking a Model
 
-We benchmarked eight judge models on five hand-curated Luvata test cases
-(see [`ParseBench/results-luvata/judge-bench/BENCHMARK-REPORT.md`](https://github.com/GAIK-project/parse-bench-test/blob/main/results-luvata/judge-bench/BENCHMARK-REPORT.md)):
+We benchmarked eight judge models on five hand-curated test cases
+from the purchase orders of a manufacturing company:
 
 | Pipeline | F1 | Precision | Recall | Cost / call | Latency |
 |---|---:|---:|---:|---:|---:|
@@ -322,9 +322,8 @@ extraction in two LLM calls.
 
 ## Use Cases
 
-- Purchase-order extraction QA (the original driver — see
-  [Luvata OC Builder](https://github.com/GAIK-project/Luvata) for a full
-  consumer integration with vendor-specific rubrics).
+- Purchase-order extraction QA (the original driver: the purchase
+  order tool of a manufacturing company uses it with vendor-specific rubrics).
 - Invoice / receipt structured-extraction sanity check.
 - Form / claim review where missing or hallucinated fields are
   expensive downstream.
