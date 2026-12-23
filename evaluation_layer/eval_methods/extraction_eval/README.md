@@ -243,9 +243,7 @@ What this shows:
 
 ### 3.6 Invoices: A Test Anyone Can Run
 
-This test uses 13 invented invoices in three languages, with 80 invoice lines. All companies and numbers are made up. The PDFs and the correct answers are made from the same data by [`make_invoices.py`](invoice_test/make_invoices.py), so they cannot disagree.
-
-Each invoice contains something that often goes wrong: decimal commas, several dates, 42 lines over two pages, a credit note, a missing due date, two VAT rates, discounts, partial deliveries, prices for 100 units, subtotals or an advance payment.
+This test uses 13 invoices in three languages, with 80 invoice lines. Each invoice contains something that often goes wrong: decimal commas, several dates, 42 lines over two pages, a credit note, a missing due date, two VAT rates, discounts, partial deliveries, prices for 100 units, subtotals or an advance payment.
 
 **Method**
 
@@ -267,19 +265,7 @@ Each invoice contains something that often goes wrong: decimal commas, several d
 
 **Choosing the parser**: `PyMuPDFParser` copies the text stored in the PDF, which is enough for simple invoices like these. For invoices with complex tables or difficult layouts, and for scans, which have no text to copy, use `MultimodalParser` or `VisionParser`. They read the page as an image. See [Parsing Evaluation](../parsing_eval/README.md) for a comparison of parsers.
 
-**About the threshold**: the models copied the descriptions almost word for word, so a threshold of 0.90 gives the same scores as 0.50. For short product names 0.50 is too low, though: "Flat washer M20" and "Spring washer M20" have a similarity of 0.92, so a mix-up of two products would pass. Use exact matching for such names.
-
-How to read these results:
-
-- The metrics are the same as for the incident reports in [3.3](#33-results), but the task is easier: the values are printed on the page, while the reports were spoken.
-- 100% does not mean that extraction is solved. The invoices are clean and short, and the prompt was written by the same author as the invoices, so it has a rule for every difficulty in them. Real invoices bring cases that no rule covers yet.
-- The test does not separate the models. Use it to check that a change breaks nothing, and add your own difficult invoices to compare models.
-
-**Two GAIK details to know** when you write a prompt or schema for invoices:
-
-- A `decimal` field returns a value such as "20%" or "3.10 per 100" as empty. Use `float` for percentages, as this test does, or tell the model to give the number only.
-- A date such as 09/04/2026 is read day first. For US documents, ask for dates as YYYY-MM-DD and say that the month comes first.
-
+**About the threshold**: The reported results use the same 0.50 threshold as used by incident reporting evaluation. However, the threshold depends on the use case and should be determined experimentally. 
 ---
 
 ## 4. Performance Issues
