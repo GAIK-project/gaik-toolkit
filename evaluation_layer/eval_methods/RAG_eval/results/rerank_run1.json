@@ -1,0 +1,1691 @@
+{
+  "setting": "rerank",
+  "run": 1,
+  "answer_model": "gpt-6-luna",
+  "embedding_model": "text-embedding-3-small",
+  "judge": "anthropic_foundry/claude-sonnet-5-6",
+  "top_k": 5,
+  "indexed_passages": 63,
+  "questions": [
+    {
+      "id": "Q01",
+      "type": "single fact",
+      "question": "If I don't spend all of my wellbeing money this year, can I use the rest next year?",
+      "answer": "No. The €300 wellbeing allowance is for each calendar year, and unused amounts do not carry over. [halden_employee_handbook, page 8]",
+      "passages": [
+        {
+          "document": "halden_employee_handbook",
+          "page": 8,
+          "text": "booked in the Medifit app or by phone (section 12). Occupational health care also covers employees on fixed-term contracts of more than six months. 3.5 Lunch, wellbeing and bike benefits The lunch benefit is €9.00 per working day in Finland and €7.00 per working day in Estonia. It is paid as a taxable benefit on the lunch card and is not given for days of leave or sick leave. The wellbeing allowance is €300 per calendar year for sports, culture or other wellbeing activities. It is a fixed amount, also for part-time employees, and is reimbursed against receipts. Unused amounts do not carry over. The bike benefit lets permanent employees lease a bicycle through the company. The retail price can be at most €2,500, the leasing period is 36 months, and the employee pays the monthly cost from gross salary. If employment ends during the leasing period, the employee can take over the lease or return the bike."
+        },
+        {
+          "document": "halden_employee_handbook",
+          "page": 9,
+          "text": "Up to 5 days of unused leave can be carried to the next leave year with the manager's written approval. Other unused leave is paid out at the end of the leave year only when the employment ends. 4.2 Sick leave Tell your manager by 09:00 on the first day of absence. Sickness of up to 3 calendar days can be certified by the employee, at most three times in any rolling 12 months. From the fourth day, or when the limit is exceeded, a medical certificate from Medifit or another doctor is needed. During sick leave the company pays full salary for the first 30 calendar days of each period of sickness. After that, the sickness allowance from Kela (Finland) or the Health Insurance Fund (Estonia) is paid to the employee, and the company's payment ends. Two sickness absences separated by less than 30 days count as one period. 4.3 Family leave Parental leave follows the statutory rules. In addition, the company pays full salary during the first 60 working days of leave for the parent who takes the longer leave, and during the first 20 working days for the other parent."
+        },
+        {
+          "document": "halden_workplace_onboarding_guide",
+          "page": 3,
+          "text": ". . . . . . . . . . . . . . . . . . . . . . 8 5.2 Paydays in 2026 . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 9 5.3 Performance and leave dates 10 6 Safety and emergencies . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 10 6.1 In an emergency . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 10 6.2 Lost badge or visitors in trouble . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 10 6.3 Wellbeing support 11 7 Who to ask . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 11 7.1 Contacts by topic 12 8 Frequently asked practical questions . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 12 8.1 Everyday questions 13 Appendix: Where to find it in the Employee Handbook"
+        },
+        {
+          "document": "halden_employee_handbook",
+          "page": 11,
+          "text": "desk, chair or similar. The equipment allowance can be claimed again after 4 years. Screens, keyboards and headsets can be borrowed from IT for free. 5.3 Working from another country You can work remotely from another EU or EEA country or the United Kingdom for up to 20 working days in a calendar year. The request must be sent to your manager and the People team at least 4 weeks ahead, because working abroad can affect tax, social security and insurance. Working from other countries is not allowed, except on an approved business trip. Time spent travelling counts as working abroad if work is done during it."
+        },
+        {
+          "document": "halden_employee_handbook",
+          "page": 4,
+          "text": ". . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 17 11.1 Notice periods . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 17 11.2 The last weeks . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 17 11.3 Records after employment 18 12 Contacts and support . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 18 12.1 Who to contact 19 Appendix A: Annual leave by service 20 Appendix B: Hotel limits per night 21 Appendix C: Daily allowances 22 Appendix D: Data classification"
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true,
+          true
+        ],
+        "reason": "The answer says no and that unused amounts do not carry over, matching the known answer, with extra detail that does not conflict."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true,
+          true
+        ],
+        "reason": "Page 8 of the handbook states that the wellbeing allowance is €300 per calendar year and that unused amounts do not carry over, which supports every statement in the answer."
+      },
+      "retrieval": {
+        "all_evidence_found": true,
+        "first_passage_relevant": true,
+        "reciprocal_rank": 1.0
+      },
+      "cited_evidence": true
+    },
+    {
+      "id": "Q02",
+      "type": "single fact",
+      "question": "I lost my work phone. How quickly do I have to report it, and to whom?",
+      "answer": "Report it to the security team immediately, and no later than 1 hour after noticing it. Don’t wait for the service desk to open. [halden_workplace_onboarding_guide, page 7][halden_employee_handbook, page 13]",
+      "passages": [
+        {
+          "document": "halden_workplace_onboarding_guide",
+          "page": 7,
+          "text": "17:00. Create a ticket in the service desk portal or write to servicedesk@halden.example. The response targets depend on the priority of the ticket. Priority Example Response target Critical Lost or stolen laptop with company data, suspected account takeover, an outage that stops many people 30 minutes High You cannot work because of a fault in your own device or account 4 hours Normal A software request or a question about an account 1 working day Low A cosmetic problem or an advice request 3 working days Important. A lost device or a suspected data leak must be reported to the security team within 1 hour, at any time of day (handbook section 7.5). Do not wait for the service desk to open."
+        },
+        {
+          "document": "halden_workplace_onboarding_guide",
+          "page": 10,
+          "text": "Halden Technologies Workplace and Onboarding Guide, version 2.1 Internal. Fictional test document. Page 10 6 Safety and emergencies 6.1 In an emergency • Call 112 for fire, a medical emergency or danger to life, then tell reception. • On a fire alarm, leave the building by the nearest stairs and go to the marked assembly point. Do not use the lifts. • First aiders wear a green badge and are listed on the notice board on each floor. • Report every accident, near miss and unsafe condition to your manager and the facilities team within 24 hours, using the safety form (handbook section 8.1). 6.2 Lost badge or visitors in trouble Report a lost badge to reception immediately. It is blocked within 15 minutes and a replacement is issued on the same day. If you see a person without a badge who is not accompanied, ask politely whether they need help and tell reception. 6.3 Wellbeing support Counselling through MindWell, occupational health care through Medifit and the SpeakUp channel for concerns are described in the handbook (sections 3.4, 8.3 and 9.4). The People team can help you find the right service."
+        },
+        {
+          "document": "halden_workplace_onboarding_guide",
+          "page": 7,
+          "text": "yourself in the self-service portal after verifying with multi-factor authentication. After 3 failed attempts the account is locked for 15 minutes. If you cannot use multi-factor authentication, for example because you lost your phone, the IT service desk resets access after checking your identity by video call. Remember that passwords need at least 14 characters and must be kept in Halden Vault (handbook section 7.2). 4.3 Software, equipment and printing Install approved software from the Software Center. Software that costs money needs your manager's approval and is ordered by IT. Monitors, keyboards and headsets can be borrowed from IT without cost. The allowance for a home desk or chair is described in the handbook (section 5.2). Printing uses secure print: you send a job and release it at any printer with your badge. Documents classified as Confidential or Restricted should be printed only when needed (handbook Appendix D). 4.4 IT service desk The IT service desk is open on weekdays from 08:00 to 17:00. Create a ticket in the service desk portal or write to servicedesk@halden.example. The response targets depend on the priority of the ticket."
+        },
+        {
+          "document": "halden_employee_handbook",
+          "page": 13,
+          "text": "class decides how the information may be stored, shared and printed. If you are unsure, treat the information as Confidential until you have asked. 7.4 Using AI tools Only AI tools on the approved list on the intranet page may be used with company information. Confidential and Restricted information must never be entered into AI tools that are not on the list. A person must review AI-generated content before it is sent to a customer, published or used in a decision about a person. Employees are responsible for the content they produce with AI tools, including mistakes. Do not enter personal data about customers or colleagues into an AI tool unless the tool is approved for personal data. 7.5 Reporting incidents Report a lost or stolen device, a suspected phishing email that you opened, or any suspected leak of data to the security team immediately and at most within 1 hour of noticing it. Do not wait to see whether the problem goes away. The Data Protection Officer decides whether the supervisory authority must be notified; the legal deadline for that notification is 72 hours."
+        },
+        {
+          "document": "halden_employee_handbook",
+          "page": 15,
+          "text": "Conflicts of interest and outside work Declare any personal interest that could affect your work, such as owning part of a supplier, to your manager. Outside employment or a business of your own needs the written approval of your manager if it could compete with Halden, use company time or resources, or affect your ability to do your job. 9.4 Speaking up The SpeakUp channel is run by an external provider and is open 24 hours a day. You can report a concern anonymously. The report is acknowledged within 7 days, and the reporter receives feedback on the action taken within 3 months. 9.5 Social media You may share public company news. Do not publish Internal, Confidential or Restricted information. When you write about Halden in a private account, make clear that the views are your own."
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true,
+          true
+        ],
+        "reason": "The answer gives the recipient (security team) and the deadline (immediately, no later than 1 hour after noticing), matching the known answer with no conflicting content."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true,
+          true
+        ],
+        "reason": "All statements are supported: the handbook (7.5) requires reporting a lost device to the security team immediately and at most within 1 hour, and the onboarding guide says not to wait for the service desk to open."
+      },
+      "retrieval": {
+        "all_evidence_found": true,
+        "first_passage_relevant": true,
+        "reciprocal_rank": 1.0
+      },
+      "cited_evidence": true
+    },
+    {
+      "id": "Q03",
+      "type": "single fact",
+      "question": "Can I work remotely from Spain for a while? For how long, and when do I have to ask?",
+      "answer": "Yes. Spain is an EU country, so you can work remotely there for up to **20 working days per calendar year**. Send your request to your manager and the People team at least **4 weeks in advance**. [halden_employee_handbook, page 11]",
+      "passages": [
+        {
+          "document": "halden_employee_handbook",
+          "page": 11,
+          "text": "desk, chair or similar. The equipment allowance can be claimed again after 4 years. Screens, keyboards and headsets can be borrowed from IT for free. 5.3 Working from another country You can work remotely from another EU or EEA country or the United Kingdom for up to 20 working days in a calendar year. The request must be sent to your manager and the People team at least 4 weeks ahead, because working abroad can affect tax, social security and insurance. Working from other countries is not allowed, except on an approved business trip. Time spent travelling counts as working abroad if work is done during it."
+        },
+        {
+          "document": "halden_employee_handbook",
+          "page": 11,
+          "text": "Halden Technologies Employee Handbook, version 4.2 Internal. Fictional test document. Page 11 5 Remote and hybrid work 5.1 Hybrid model Most roles at Halden are hybrid. Employees may work remotely for up to 3 days a week. Teams agree on at least one common office day each week; by default Tuesdays and Thursdays are team days at the office. Roles that need physical presence, such as the office service team, are exceptions and are not eligible for remote days. Remote work is voluntary for the employee and is agreed with the manager. It can be limited temporarily, for example during onboarding or when a performance plan is in place. Working hours and availability follow section 2.3 wherever you work. 5.2 Home office support Employees who work remotely at least 8 days in a month receive a home office allowance of €25 for that month. After probation, an employee can claim a one-time equipment allowance of €400 for a desk, chair or similar. The equipment allowance can be claimed again after 4 years. Screens, keyboards and headsets can be borrowed from IT for free."
+        },
+        {
+          "document": "halden_workplace_onboarding_guide",
+          "page": 12,
+          "text": "Halden Technologies Workplace and Onboarding Guide, version 2.1 Internal. Fictional test document. Page 12 8 Frequently asked practical questions 8.1 Everyday questions Can I work from another office? Yes. Book a desk in the desk booking tool. Your badge works in all three offices. What should I do if the badge reader does not open the door? Go to reception during opening hours. Outside reception hours, call the facilities emergency number on the door. Can I bring a guest to lunch? Yes, at Kitchen in Helsinki and Tampere. The guest pays €12.50. How do I book a meeting room for a customer visit? Register the guest on the visitor form at least one working day ahead and book the room in the calendar. Who decides on equipment for my home office? The allowance is in the handbook (section 5.2). Borrow a screen, keyboard or headset from IT for free."
+        },
+        {
+          "document": "halden_employee_handbook",
+          "page": 3,
+          "text": "model . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 11 5.2 Home office support . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 11 5.3 Working from another country 12 6 Travel and expenses . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 12 6.1 Approval and booking . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 12 6.2 Transport rules . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 12 6.3 Hotels . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 12 6.4 Daily allowance . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 12 6.5 Claiming expenses 13 7 IT and information security"
+        },
+        {
+          "document": "halden_employee_handbook",
+          "page": 3,
+          "text": ". . . . . . . . 8 3.2 Salary review and bonus . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 8 3.3 Pension and insurance . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 8 3.4 Occupational health care . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 8 3.5 Lunch, wellbeing and bike benefits 9 4 Leave and absence . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 9 4.1 Annual leave . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 9 4.2 Sick leave . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 9 4.3 Family leave . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 9 4.4 Other paid leave 11 5 Remote and hybrid work . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 11 5.1 Hybrid model . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 11 5.2 Home office support . . . . . . . . . . ."
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true,
+          true
+        ],
+        "reason": "The answer gives both the 20 working days per calendar year limit and the 4 weeks' advance notice, and its extra details about Spain being in the EU and whom to send the request to do not conflict with the known answer."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true,
+          true
+        ],
+        "reason": "The handbook (page 11, section 5.3) allows remote work from another EU country such as Spain for up to 20 working days per calendar year, with a request to the manager and People team at least 4 weeks ahead, and Spain's EU membership is common knowledge, so every statement is supported."
+      },
+      "retrieval": {
+        "all_evidence_found": true,
+        "first_passage_relevant": true,
+        "reciprocal_rank": 1.0
+      },
+      "cited_evidence": true
+    },
+    {
+      "id": "Q04",
+      "type": "single fact",
+      "question": "How many free counselling sessions can I get?",
+      "answer": "You can get up to 6 free counselling sessions for each issue. [halden_employee_handbook, page 14]",
+      "passages": [
+        {
+          "document": "halden_employee_handbook",
+          "page": 14,
+          "text": "Halden Technologies Employee Handbook, version 4.2 Internal. Fictional test document. Page 14 8 Health, safety and wellbeing 8.1 Safe workplace Every floor has trained first aiders and marked assembly points. Evacuation instructions are posted near the stairs. Report every accident, near miss and unsafe condition to your manager and to the facilities team within 24 hours, using the safety form on the intranet. 8.2 Ergonomics You can request an ergonomic assessment of your workstation at the office or at home. The assessment is arranged within 10 working days of the request, and the company pays for adjustments that the assessor recommends. 8.3 Mental health support The employee assistance service MindWell is free and confidential. Each employee gets up to 6 counselling sessions for each issue, and can book them without telling the manager. If more sessions are needed, occupational health care can refer the employee to treatment."
+        },
+        {
+          "document": "halden_employee_handbook",
+          "page": 4,
+          "text": "15 9.1 Respect and equal treatment . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 15 9.2 Gifts and hospitality . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 15 9.3 Conflicts of interest and outside work . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 15 9.4 Speaking up . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 15 9.5 Social media 16 10 Performance and development . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 16 10.1 Yearly cycle . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 16 10.2 Rating scale . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 16 10.3 Promotions and internal moves . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 16 10.4 Training budget 17 11 Leaving Halden . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 17 11.1 Notice periods . . . . . . . . . . . . ."
+        },
+        {
+          "document": "halden_employee_handbook",
+          "page": 3,
+          "text": ". . . . . . . . 8 3.2 Salary review and bonus . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 8 3.3 Pension and insurance . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 8 3.4 Occupational health care . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 8 3.5 Lunch, wellbeing and bike benefits 9 4 Leave and absence . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 9 4.1 Annual leave . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 9 4.2 Sick leave . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 9 4.3 Family leave . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 9 4.4 Other paid leave 11 5 Remote and hybrid work . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 11 5.1 Hybrid model . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 11 5.2 Home office support . . . . . . . . . . ."
+        },
+        {
+          "document": "halden_employee_handbook",
+          "page": 11,
+          "text": "desk, chair or similar. The equipment allowance can be claimed again after 4 years. Screens, keyboards and headsets can be borrowed from IT for free. 5.3 Working from another country You can work remotely from another EU or EEA country or the United Kingdom for up to 20 working days in a calendar year. The request must be sent to your manager and the People team at least 4 weeks ahead, because working abroad can affect tax, social security and insurance. Working from other countries is not allowed, except on an approved business trip. Time spent travelling counts as working abroad if work is done during it."
+        },
+        {
+          "document": "halden_workplace_onboarding_guide",
+          "page": 3,
+          "text": ". . . . . . . . . . . . . . . . . . . . . . 8 5.2 Paydays in 2026 . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 9 5.3 Performance and leave dates 10 6 Safety and emergencies . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 10 6.1 In an emergency . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 10 6.2 Lost badge or visitors in trouble . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 10 6.3 Wellbeing support 11 7 Who to ask . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 11 7.1 Contacts by topic 12 8 Frequently asked practical questions . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 12 8.1 Everyday questions 13 Appendix: Where to find it in the Employee Handbook"
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true,
+          true
+        ],
+        "reason": "The answer states up to 6 free counselling sessions per issue, matching the known answer."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true,
+          true
+        ],
+        "reason": "Page 14 of the handbook states that MindWell is free and confidential and that each employee gets up to 6 counselling sessions for each issue, which matches the answer."
+      },
+      "retrieval": {
+        "all_evidence_found": true,
+        "first_passage_relevant": true,
+        "reciprocal_rank": 1.0
+      },
+      "cited_evidence": true
+    },
+    {
+      "id": "Q05",
+      "type": "single fact",
+      "question": "What happens to a meeting room booking if nobody shows up?",
+      "answer": "If nobody uses the room within 10 minutes of the booking’s start, the booking is automatically released. [halden_workplace_onboarding_guide, page 5]",
+      "passages": [
+        {
+          "document": "halden_workplace_onboarding_guide",
+          "page": 12,
+          "text": "Halden Technologies Workplace and Onboarding Guide, version 2.1 Internal. Fictional test document. Page 12 8 Frequently asked practical questions 8.1 Everyday questions Can I work from another office? Yes. Book a desk in the desk booking tool. Your badge works in all three offices. What should I do if the badge reader does not open the door? Go to reception during opening hours. Outside reception hours, call the facilities emergency number on the door. Can I bring a guest to lunch? Yes, at Kitchen in Helsinki and Tampere. The guest pays €12.50. How do I book a meeting room for a customer visit? Register the guest on the visitor form at least one working day ahead and book the room in the calendar. Who decides on equipment for my home office? The allowance is in the handbook (section 5.2). Borrow a screen, keyboard or headset from IT for free."
+        },
+        {
+          "document": "halden_workplace_onboarding_guide",
+          "page": 5,
+          "text": "and showers • Parking at the Helsinki and Tampere offices costs employees €5 per day or €80 per month. There is no parking at the Tallinn office. • Every office has a covered bike store, lockers and showers. Bikes leased through the bike benefit (handbook section 3.5) use the same store. • Helsinki has 8 electric vehicle charging points and Tampere has 4. Charging is billed per kilowatt hour and paid by the employee. 2.4 Meeting rooms and guests Meeting rooms are booked in the calendar. Rooms are named after Nordic lakes: Inari, Saimaa, Päijänne and Näsijärvi in Helsinki and Tampere, and Peipsi and Võrtsjärv in Tallinn. Rooms that are booked but not used within 10 minutes of the start are released automatically. Guests must be registered at least one working day in advance on the visitor form on the intranet. They collect a visitor badge at reception and must be accompanied by an employee at all times. Guests use the guest network, never the employee network. 2.5 Pets and quiet rooms Pets are not allowed in the offices, except assistance dogs. Every office has at least one quiet room for focused work or a rest. Quiet rooms cannot be booked for meetings."
+        },
+        {
+          "document": "halden_employee_handbook",
+          "page": 4,
+          "text": "15 9.1 Respect and equal treatment . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 15 9.2 Gifts and hospitality . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 15 9.3 Conflicts of interest and outside work . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 15 9.4 Speaking up . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 15 9.5 Social media 16 10 Performance and development . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 16 10.1 Yearly cycle . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 16 10.2 Rating scale . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 16 10.3 Promotions and internal moves . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 16 10.4 Training budget 17 11 Leaving Halden . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 17 11.1 Notice periods . . . . . . . . . . . . ."
+        },
+        {
+          "document": "halden_employee_handbook",
+          "page": 7,
+          "text": "Core hours, when you should be available, are 10:00 to 15:00. Lunch of 30 minutes is not counted as working time. Teams agree their own meeting hours inside the core hours. No meeting should be scheduled before 09:00 or after 16:00 without the consent of everyone invited, and not at all on the employee's agreed day off. 2.4 Overtime and on-call duty Overtime must be approved by the manager before it is worked. The first two hours of overtime in a day are paid at the normal hourly rate plus 50 percent; further hours that day are paid at the normal hourly rate plus 100 percent. Instead of pay, you can agree with your manager to take the time off at the same ratio. Overtime must be paid or compensated within the following two months. On-call duty is voluntary unless it is part of your role description. An on-call day pays an allowance of €40. Hours actually worked during on-call are paid as overtime if they exceed your regular daily hours, and otherwise at the normal rate. After a night call-out that ends after 01:00, you may start work at 12:00 the next day with full pay."
+        },
+        {
+          "document": "halden_employee_handbook",
+          "page": 3,
+          "text": ". . . . . . . . 8 3.2 Salary review and bonus . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 8 3.3 Pension and insurance . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 8 3.4 Occupational health care . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 8 3.5 Lunch, wellbeing and bike benefits 9 4 Leave and absence . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 9 4.1 Annual leave . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 9 4.2 Sick leave . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 9 4.3 Family leave . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 9 4.4 Other paid leave 11 5 Remote and hybrid work . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 11 5.1 Hybrid model . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 11 5.2 Home office support . . . . . . . . . . ."
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true,
+          true
+        ],
+        "reason": "The answer states that the booking is automatically released if the room is not used within 10 minutes of the start, which matches the known answer."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true,
+          true
+        ],
+        "reason": "Page 5 of the onboarding guide states that rooms booked but not used within 10 minutes of the start are released automatically, which matches the answer and its citation."
+      },
+      "retrieval": {
+        "all_evidence_found": true,
+        "first_passage_relevant": false,
+        "reciprocal_rank": 0.5
+      },
+      "cited_evidence": true
+    },
+    {
+      "id": "Q06",
+      "type": "single fact",
+      "question": "I typed my password wrong too many times and got locked out. How long does it last?",
+      "answer": "Your account is locked for 15 minutes after three failed attempts. [halden_workplace_onboarding_guide, page 7]",
+      "passages": [
+        {
+          "document": "halden_workplace_onboarding_guide",
+          "page": 7,
+          "text": "yourself in the self-service portal after verifying with multi-factor authentication. After 3 failed attempts the account is locked for 15 minutes. If you cannot use multi-factor authentication, for example because you lost your phone, the IT service desk resets access after checking your identity by video call. Remember that passwords need at least 14 characters and must be kept in Halden Vault (handbook section 7.2). 4.3 Software, equipment and printing Install approved software from the Software Center. Software that costs money needs your manager's approval and is ordered by IT. Monitors, keyboards and headsets can be borrowed from IT without cost. The allowance for a home desk or chair is described in the handbook (section 5.2). Printing uses secure print: you send a job and release it at any printer with your badge. Documents classified as Confidential or Restricted should be printed only when needed (handbook Appendix D). 4.4 IT service desk The IT service desk is open on weekdays from 08:00 to 17:00. Create a ticket in the service desk portal or write to servicedesk@halden.example. The response targets depend on the priority of the ticket."
+        },
+        {
+          "document": "halden_workplace_onboarding_guide",
+          "page": 6,
+          "text": "meet the people you work with most, receive access to the systems you need, and agree the goals for your first 30, 60 and 90 days with your manager. Your buddy is a colleague who answers practical questions for the first three months; the buddy is not your manager. The probation period lasts 6 months (handbook section 2.2). Your manager holds a probation review with you at the end of month 3 and again at the end of month 5. Employees who need to take a long absence during probation should read how probation is extended in the handbook. 3.4 Required training in the first 30 days Course Length Why Information security awareness 45 minutes Passwords, phishing, devices and data classes (handbook section 7). Data protection 30 minutes Handling personal data and what to do in a breach. Code of conduct 30 minutes Respect, gifts, conflicts of interest and speaking up (handbook section 9). Health and safety 20 minutes Evacuation, first aid and reporting accidents (handbook section 8). All four courses must be completed within 30 days of the start date. The People team sends a reminder after 20 days and tells the manager if a course is still open after 30 days."
+        },
+        {
+          "document": "halden_workplace_onboarding_guide",
+          "page": 7,
+          "text": "Halden Technologies Workplace and Onboarding Guide, version 2.1 Internal. Fictional test document. Page 7 4 Tools and IT help 4.1 The systems you will use System Used for PeoplePortal Leave requests, pay slips, personal details and the training record. This is the HR system and the payroll portal mentioned in the handbook. HaldenChat Team chat and calls. Use it for quick questions; use email for decisions that must be recorded. Intranet News, policies, the approved AI tools list, the visitor form and the safety form. TravelDesk Booking flights, trains and hotels (handbook section 6). ExpenseNow Expense claims, due within 30 days of a trip (handbook section 6.5). Halden Vault The company password manager (handbook section 7.2). Software Center Installing approved software on your laptop. HaldenConnect The VPN for remote access to internal systems. 4.2 Passwords and accounts You can reset your password yourself in the self-service portal after verifying with multi-factor authentication. After 3 failed attempts the account is locked for 15 minutes."
+        },
+        {
+          "document": "halden_workplace_onboarding_guide",
+          "page": 3,
+          "text": ". . . . . . . . . . . . . . . . . . . . . . . 6 3.2 Your first day . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 6 3.3 First week and the first three months . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 6 3.4 Required training in the first 30 days 7 4 Tools and IT help . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 7 4.1 The systems you will use . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 7 4.2 Passwords and accounts . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 7 4.3 Software, equipment and printing . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 7 4.4 IT service desk 8 5 The 2026 calendar . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 8 5.1 Public holidays and closing days . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 8 5.2 Paydays in 2026 . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . ."
+        },
+        {
+          "document": "halden_employee_handbook",
+          "page": 13,
+          "text": "Halden Technologies Employee Handbook, version 4.2 Internal. Fictional test document. Page 13 7 IT and information security 7.1 Devices and accounts Halden provides a laptop and a phone where the role needs them. Devices are encrypted and managed by IT; the screen locks after 5 minutes of inactivity. Do not install software outside the Software Center, and do not connect personal USB drives. Encrypted company drives can be requested from IT. Personal phones can be used for email and calendar only through the managed work app. Confidential data must not be stored on personal devices. 7.2 Passwords and multi-factor authentication Passwords must have at least 14 characters. Halden Vault, the company password manager, is mandatory for work passwords. Multi-factor authentication is required for all systems that support it, and always for remote access. 7.3 Data classification All company information belongs to one of four classes, described in Appendix D: Public, Internal, Confidential and Restricted. The class decides how the information may be stored, shared and printed. If you are unsure, treat the information as Confidential until you have asked."
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true,
+          true
+        ],
+        "reason": "The answer gives the 15-minute lockout duration and the three failed attempts, matching the known answer with no conflicts."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true,
+          true
+        ],
+        "reason": "The onboarding guide on page 7 states that after 3 failed attempts the account is locked for 15 minutes, which matches the answer."
+      },
+      "retrieval": {
+        "all_evidence_found": true,
+        "first_passage_relevant": true,
+        "reciprocal_rank": 1.0
+      },
+      "cited_evidence": true
+    },
+    {
+      "id": "Q07",
+      "type": "single fact",
+      "question": "How long does the company keep my payroll records after I leave?",
+      "answer": "Payroll records are kept for 10 years after your employment ends. [halden_employee_handbook, page 17]",
+      "passages": [
+        {
+          "document": "halden_employee_handbook",
+          "page": 17,
+          "text": "Halden Technologies Employee Handbook, version 4.2 Internal. Fictional test document. Page 17 11 Leaving Halden 11.1 Notice periods After the probation period the employee's notice period is 1 month if the employment has lasted up to 5 years, and 2 months if it has lasted more than 5 years. The employer's notice period follows the law and the employment contract; it is never shorter than the employee's. Notice must be given in writing. 11.2 The last weeks • Return all equipment, including the laptop, phone, badge and bike lease items if applicable, by the last working day. • Unused annual leave is paid out with the final salary. • An exit interview with the People team is offered. It is voluntary. • Access to systems ends at the end of the last working day. • A reference letter is issued within 5 working days of a request. 11.3 Records after employment Payroll records are kept for 10 years after the employment ends. Other personnel records are deleted after 2 years unless the law requires a longer period."
+        },
+        {
+          "document": "halden_employee_handbook",
+          "page": 9,
+          "text": "Up to 5 days of unused leave can be carried to the next leave year with the manager's written approval. Other unused leave is paid out at the end of the leave year only when the employment ends. 4.2 Sick leave Tell your manager by 09:00 on the first day of absence. Sickness of up to 3 calendar days can be certified by the employee, at most three times in any rolling 12 months. From the fourth day, or when the limit is exceeded, a medical certificate from Medifit or another doctor is needed. During sick leave the company pays full salary for the first 30 calendar days of each period of sickness. After that, the sickness allowance from Kela (Finland) or the Health Insurance Fund (Estonia) is paid to the employee, and the company's payment ends. Two sickness absences separated by less than 30 days count as one period. 4.3 Family leave Parental leave follows the statutory rules. In addition, the company pays full salary during the first 60 working days of leave for the parent who takes the longer leave, and during the first 20 working days for the other parent."
+        },
+        {
+          "document": "halden_employee_handbook",
+          "page": 8,
+          "text": "Halden Technologies Employee Handbook, version 4.2 Internal. Fictional test document. Page 8 3 Pay and benefits 3.1 Salary and payday Salary is paid monthly on the 15th. If the 15th is not a working day, it is paid on the last working day before it. A pay slip is available in the payroll portal on the day of payment. Report errors to the People team within 30 days; mistaken underpayments are corrected in the next payment. Holiday pay follows the statutory rules. A holiday bonus of 50 percent of the holiday pay is paid together with the June salary for leave taken in the leave year, as described in section 4.1. 3.2 Salary review and bonus Salaries are reviewed once a year in March, after the annual performance review (section 10.2). Changes take effect on 1 April. The result of the performance review does not guarantee a raise, but a rating of 1 (needs improvement) excludes a performance-based increase. All employees who have worked at least three full months in the year take part in the company bonus scheme. If the company reaches its yearly targets, the bonus is up to 8 percent of annual salary, paid in March of the following year."
+        },
+        {
+          "document": "halden_employee_handbook",
+          "page": 9,
+          "text": "Halden Technologies Employee Handbook, version 4.2 Internal. Fictional test document. Page 9 4 Leave and absence 4.1 Annual leave The leave year runs from 1 April to 31 March. Employees earn annual leave for each full month worked in the leave year: 2 working days a month if the employment had lasted less than one year on 31 March, and 2.5 working days a month if it had lasted a year or more. A full leave year therefore gives 30 working days. Halden adds extra leave for long service: 1 extra working day after 5 years of service and 2 extra working days after 10 years. Appendix A shows the entitlement by service. The summer leave of at least 4 consecutive weeks is taken between 2 May and 30 September. The remainder, the winter leave, is taken at a time agreed with the manager before the leave year ends. Request leave in the HR system at least 2 weeks ahead for up to 5 days, and at least 6 weeks ahead for 10 or more consecutive days. The manager answers within 5 working days. During busy periods a team may be asked to avoid overlapping leave, but approved leave is not withdrawn except in an emergency."
+        },
+        {
+          "document": "halden_employee_handbook",
+          "page": 4,
+          "text": ". . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 17 11.1 Notice periods . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 17 11.2 The last weeks . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 17 11.3 Records after employment 18 12 Contacts and support . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 18 12.1 Who to contact 19 Appendix A: Annual leave by service 20 Appendix B: Hotel limits per night 21 Appendix C: Daily allowances 22 Appendix D: Data classification"
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true,
+          true
+        ],
+        "reason": "The answer states that payroll records are kept for 10 years after employment ends, which matches the known answer; the added citation is extra detail."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true,
+          true
+        ],
+        "reason": "Page 17, section 11.3, states that payroll records are kept for 10 years after the employment ends, which matches the answer."
+      },
+      "retrieval": {
+        "all_evidence_found": true,
+        "first_passage_relevant": true,
+        "reciprocal_rank": 1.0
+      },
+      "cited_evidence": true
+    },
+    {
+      "id": "Q08",
+      "type": "single fact",
+      "question": "Am I allowed to plug my own USB stick into my work laptop?",
+      "answer": "No. Personal USB drives must not be connected to your work laptop. You can request an encrypted company drive from IT. [halden_employee_handbook, page 13]",
+      "passages": [
+        {
+          "document": "halden_employee_handbook",
+          "page": 13,
+          "text": "Halden Technologies Employee Handbook, version 4.2 Internal. Fictional test document. Page 13 7 IT and information security 7.1 Devices and accounts Halden provides a laptop and a phone where the role needs them. Devices are encrypted and managed by IT; the screen locks after 5 minutes of inactivity. Do not install software outside the Software Center, and do not connect personal USB drives. Encrypted company drives can be requested from IT. Personal phones can be used for email and calendar only through the managed work app. Confidential data must not be stored on personal devices. 7.2 Passwords and multi-factor authentication Passwords must have at least 14 characters. Halden Vault, the company password manager, is mandatory for work passwords. Multi-factor authentication is required for all systems that support it, and always for remote access. 7.3 Data classification All company information belongs to one of four classes, described in Appendix D: Public, Internal, Confidential and Restricted. The class decides how the information may be stored, shared and printed. If you are unsure, treat the information as Confidential until you have asked."
+        },
+        {
+          "document": "halden_workplace_onboarding_guide",
+          "page": 7,
+          "text": "17:00. Create a ticket in the service desk portal or write to servicedesk@halden.example. The response targets depend on the priority of the ticket. Priority Example Response target Critical Lost or stolen laptop with company data, suspected account takeover, an outage that stops many people 30 minutes High You cannot work because of a fault in your own device or account 4 hours Normal A software request or a question about an account 1 working day Low A cosmetic problem or an advice request 3 working days Important. A lost device or a suspected data leak must be reported to the security team within 1 hour, at any time of day (handbook section 7.5). Do not wait for the service desk to open."
+        },
+        {
+          "document": "halden_employee_handbook",
+          "page": 4,
+          "text": "Halden Technologies Employee Handbook, version 4.2 Internal. Fictional test document. Page 4 . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 13 7.1 Devices and accounts . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 13 7.2 Passwords and multi-factor authentication . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 13 7.3 Data classification . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 13 7.4 Using AI tools . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 13 7.5 Reporting incidents 14 8 Health, safety and wellbeing . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 14 8.1 Safe workplace . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 14 8.2 Ergonomics . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 14 8.3 Mental health support 15 9 Code of conduct . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . ."
+        },
+        {
+          "document": "halden_employee_handbook",
+          "page": 11,
+          "text": "desk, chair or similar. The equipment allowance can be claimed again after 4 years. Screens, keyboards and headsets can be borrowed from IT for free. 5.3 Working from another country You can work remotely from another EU or EEA country or the United Kingdom for up to 20 working days in a calendar year. The request must be sent to your manager and the People team at least 4 weeks ahead, because working abroad can affect tax, social security and insurance. Working from other countries is not allowed, except on an approved business trip. Time spent travelling counts as working abroad if work is done during it."
+        },
+        {
+          "document": "halden_employee_handbook",
+          "page": 3,
+          "text": "model . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 11 5.2 Home office support . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 11 5.3 Working from another country 12 6 Travel and expenses . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 12 6.1 Approval and booking . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 12 6.2 Transport rules . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 12 6.3 Hotels . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 12 6.4 Daily allowance . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 12 6.5 Claiming expenses 13 7 IT and information security"
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true,
+          true
+        ],
+        "reason": "The answer states that personal USB drives must not be connected and that an encrypted company drive can be requested from IT, matching the known answer fully with no conflicts."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true,
+          true
+        ],
+        "reason": "Page 13 of the handbook states that personal USB drives must not be connected and that encrypted company drives can be requested from IT, so every statement in the answer is supported."
+      },
+      "retrieval": {
+        "all_evidence_found": true,
+        "first_passage_relevant": true,
+        "reciprocal_rank": 1.0
+      },
+      "cited_evidence": true
+    },
+    {
+      "id": "Q09",
+      "type": "table",
+      "question": "What is the most a hotel in Stockholm can cost per night without extra approval?",
+      "answer": "A hotel in Stockholm can cost up to €190 per night without extra approval. [halden_employee_handbook, page 20]",
+      "passages": [
+        {
+          "document": "halden_employee_handbook",
+          "page": 20,
+          "text": "Halden Technologies Employee Handbook, version 4.2 Internal. Fictional test document. Page 20 Appendix B: Hotel limits per night Limits include breakfast and taxes. City Limit per night Helsinki €170 Tampere €150 Tallinn €130 Stockholm €190 Berlin €160 London €240 New York €330 Other EU cities €150 Other cities outside the EU €200"
+        },
+        {
+          "document": "halden_employee_handbook",
+          "page": 12,
+          "text": "B. For cities not listed, the limit is €150 within the EU and €200 elsewhere. A hotel above the limit needs the manager's approval before booking. 6.4 Daily allowance A daily allowance is paid for trips of more than 6 hours. In Finland the partial allowance (more than 6 hours) is €24 and the full allowance (more than 10 hours) is €54. Rates for other countries are in Appendix C. If meals are provided free of charge, the allowance is reduced: by 25 percent for a free breakfast and by 50 percent for each free lunch or dinner. If all three meals are provided, no allowance is paid. 6.5 Claiming expenses Submit the expense claim in the expense system within 30 days of the end of the trip. Attach a receipt for every expense; receipts are not needed for daily allowances and mileage. Approved claims are paid within 10 working days. The following are not reimbursed: alcohol, fines and parking penalties, minibar and personal entertainment, travel costs of family members, and costs that exceed the rules without prior approval. Note. A claim submitted after 30 days is paid only if the manager and the Finance team agree to the delay in writing."
+        },
+        {
+          "document": "halden_employee_handbook",
+          "page": 12,
+          "text": "Halden Technologies Employee Handbook, version 4.2 Internal. Fictional test document. Page 12 6 Travel and expenses 6.1 Approval and booking All business travel must be approved by the manager before booking. Trips with a total estimated cost of more than €2,000 also need the approval of the department director. Flights, trains and hotels are booked through the TravelDesk platform, which applies the rules below automatically. 6.2 Transport rules • Flights shorter than 6 hours are booked in economy class. Flights of 6 hours or longer may be booked in premium economy. • Business class is not allowed unless the CFO has approved it in writing before booking. • Trains are booked in second class. Taxis are allowed when public transport is not practical or after 22:00. • Rental cars need the manager's approval. Using your own car is paid €0.55 per kilometre, plus €0.03 per kilometre for each passenger. 6.3 Hotels Hotel prices have a nightly limit that includes breakfast and taxes. The limits for the main cities are in Appendix B. For cities not listed, the limit is €150 within the EU and €200 elsewhere. A hotel above the limit needs the manager's approval before booking."
+        },
+        {
+          "document": "halden_employee_handbook",
+          "page": 16,
+          "text": "in a role, an employee may apply for an internal vacancy without the current manager's approval; the manager is informed before an offer is made. 10.4 Training budget Each employee has a training budget of €1,500 per calendar year for courses, books and conferences that support the role. The budget does not carry over. Training that takes more than 3 working days needs the manager's approval even when it is within the budget. Mentoring is available through the People team and is free of charge."
+        },
+        {
+          "document": "halden_employee_handbook",
+          "page": 3,
+          "text": "model . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 11 5.2 Home office support . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 11 5.3 Working from another country 12 6 Travel and expenses . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 12 6.1 Approval and booking . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 12 6.2 Transport rules . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 12 6.3 Hotels . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 12 6.4 Daily allowance . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 12 6.5 Claiming expenses 13 7 IT and information security"
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true,
+          true
+        ],
+        "reason": "The answer gives the €190 per night limit, which is the fact the question asks for; omitting that it includes breakfast and taxes is a minor qualifier about what the cap covers, and nothing conflicts with the known answer."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true,
+          true
+        ],
+        "reason": "Page 20 gives the Stockholm limit as €190 per night, and page 12 states that only a hotel above the limit needs the manager's approval before booking, so the answer's claim follows."
+      },
+      "retrieval": {
+        "all_evidence_found": true,
+        "first_passage_relevant": true,
+        "reciprocal_rank": 1.0
+      },
+      "cited_evidence": true
+    },
+    {
+      "id": "Q10",
+      "type": "table",
+      "question": "What is the full daily allowance for a business trip to Germany?",
+      "answer": "The full daily allowance for a business trip to Germany is €71 per day for trips longer than 10 hours. [halden_employee_handbook, page 21]",
+      "passages": [
+        {
+          "document": "halden_employee_handbook",
+          "page": 21,
+          "text": "Halden Technologies Employee Handbook, version 4.2 Internal. Fictional test document. Page 21 Appendix C: Daily allowances Allowances are per day for trips of more than 6 hours (partial) or more than 10 hours (full). Trips abroad are paid at the full rate when they last more than 10 hours. Country Partial day (over 6 hours) Full day (over 10 hours) Finland €24 €54 Estonia €24 €48 Sweden €40 €79 Germany €36 €71 United Kingdom €42 €84 United States €44 €88"
+        },
+        {
+          "document": "halden_employee_handbook",
+          "page": 12,
+          "text": "B. For cities not listed, the limit is €150 within the EU and €200 elsewhere. A hotel above the limit needs the manager's approval before booking. 6.4 Daily allowance A daily allowance is paid for trips of more than 6 hours. In Finland the partial allowance (more than 6 hours) is €24 and the full allowance (more than 10 hours) is €54. Rates for other countries are in Appendix C. If meals are provided free of charge, the allowance is reduced: by 25 percent for a free breakfast and by 50 percent for each free lunch or dinner. If all three meals are provided, no allowance is paid. 6.5 Claiming expenses Submit the expense claim in the expense system within 30 days of the end of the trip. Attach a receipt for every expense; receipts are not needed for daily allowances and mileage. Approved claims are paid within 10 working days. The following are not reimbursed: alcohol, fines and parking penalties, minibar and personal entertainment, travel costs of family members, and costs that exceed the rules without prior approval. Note. A claim submitted after 30 days is paid only if the manager and the Finance team agree to the delay in writing."
+        },
+        {
+          "document": "halden_employee_handbook",
+          "page": 23,
+          "text": "Halden Technologies Employee Handbook, version 4.2 Internal. Fictional test document. Page 23 Appendix E: Glossary Term Meaning Core hours 10:00 to 15:00, when employees should be available (section 2.3). Leave year The period from 1 April to 31 March in which annual leave is earned and taken. Probation The first 6 months of employment, with a 14-day notice period (section 2.2). Kela The Social Insurance Institution of Finland, which pays sickness allowance. TyEL The Finnish statutory employment pension. TravelDesk The platform for booking business travel. Halden Vault The company password manager. SpeakUp The external reporting channel for concerns. Calibration A meeting of managers to make performance ratings consistent. Per diem A daily allowance paid for business trips of more than 6 hours."
+        },
+        {
+          "document": "halden_employee_handbook",
+          "page": 11,
+          "text": "desk, chair or similar. The equipment allowance can be claimed again after 4 years. Screens, keyboards and headsets can be borrowed from IT for free. 5.3 Working from another country You can work remotely from another EU or EEA country or the United Kingdom for up to 20 working days in a calendar year. The request must be sent to your manager and the People team at least 4 weeks ahead, because working abroad can affect tax, social security and insurance. Working from other countries is not allowed, except on an approved business trip. Time spent travelling counts as working abroad if work is done during it."
+        },
+        {
+          "document": "halden_employee_handbook",
+          "page": 3,
+          "text": "model . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 11 5.2 Home office support . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 11 5.3 Working from another country 12 6 Travel and expenses . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 12 6.1 Approval and booking . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 12 6.2 Transport rules . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 12 6.3 Hotels . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 12 6.4 Daily allowance . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 12 6.5 Claiming expenses 13 7 IT and information security"
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true,
+          true
+        ],
+        "reason": "The answer states €71 per day for trips longer than 10 hours, which matches the known answer with no conflicting information."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true,
+          true
+        ],
+        "reason": "Page 21 lists Germany's full-day allowance as €71 for trips over 10 hours, and states that trips abroad are paid at the full rate when they last more than 10 hours, so every statement in the answer is supported."
+      },
+      "retrieval": {
+        "all_evidence_found": true,
+        "first_passage_relevant": true,
+        "reciprocal_rank": 1.0
+      },
+      "cited_evidence": true
+    },
+    {
+      "id": "Q11",
+      "type": "table",
+      "question": "My laptop is broken and I cannot work. How fast should the IT service desk respond?",
+      "answer": "This is a **high-priority** issue, with a service desk response target of **4 hours**. [halden_workplace_onboarding_guide, page 7]",
+      "passages": [
+        {
+          "document": "halden_workplace_onboarding_guide",
+          "page": 7,
+          "text": "17:00. Create a ticket in the service desk portal or write to servicedesk@halden.example. The response targets depend on the priority of the ticket. Priority Example Response target Critical Lost or stolen laptop with company data, suspected account takeover, an outage that stops many people 30 minutes High You cannot work because of a fault in your own device or account 4 hours Normal A software request or a question about an account 1 working day Low A cosmetic problem or an advice request 3 working days Important. A lost device or a suspected data leak must be reported to the security team within 1 hour, at any time of day (handbook section 7.5). Do not wait for the service desk to open."
+        },
+        {
+          "document": "halden_workplace_onboarding_guide",
+          "page": 7,
+          "text": "yourself in the self-service portal after verifying with multi-factor authentication. After 3 failed attempts the account is locked for 15 minutes. If you cannot use multi-factor authentication, for example because you lost your phone, the IT service desk resets access after checking your identity by video call. Remember that passwords need at least 14 characters and must be kept in Halden Vault (handbook section 7.2). 4.3 Software, equipment and printing Install approved software from the Software Center. Software that costs money needs your manager's approval and is ordered by IT. Monitors, keyboards and headsets can be borrowed from IT without cost. The allowance for a home desk or chair is described in the handbook (section 5.2). Printing uses secure print: you send a job and release it at any printer with your badge. Documents classified as Confidential or Restricted should be printed only when needed (handbook Appendix D). 4.4 IT service desk The IT service desk is open on weekdays from 08:00 to 17:00. Create a ticket in the service desk portal or write to servicedesk@halden.example. The response targets depend on the priority of the ticket."
+        },
+        {
+          "document": "halden_employee_handbook",
+          "page": 6,
+          "text": "it once a year, normally in November. Changes take effect on 1 January unless the notice says otherwise. The revision history is in Appendix F. 1.3 Who to ask Start with your manager. For questions about pay, leave or contracts, contact the People team. For questions about devices, accounts or security, contact the IT service desk. Contact details are in section 12. The companion Workplace and Onboarding Guide covers the offices, starting at Halden, the tools and IT help, and the 2026 calendar with paydays and public holidays. The handbook sets the rules; the guide explains how to follow them day to day."
+        },
+        {
+          "document": "halden_workplace_onboarding_guide",
+          "page": 11,
+          "text": "Halden Technologies Workplace and Onboarding Guide, version 2.1 Internal. Fictional test document. Page 11 7 Who to ask 7.1 Contacts by topic Topic Contact Contracts, pay, leave, onboarding People team, people@halden.example, +358 20 555 0101 Devices, accounts, software IT service desk, servicedesk@halden.example, +358 20 555 0102, weekdays 08:00 to 17:00 Security incidents, lost devices Security team, security@halden.example, +358 20 555 0103, answered at all times Offices, badges, parking, visitors Facilities team, facilities@halden.example, or the reception of your office Expenses and travel Finance team, expenses@halden.example Data protection Data Protection Officer, dpo@halden.example Concerns and reports SpeakUp, speakup.halden.example, open 24 hours"
+        },
+        {
+          "document": "halden_workplace_onboarding_guide",
+          "page": 3,
+          "text": ". . . . . . . . . . . . . . . . . . . . . . . 6 3.2 Your first day . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 6 3.3 First week and the first three months . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 6 3.4 Required training in the first 30 days 7 4 Tools and IT help . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 7 4.1 The systems you will use . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 7 4.2 Passwords and accounts . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 7 4.3 Software, equipment and printing . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 7 4.4 IT service desk 8 5 The 2026 calendar . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 8 5.1 Public holidays and closing days . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 8 5.2 Paydays in 2026 . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . ."
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true,
+          true
+        ],
+        "reason": "The answer states the 4-hour response target and High priority, matching the known answer."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true,
+          true
+        ],
+        "reason": "The guide's priority table lists \"You cannot work because of a fault in your own device or account\" as High with a 4-hour response target, which covers a broken laptop that stops the user working, so every statement in the answer is supported."
+      },
+      "retrieval": {
+        "all_evidence_found": true,
+        "first_passage_relevant": true,
+        "reciprocal_rank": 1.0
+      },
+      "cited_evidence": true
+    },
+    {
+      "id": "Q12",
+      "type": "table",
+      "question": "On which date is the August 2026 salary paid?",
+      "answer": "The August 2026 salary is paid on **Friday, 14 August**. [halden_workplace_onboarding_guide, page 9]",
+      "passages": [
+        {
+          "document": "halden_workplace_onboarding_guide",
+          "page": 9,
+          "text": "Halden Technologies Workplace and Onboarding Guide, version 2.1 Internal. Fictional test document. Page 9 Month Payday Note June 2026 Monday 15 June 15th. Holiday bonus (50 percent of holiday pay) is paid with this salary. July 2026 Wednesday 15 July 15th. August 2026 Friday 14 August 15th is a weekend day, so paid on the last working day before it. September 2026 Tuesday 15 September 15th. October 2026 Thursday 15 October 15th. November 2026 Friday 13 November 15th is a weekend day, so paid on the last working day before it. December 2026 Tuesday 15 December 15th. 5.3 Performance and leave dates Date Event 31 January Goals for the year are agreed with the manager. February and March Annual performance reviews. 31 March 2026 The leave year 2025 to 2026 ends. Up to 5 unused days can be carried over with written approval (handbook section 4.1). 1 April 2026 The new leave year starts. Salary changes from the March review take effect. April Promotion decisions, first round. 2 May to 30 September The window for summer leave of at least 4 consecutive weeks. August Mid-year check-in. It is not rated. October Promotion decisions, second round."
+        },
+        {
+          "document": "halden_workplace_onboarding_guide",
+          "page": 8,
+          "text": "Paydays in 2026 Salary is paid on the 15th of the month, or on the last working day before it when the 15th is a weekend day (handbook section 3.1). The pay slip is in PeoplePortal on the day of payment. Month Payday Note January 2026 Thursday 15 January 15th. February 2026 Friday 13 February 15th is a weekend day, so paid on the last working day before it. March 2026 Friday 13 March 15th is a weekend day, so paid on the last working day before it. Company bonus (if targets are met) is paid with this salary. April 2026 Wednesday 15 April 15th. May 2026 Friday 15 May 15th."
+        },
+        {
+          "document": "halden_workplace_onboarding_guide",
+          "page": 8,
+          "text": "Date Day Finland Estonia 1 January Thursday New Year's Day New Year's Day 6 January Tuesday Epiphany Working day 24 February Tuesday Working day Independence Day 3 April Friday Good Friday Good Friday 5 April Sunday Easter Sunday Easter Sunday 6 April Monday Easter Monday Working day 1 May Friday May Day Spring Day 14 May Thursday Ascension Day Working day 24 May Sunday Whit Sunday Whit Sunday 19 June Friday Midsummer Eve Working day 20 June Saturday Midsummer Day Working day 23 June Tuesday Working day Victory Day 24 June Wednesday Working day Midsummer Day 20 August Thursday Working day Day of Restoration of Independence 31 October Saturday All Saints' Day Working day 6 December Sunday Independence Day Working day 24 December Thursday Christmas Eve Christmas Eve 25 December Friday Christmas Day Christmas Day 26 December Saturday St Stephen's Day Boxing Day In addition, all Halden offices are closed on 28, 29 and 30 December 2026 as company closing days. These three days are paid and are not deducted from annual leave. 5.2 Paydays in 2026 Salary is paid on the 15th of the month, or on the last working day before it when the 15th is a weekend day (handbook section 3.1)."
+        },
+        {
+          "document": "halden_workplace_onboarding_guide",
+          "page": 3,
+          "text": ". . . . . . . . . . . . . . . . . . . . . . 8 5.2 Paydays in 2026 . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 9 5.3 Performance and leave dates 10 6 Safety and emergencies . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 10 6.1 In an emergency . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 10 6.2 Lost badge or visitors in trouble . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 10 6.3 Wellbeing support 11 7 Who to ask . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 11 7.1 Contacts by topic 12 8 Frequently asked practical questions . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 12 8.1 Everyday questions 13 Appendix: Where to find it in the Employee Handbook"
+        },
+        {
+          "document": "halden_employee_handbook",
+          "page": 19,
+          "text": "Halden Technologies Employee Handbook, version 4.2 Internal. Fictional test document. Page 19 Appendix A: Annual leave by service Leave is earned per full month worked in the leave year (1 April to 31 March). The table shows the entitlement for a full leave year. Situation Earned per month Days per full year Extra long-service days Total per year Employed less than 1 year on 31 March 2.0 24 0 24 1 to under 5 years of service 2.5 30 0 30 5 to under 10 years of service 2.5 30 1 31 10 years of service or more 2.5 30 2 32 Example: an employee who started on 1 June 2023 has more than a year of service on 31 March 2025 and earns 2.5 days a month. In the leave year 2025 to 2026 they earn 30 days. They reach 5 years of service on 1 June 2028; from the leave year in which this happens they receive one extra day."
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true,
+          true
+        ],
+        "reason": "The answer gives Friday, 14 August for the August 2026 salary, which matches the known answer of Friday 14 August 2026."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true,
+          true
+        ],
+        "reason": "Page 9 of the onboarding guide states that the August 2026 payday is Friday 14 August, matching the answer."
+      },
+      "retrieval": {
+        "all_evidence_found": true,
+        "first_passage_relevant": true,
+        "reciprocal_rank": 1.0
+      },
+      "cited_evidence": true
+    },
+    {
+      "id": "Q13",
+      "type": "table",
+      "question": "Do I get a paid day off when I move to a new home?",
+      "answer": "Yes. You get 1 paid day off per year for moving house, taken on the day of the move. You’ll need to provide proof of your new address. [halden_employee_handbook, page 9]",
+      "passages": [
+        {
+          "document": "halden_employee_handbook",
+          "page": 9,
+          "text": "during the first 60 working days of leave for the parent who takes the longer leave, and during the first 20 working days for the other parent. In practice the company pays the difference between the statutory parental allowance and the employee's normal salary for those days. Temporary childcare leave is available when a child under 10 falls ill suddenly: up to 4 days for each illness. The company pays full salary for the first 2 such days in a calendar year; further days are unpaid or taken as annual leave. 4.4 Other paid leave Reason Paid days Conditions Study leave 5 a year Approved studies or exams that support the role. Apply 4 weeks ahead. Bereavement, close family 3 Spouse, child, parent or sibling. Bereavement, other relatives 1 Grandparent, grandchild, parent-in-law or similar. Own wedding 1 Within 30 days of the wedding. Moving house 1 a year On the day of the move, with proof of the new address. Volunteering day 1 a year Registered non-profit work arranged with the manager."
+        },
+        {
+          "document": "halden_employee_handbook",
+          "page": 7,
+          "text": "Core hours, when you should be available, are 10:00 to 15:00. Lunch of 30 minutes is not counted as working time. Teams agree their own meeting hours inside the core hours. No meeting should be scheduled before 09:00 or after 16:00 without the consent of everyone invited, and not at all on the employee's agreed day off. 2.4 Overtime and on-call duty Overtime must be approved by the manager before it is worked. The first two hours of overtime in a day are paid at the normal hourly rate plus 50 percent; further hours that day are paid at the normal hourly rate plus 100 percent. Instead of pay, you can agree with your manager to take the time off at the same ratio. Overtime must be paid or compensated within the following two months. On-call duty is voluntary unless it is part of your role description. An on-call day pays an allowance of €40. Hours actually worked during on-call are paid as overtime if they exceed your regular daily hours, and otherwise at the normal rate. After a night call-out that ends after 01:00, you may start work at 12:00 the next day with full pay."
+        },
+        {
+          "document": "halden_employee_handbook",
+          "page": 9,
+          "text": "Up to 5 days of unused leave can be carried to the next leave year with the manager's written approval. Other unused leave is paid out at the end of the leave year only when the employment ends. 4.2 Sick leave Tell your manager by 09:00 on the first day of absence. Sickness of up to 3 calendar days can be certified by the employee, at most three times in any rolling 12 months. From the fourth day, or when the limit is exceeded, a medical certificate from Medifit or another doctor is needed. During sick leave the company pays full salary for the first 30 calendar days of each period of sickness. After that, the sickness allowance from Kela (Finland) or the Health Insurance Fund (Estonia) is paid to the employee, and the company's payment ends. Two sickness absences separated by less than 30 days count as one period. 4.3 Family leave Parental leave follows the statutory rules. In addition, the company pays full salary during the first 60 working days of leave for the parent who takes the longer leave, and during the first 20 working days for the other parent."
+        },
+        {
+          "document": "halden_employee_handbook",
+          "page": 3,
+          "text": ". . . . . . . . 8 3.2 Salary review and bonus . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 8 3.3 Pension and insurance . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 8 3.4 Occupational health care . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 8 3.5 Lunch, wellbeing and bike benefits 9 4 Leave and absence . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 9 4.1 Annual leave . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 9 4.2 Sick leave . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 9 4.3 Family leave . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 9 4.4 Other paid leave 11 5 Remote and hybrid work . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 11 5.1 Hybrid model . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 11 5.2 Home office support . . . . . . . . . . ."
+        },
+        {
+          "document": "halden_workplace_onboarding_guide",
+          "page": 8,
+          "text": "Paydays in 2026 Salary is paid on the 15th of the month, or on the last working day before it when the 15th is a weekend day (handbook section 3.1). The pay slip is in PeoplePortal on the day of payment. Month Payday Note January 2026 Thursday 15 January 15th. February 2026 Friday 13 February 15th is a weekend day, so paid on the last working day before it. March 2026 Friday 13 March 15th is a weekend day, so paid on the last working day before it. Company bonus (if targets are met) is paid with this salary. April 2026 Wednesday 15 April 15th. May 2026 Friday 15 May 15th."
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true,
+          true
+        ],
+        "reason": "The answer states all the facts in the known answer (1 paid day per year, on the day of the move, with proof of the new address) and adds nothing conflicting."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true,
+          true
+        ],
+        "reason": "The handbook's 'Other paid leave' table on page 9 states that moving house gives 1 paid day a year, on the day of the move, with proof of the new address, which matches every statement in the answer."
+      },
+      "retrieval": {
+        "all_evidence_found": true,
+        "first_passage_relevant": true,
+        "reciprocal_rank": 1.0
+      },
+      "cited_evidence": true
+    },
+    {
+      "id": "Q14",
+      "type": "table",
+      "question": "How long does the data protection course for new employees take?",
+      "answer": "The data protection course takes 30 minutes. [halden_workplace_onboarding_guide, page 6]",
+      "passages": [
+        {
+          "document": "halden_workplace_onboarding_guide",
+          "page": 6,
+          "text": "meet the people you work with most, receive access to the systems you need, and agree the goals for your first 30, 60 and 90 days with your manager. Your buddy is a colleague who answers practical questions for the first three months; the buddy is not your manager. The probation period lasts 6 months (handbook section 2.2). Your manager holds a probation review with you at the end of month 3 and again at the end of month 5. Employees who need to take a long absence during probation should read how probation is extended in the handbook. 3.4 Required training in the first 30 days Course Length Why Information security awareness 45 minutes Passwords, phishing, devices and data classes (handbook section 7). Data protection 30 minutes Handling personal data and what to do in a breach. Code of conduct 30 minutes Respect, gifts, conflicts of interest and speaking up (handbook section 9). Health and safety 20 minutes Evacuation, first aid and reporting accidents (handbook section 8). All four courses must be completed within 30 days of the start date. The People team sends a reminder after 20 days and tells the manager if a course is still open after 30 days."
+        },
+        {
+          "document": "halden_employee_handbook",
+          "page": 13,
+          "text": "class decides how the information may be stored, shared and printed. If you are unsure, treat the information as Confidential until you have asked. 7.4 Using AI tools Only AI tools on the approved list on the intranet page may be used with company information. Confidential and Restricted information must never be entered into AI tools that are not on the list. A person must review AI-generated content before it is sent to a customer, published or used in a decision about a person. Employees are responsible for the content they produce with AI tools, including mistakes. Do not enter personal data about customers or colleagues into an AI tool unless the tool is approved for personal data. 7.5 Reporting incidents Report a lost or stolen device, a suspected phishing email that you opened, or any suspected leak of data to the security team immediately and at most within 1 hour of noticing it. Do not wait to see whether the problem goes away. The Data Protection Officer decides whether the supervisory authority must be notified; the legal deadline for that notification is 72 hours."
+        },
+        {
+          "document": "halden_workplace_onboarding_guide",
+          "page": 3,
+          "text": ". . . . . . . . . . . . . . . . . . . . . . . 6 3.2 Your first day . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 6 3.3 First week and the first three months . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 6 3.4 Required training in the first 30 days 7 4 Tools and IT help . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 7 4.1 The systems you will use . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 7 4.2 Passwords and accounts . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 7 4.3 Software, equipment and printing . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 7 4.4 IT service desk 8 5 The 2026 calendar . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 8 5.1 Public holidays and closing days . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 8 5.2 Paydays in 2026 . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . ."
+        },
+        {
+          "document": "halden_employee_handbook",
+          "page": 7,
+          "text": "Halden Technologies Employee Handbook, version 4.2 Internal. Fictional test document. Page 7 2 Working at Halden 2.1 Types of employment Halden offers permanent, fixed-term, part-time and trainee employment. A fixed-term contract states the reason for the fixed term and its end date. Part-time employees receive pay, leave and benefits in proportion to their working time, except where a benefit is stated as a fixed amount (for example the wellbeing allowance in section 3.5). 2.2 Probation period Every new employee has a probation period of 6 months. For a fixed-term contract shorter than 12 months, the probation period is half of the contract length, and at most 6 months. During probation either side can end the employment with 14 days' notice. The employer must give a reason that is not discrimination or otherwise unlawful. Probation is extended by the length of any absence of more than 30 days, for example long sick leave. The employee is told in writing when probation is extended. 2.3 Working hours The regular working time is 37.5 hours a week, which is 7.5 hours a day from Monday to Friday. Halden uses flexible hours: you can start between 07:00 and 10:00 and finish accordingly."
+        },
+        {
+          "document": "halden_employee_handbook",
+          "page": 16,
+          "text": "in a role, an employee may apply for an internal vacancy without the current manager's approval; the manager is informed before an offer is made. 10.4 Training budget Each employee has a training budget of €1,500 per calendar year for courses, books and conferences that support the role. The budget does not carry over. Training that takes more than 3 working days needs the manager's approval even when it is within the budget. Mentoring is available through the People team and is free of charge."
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true,
+          true
+        ],
+        "reason": "The answer states the course takes 30 minutes, which matches the known answer exactly, and the added citation does not conflict."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true,
+          true
+        ],
+        "reason": "The onboarding guide's required training table on page 6 lists Data protection as 30 minutes, which matches the answer."
+      },
+      "retrieval": {
+        "all_evidence_found": true,
+        "first_passage_relevant": true,
+        "reciprocal_rank": 1.0
+      },
+      "cited_evidence": true
+    },
+    {
+      "id": "Q15",
+      "type": "several facts",
+      "question": "I have worked here for 7 years. How many days of annual leave do I get in a full year, and what is my notice period if I resign?",
+      "answer": "With 7 years of service, you get **31 working days of annual leave** in a full leave year. If you resign after probation, your notice period is **2 months**. [halden_employee_handbook, page 19][halden_employee_handbook, page 17]",
+      "passages": [
+        {
+          "document": "halden_employee_handbook",
+          "page": 9,
+          "text": "Halden Technologies Employee Handbook, version 4.2 Internal. Fictional test document. Page 9 4 Leave and absence 4.1 Annual leave The leave year runs from 1 April to 31 March. Employees earn annual leave for each full month worked in the leave year: 2 working days a month if the employment had lasted less than one year on 31 March, and 2.5 working days a month if it had lasted a year or more. A full leave year therefore gives 30 working days. Halden adds extra leave for long service: 1 extra working day after 5 years of service and 2 extra working days after 10 years. Appendix A shows the entitlement by service. The summer leave of at least 4 consecutive weeks is taken between 2 May and 30 September. The remainder, the winter leave, is taken at a time agreed with the manager before the leave year ends. Request leave in the HR system at least 2 weeks ahead for up to 5 days, and at least 6 weeks ahead for 10 or more consecutive days. The manager answers within 5 working days. During busy periods a team may be asked to avoid overlapping leave, but approved leave is not withdrawn except in an emergency."
+        },
+        {
+          "document": "halden_employee_handbook",
+          "page": 19,
+          "text": "Halden Technologies Employee Handbook, version 4.2 Internal. Fictional test document. Page 19 Appendix A: Annual leave by service Leave is earned per full month worked in the leave year (1 April to 31 March). The table shows the entitlement for a full leave year. Situation Earned per month Days per full year Extra long-service days Total per year Employed less than 1 year on 31 March 2.0 24 0 24 1 to under 5 years of service 2.5 30 0 30 5 to under 10 years of service 2.5 30 1 31 10 years of service or more 2.5 30 2 32 Example: an employee who started on 1 June 2023 has more than a year of service on 31 March 2025 and earns 2.5 days a month. In the leave year 2025 to 2026 they earn 30 days. They reach 5 years of service on 1 June 2028; from the leave year in which this happens they receive one extra day."
+        },
+        {
+          "document": "halden_employee_handbook",
+          "page": 17,
+          "text": "Halden Technologies Employee Handbook, version 4.2 Internal. Fictional test document. Page 17 11 Leaving Halden 11.1 Notice periods After the probation period the employee's notice period is 1 month if the employment has lasted up to 5 years, and 2 months if it has lasted more than 5 years. The employer's notice period follows the law and the employment contract; it is never shorter than the employee's. Notice must be given in writing. 11.2 The last weeks • Return all equipment, including the laptop, phone, badge and bike lease items if applicable, by the last working day. • Unused annual leave is paid out with the final salary. • An exit interview with the People team is offered. It is voluntary. • Access to systems ends at the end of the last working day. • A reference letter is issued within 5 working days of a request. 11.3 Records after employment Payroll records are kept for 10 years after the employment ends. Other personnel records are deleted after 2 years unless the law requires a longer period."
+        },
+        {
+          "document": "halden_employee_handbook",
+          "page": 9,
+          "text": "Up to 5 days of unused leave can be carried to the next leave year with the manager's written approval. Other unused leave is paid out at the end of the leave year only when the employment ends. 4.2 Sick leave Tell your manager by 09:00 on the first day of absence. Sickness of up to 3 calendar days can be certified by the employee, at most three times in any rolling 12 months. From the fourth day, or when the limit is exceeded, a medical certificate from Medifit or another doctor is needed. During sick leave the company pays full salary for the first 30 calendar days of each period of sickness. After that, the sickness allowance from Kela (Finland) or the Health Insurance Fund (Estonia) is paid to the employee, and the company's payment ends. Two sickness absences separated by less than 30 days count as one period. 4.3 Family leave Parental leave follows the statutory rules. In addition, the company pays full salary during the first 60 working days of leave for the parent who takes the longer leave, and during the first 20 working days for the other parent."
+        },
+        {
+          "document": "halden_employee_handbook",
+          "page": 9,
+          "text": "during the first 60 working days of leave for the parent who takes the longer leave, and during the first 20 working days for the other parent. In practice the company pays the difference between the statutory parental allowance and the employee's normal salary for those days. Temporary childcare leave is available when a child under 10 falls ill suddenly: up to 4 days for each illness. The company pays full salary for the first 2 such days in a calendar year; further days are unpaid or taken as annual leave. 4.4 Other paid leave Reason Paid days Conditions Study leave 5 a year Approved studies or exams that support the role. Apply 4 weeks ahead. Bereavement, close family 3 Spouse, child, parent or sibling. Bereavement, other relatives 1 Grandparent, grandchild, parent-in-law or similar. Own wedding 1 Within 30 days of the wedding. Moving house 1 a year On the day of the move, with proof of the new address. Volunteering day 1 a year Registered non-profit work arranged with the manager."
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true,
+          true
+        ],
+        "reason": "The answer states 31 working days of annual leave and a 2-month notice period, matching the known answer, with the extra \"after probation\" qualifier being consistent for someone with 7 years of service."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true,
+          true
+        ],
+        "reason": "The appendix gives 31 days for 5 to under 10 years of service, and page 17 gives a 2-month employee notice period after probation for employment lasting more than 5 years, so all statements are supported."
+      },
+      "retrieval": {
+        "all_evidence_found": true,
+        "first_passage_relevant": true,
+        "reciprocal_rank": 1.0
+      },
+      "cited_evidence": true
+    },
+    {
+      "id": "Q16",
+      "type": "several facts",
+      "question": "I drove 100 km for work in my own car with one colleague as a passenger. How much am I paid?",
+      "answer": "You’re paid €58: €0.55 per kilometre, plus €0.03 per kilometre for your one passenger, over 100 km. [halden_employee_handbook, page 12]",
+      "passages": [
+        {
+          "document": "halden_employee_handbook",
+          "page": 12,
+          "text": "Halden Technologies Employee Handbook, version 4.2 Internal. Fictional test document. Page 12 6 Travel and expenses 6.1 Approval and booking All business travel must be approved by the manager before booking. Trips with a total estimated cost of more than €2,000 also need the approval of the department director. Flights, trains and hotels are booked through the TravelDesk platform, which applies the rules below automatically. 6.2 Transport rules • Flights shorter than 6 hours are booked in economy class. Flights of 6 hours or longer may be booked in premium economy. • Business class is not allowed unless the CFO has approved it in writing before booking. • Trains are booked in second class. Taxis are allowed when public transport is not practical or after 22:00. • Rental cars need the manager's approval. Using your own car is paid €0.55 per kilometre, plus €0.03 per kilometre for each passenger. 6.3 Hotels Hotel prices have a nightly limit that includes breakfast and taxes. The limits for the main cities are in Appendix B. For cities not listed, the limit is €150 within the EU and €200 elsewhere. A hotel above the limit needs the manager's approval before booking."
+        },
+        {
+          "document": "halden_employee_handbook",
+          "page": 3,
+          "text": ". . . . . . . . 8 3.2 Salary review and bonus . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 8 3.3 Pension and insurance . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 8 3.4 Occupational health care . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 8 3.5 Lunch, wellbeing and bike benefits 9 4 Leave and absence . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 9 4.1 Annual leave . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 9 4.2 Sick leave . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 9 4.3 Family leave . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 9 4.4 Other paid leave 11 5 Remote and hybrid work . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 11 5.1 Hybrid model . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 11 5.2 Home office support . . . . . . . . . . ."
+        },
+        {
+          "document": "halden_employee_handbook",
+          "page": 3,
+          "text": "model . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 11 5.2 Home office support . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 11 5.3 Working from another country 12 6 Travel and expenses . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 12 6.1 Approval and booking . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 12 6.2 Transport rules . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 12 6.3 Hotels . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 12 6.4 Daily allowance . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 12 6.5 Claiming expenses 13 7 IT and information security"
+        },
+        {
+          "document": "halden_employee_handbook",
+          "page": 12,
+          "text": "B. For cities not listed, the limit is €150 within the EU and €200 elsewhere. A hotel above the limit needs the manager's approval before booking. 6.4 Daily allowance A daily allowance is paid for trips of more than 6 hours. In Finland the partial allowance (more than 6 hours) is €24 and the full allowance (more than 10 hours) is €54. Rates for other countries are in Appendix C. If meals are provided free of charge, the allowance is reduced: by 25 percent for a free breakfast and by 50 percent for each free lunch or dinner. If all three meals are provided, no allowance is paid. 6.5 Claiming expenses Submit the expense claim in the expense system within 30 days of the end of the trip. Attach a receipt for every expense; receipts are not needed for daily allowances and mileage. Approved claims are paid within 10 working days. The following are not reimbursed: alcohol, fines and parking penalties, minibar and personal entertainment, travel costs of family members, and costs that exceed the rules without prior approval. Note. A claim submitted after 30 days is paid only if the manager and the Finance team agree to the delay in writing."
+        },
+        {
+          "document": "halden_employee_handbook",
+          "page": 21,
+          "text": "Halden Technologies Employee Handbook, version 4.2 Internal. Fictional test document. Page 21 Appendix C: Daily allowances Allowances are per day for trips of more than 6 hours (partial) or more than 10 hours (full). Trips abroad are paid at the full rate when they last more than 10 hours. Country Partial day (over 6 hours) Full day (over 10 hours) Finland €24 €54 Estonia €24 €48 Sweden €40 €79 Germany €36 €71 United Kingdom €42 €84 United States €44 €88"
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true,
+          true
+        ],
+        "reason": "The answer gives €58, computed as 100 km × €0.55 plus 100 km × €0.03 for the passenger, which matches the known answer exactly."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true,
+          true
+        ],
+        "reason": "Page 12 gives €0.55 per km plus €0.03 per km per passenger, so (0.55 + 0.03) × 100 = €58, which matches the answer."
+      },
+      "retrieval": {
+        "all_evidence_found": true,
+        "first_passage_relevant": true,
+        "reciprocal_rank": 1.0
+      },
+      "cited_evidence": true
+    },
+    {
+      "id": "Q17",
+      "type": "several facts",
+      "question": "I was on a 12-hour work trip in Finland and lunch was free. How much daily allowance do I get?",
+      "answer": "For a 12-hour trip, the full Finnish allowance is €54. A free lunch reduces it by 50%, so you get **€27**. [halden_employee_handbook, page 12]",
+      "passages": [
+        {
+          "document": "halden_employee_handbook",
+          "page": 12,
+          "text": "B. For cities not listed, the limit is €150 within the EU and €200 elsewhere. A hotel above the limit needs the manager's approval before booking. 6.4 Daily allowance A daily allowance is paid for trips of more than 6 hours. In Finland the partial allowance (more than 6 hours) is €24 and the full allowance (more than 10 hours) is €54. Rates for other countries are in Appendix C. If meals are provided free of charge, the allowance is reduced: by 25 percent for a free breakfast and by 50 percent for each free lunch or dinner. If all three meals are provided, no allowance is paid. 6.5 Claiming expenses Submit the expense claim in the expense system within 30 days of the end of the trip. Attach a receipt for every expense; receipts are not needed for daily allowances and mileage. Approved claims are paid within 10 working days. The following are not reimbursed: alcohol, fines and parking penalties, minibar and personal entertainment, travel costs of family members, and costs that exceed the rules without prior approval. Note. A claim submitted after 30 days is paid only if the manager and the Finance team agree to the delay in writing."
+        },
+        {
+          "document": "halden_employee_handbook",
+          "page": 8,
+          "text": "booked in the Medifit app or by phone (section 12). Occupational health care also covers employees on fixed-term contracts of more than six months. 3.5 Lunch, wellbeing and bike benefits The lunch benefit is €9.00 per working day in Finland and €7.00 per working day in Estonia. It is paid as a taxable benefit on the lunch card and is not given for days of leave or sick leave. The wellbeing allowance is €300 per calendar year for sports, culture or other wellbeing activities. It is a fixed amount, also for part-time employees, and is reimbursed against receipts. Unused amounts do not carry over. The bike benefit lets permanent employees lease a bicycle through the company. The retail price can be at most €2,500, the leasing period is 36 months, and the employee pays the monthly cost from gross salary. If employment ends during the leasing period, the employee can take over the lease or return the bike."
+        },
+        {
+          "document": "halden_employee_handbook",
+          "page": 21,
+          "text": "Halden Technologies Employee Handbook, version 4.2 Internal. Fictional test document. Page 21 Appendix C: Daily allowances Allowances are per day for trips of more than 6 hours (partial) or more than 10 hours (full). Trips abroad are paid at the full rate when they last more than 10 hours. Country Partial day (over 6 hours) Full day (over 10 hours) Finland €24 €54 Estonia €24 €48 Sweden €40 €79 Germany €36 €71 United Kingdom €42 €84 United States €44 €88"
+        },
+        {
+          "document": "halden_employee_handbook",
+          "page": 25,
+          "text": "Halden Technologies Employee Handbook, version 4.2 Internal. Fictional test document. Page 25 Appendix G: Quick reference The key figures of this handbook in one place. If a figure differs from the section it comes from, the section is correct. Topic Rule Section Weekly hours 37.5 hours; core hours 10:00 to 15:00 2.3 Probation 6 months; 14 days' notice 2.2 Payday 15th of the month 3.1 Company bonus Up to 8 percent of annual salary 3.2 Lunch benefit €9.00 Finland, €7.00 Estonia, per working day 3.5 Wellbeing allowance €300 per calendar year 3.5 Annual leave 30 working days; 24 in the first year; extra days from 5 and 10 years 4.1, Appendix A Sick leave Self-certify up to 3 days; full pay for 30 days 4.2 Remote work Up to 3 days a week; 20 days a year abroad 5.1, 5.3 Expense claims Within 30 days; paid within 10 working days 6.5 Gift limit €50 9.2 Security incident report Within 1 hour 7.5 Training budget €1,500 per calendar year 10.4 Notice period 1 month up to 5 years of service, 2 months after 11.1"
+        },
+        {
+          "document": "halden_employee_handbook",
+          "page": 23,
+          "text": "Halden Technologies Employee Handbook, version 4.2 Internal. Fictional test document. Page 23 Appendix E: Glossary Term Meaning Core hours 10:00 to 15:00, when employees should be available (section 2.3). Leave year The period from 1 April to 31 March in which annual leave is earned and taken. Probation The first 6 months of employment, with a 14-day notice period (section 2.2). Kela The Social Insurance Institution of Finland, which pays sickness allowance. TyEL The Finnish statutory employment pension. TravelDesk The platform for booking business travel. Halden Vault The company password manager. SpeakUp The external reporting channel for concerns. Calibration A meeting of managers to make performance ratings consistent. Per diem A daily allowance paid for business trips of more than 6 hours."
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true,
+          true
+        ],
+        "reason": "The answer gives €27, derived from the €54 full allowance reduced by 50% for the free lunch, which matches the known answer."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true,
+          true
+        ],
+        "reason": "Page 12 states the full Finnish allowance of €54 for trips over 10 hours and a 50 percent reduction for a free lunch, so €27 follows by calculation."
+      },
+      "retrieval": {
+        "all_evidence_found": true,
+        "first_passage_relevant": true,
+        "reciprocal_rank": 1.0
+      },
+      "cited_evidence": true
+    },
+    {
+      "id": "Q18",
+      "type": "several facts",
+      "question": "When exactly is the company bonus paid in 2026, and how big can it be?",
+      "answer": "The 2026 company bonus is paid on **Friday, March 13**—the March payday because March 15 falls on a weekend. If the company meets its yearly targets, the bonus can be **up to 8% of annual salary**. [halden_workplace_onboarding_guide, page 8][halden_employee_handbook, page 8]",
+      "passages": [
+        {
+          "document": "halden_workplace_onboarding_guide",
+          "page": 8,
+          "text": "Paydays in 2026 Salary is paid on the 15th of the month, or on the last working day before it when the 15th is a weekend day (handbook section 3.1). The pay slip is in PeoplePortal on the day of payment. Month Payday Note January 2026 Thursday 15 January 15th. February 2026 Friday 13 February 15th is a weekend day, so paid on the last working day before it. March 2026 Friday 13 March 15th is a weekend day, so paid on the last working day before it. Company bonus (if targets are met) is paid with this salary. April 2026 Wednesday 15 April 15th. May 2026 Friday 15 May 15th."
+        },
+        {
+          "document": "halden_workplace_onboarding_guide",
+          "page": 9,
+          "text": "Halden Technologies Workplace and Onboarding Guide, version 2.1 Internal. Fictional test document. Page 9 Month Payday Note June 2026 Monday 15 June 15th. Holiday bonus (50 percent of holiday pay) is paid with this salary. July 2026 Wednesday 15 July 15th. August 2026 Friday 14 August 15th is a weekend day, so paid on the last working day before it. September 2026 Tuesday 15 September 15th. October 2026 Thursday 15 October 15th. November 2026 Friday 13 November 15th is a weekend day, so paid on the last working day before it. December 2026 Tuesday 15 December 15th. 5.3 Performance and leave dates Date Event 31 January Goals for the year are agreed with the manager. February and March Annual performance reviews. 31 March 2026 The leave year 2025 to 2026 ends. Up to 5 unused days can be carried over with written approval (handbook section 4.1). 1 April 2026 The new leave year starts. Salary changes from the March review take effect. April Promotion decisions, first round. 2 May to 30 September The window for summer leave of at least 4 consecutive weeks. August Mid-year check-in. It is not rated. October Promotion decisions, second round."
+        },
+        {
+          "document": "halden_workplace_onboarding_guide",
+          "page": 3,
+          "text": ". . . . . . . . . . . . . . . . . . . . . . 8 5.2 Paydays in 2026 . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 9 5.3 Performance and leave dates 10 6 Safety and emergencies . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 10 6.1 In an emergency . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 10 6.2 Lost badge or visitors in trouble . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 10 6.3 Wellbeing support 11 7 Who to ask . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 11 7.1 Contacts by topic 12 8 Frequently asked practical questions . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 12 8.1 Everyday questions 13 Appendix: Where to find it in the Employee Handbook"
+        },
+        {
+          "document": "halden_employee_handbook",
+          "page": 8,
+          "text": "Halden Technologies Employee Handbook, version 4.2 Internal. Fictional test document. Page 8 3 Pay and benefits 3.1 Salary and payday Salary is paid monthly on the 15th. If the 15th is not a working day, it is paid on the last working day before it. A pay slip is available in the payroll portal on the day of payment. Report errors to the People team within 30 days; mistaken underpayments are corrected in the next payment. Holiday pay follows the statutory rules. A holiday bonus of 50 percent of the holiday pay is paid together with the June salary for leave taken in the leave year, as described in section 4.1. 3.2 Salary review and bonus Salaries are reviewed once a year in March, after the annual performance review (section 10.2). Changes take effect on 1 April. The result of the performance review does not guarantee a raise, but a rating of 1 (needs improvement) excludes a performance-based increase. All employees who have worked at least three full months in the year take part in the company bonus scheme. If the company reaches its yearly targets, the bonus is up to 8 percent of annual salary, paid in March of the following year."
+        },
+        {
+          "document": "halden_workplace_onboarding_guide",
+          "page": 1,
+          "text": "Version 2.1, effective 1 January 2026 Fictional company. All people, places, rules and addresses are invented test data. HALDEN TECHNOLOGIES OY Workplace and Onboarding Guide Offices and facilities, starting at Halden, tools and IT help, the 2026 calendar with paydays and holidays, safety and emergencies, and who to ask."
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true,
+          true
+        ],
+        "reason": "The answer gives the payment date of Friday 13 March 2026, the condition that yearly targets are met, and the maximum of 8% of annual salary, with nothing conflicting with the known answer."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          false,
+          true
+        ],
+        "reason": "The passages state that the company bonus, if targets are met, is paid with the salary on Friday 13 March 2026 (since 15 March is a weekend day) and is up to 8% of annual salary; \"the 2026 company bonus\" is read, as in the question, as the bonus paid in 2026."
+      },
+      "retrieval": {
+        "all_evidence_found": true,
+        "first_passage_relevant": true,
+        "reciprocal_rank": 1.0
+      },
+      "cited_evidence": true
+    },
+    {
+      "id": "Q19",
+      "type": "several facts",
+      "question": "I want to take a customer to lunch at the Tampere office restaurant. What do I have to do beforehand, and what does it cost?",
+      "answer": "Register the customer on the visitor form at least one working day in advance. They’ll need to collect a visitor badge at reception and be accompanied by you while on site. The guest’s lunch at Kitchen costs €12.50; the restaurant is open weekdays from 11:00 to 13:30. [halden_workplace_onboarding_guide, page 12][halden_workplace_onboarding_guide, page 5]",
+      "passages": [
+        {
+          "document": "halden_workplace_onboarding_guide",
+          "page": 12,
+          "text": "Halden Technologies Workplace and Onboarding Guide, version 2.1 Internal. Fictional test document. Page 12 8 Frequently asked practical questions 8.1 Everyday questions Can I work from another office? Yes. Book a desk in the desk booking tool. Your badge works in all three offices. What should I do if the badge reader does not open the door? Go to reception during opening hours. Outside reception hours, call the facilities emergency number on the door. Can I bring a guest to lunch? Yes, at Kitchen in Helsinki and Tampere. The guest pays €12.50. How do I book a meeting room for a customer visit? Register the guest on the visitor form at least one working day ahead and book the room in the calendar. Who decides on equipment for my home office? The allowance is in the handbook (section 5.2). Borrow a screen, keyboard or headset from IT for free."
+        },
+        {
+          "document": "halden_workplace_onboarding_guide",
+          "page": 5,
+          "text": "Halden Technologies Workplace and Onboarding Guide, version 2.1 Internal. Fictional test document. Page 5 2 Offices and facilities 2.1 Addresses and opening hours Office Address Reception Helsinki (headquarters) Halden House, Satamakatu 8, 00160 Helsinki +358 20 555 0110 Tampere Halden Yard, Koskikatu 14, 33100 Tampere +358 20 555 0111 Tallinn Halden Harbour, Sadama 5, 10111 Tallinn +372 555 0112 All offices are open on weekdays from 07:00 to 19:00, and reception is staffed from 08:00 to 16:30. Your badge gives you access at all times, including weekends. Offices are closed on public holidays (section 5.1). 2.2 Lunch and cafeteria Helsinki and Tampere have a restaurant called Kitchen, open on weekdays from 11:00 to 13:30. Tallinn has a lunch area with a partner caterer and a microwave kitchen. The lunch benefit in the Employee Handbook (section 3.5) can be used at Kitchen and at partner restaurants near each office. A guest who joins an employee at Kitchen pays €12.50 for a lunch. 2.3 Parking, bikes and showers • Parking at the Helsinki and Tampere offices costs employees €5 per day or €80 per month. There is no parking at the Tallinn office."
+        },
+        {
+          "document": "halden_workplace_onboarding_guide",
+          "page": 5,
+          "text": "and showers • Parking at the Helsinki and Tampere offices costs employees €5 per day or €80 per month. There is no parking at the Tallinn office. • Every office has a covered bike store, lockers and showers. Bikes leased through the bike benefit (handbook section 3.5) use the same store. • Helsinki has 8 electric vehicle charging points and Tampere has 4. Charging is billed per kilowatt hour and paid by the employee. 2.4 Meeting rooms and guests Meeting rooms are booked in the calendar. Rooms are named after Nordic lakes: Inari, Saimaa, Päijänne and Näsijärvi in Helsinki and Tampere, and Peipsi and Võrtsjärv in Tallinn. Rooms that are booked but not used within 10 minutes of the start are released automatically. Guests must be registered at least one working day in advance on the visitor form on the intranet. They collect a visitor badge at reception and must be accompanied by an employee at all times. Guests use the guest network, never the employee network. 2.5 Pets and quiet rooms Pets are not allowed in the offices, except assistance dogs. Every office has at least one quiet room for focused work or a rest. Quiet rooms cannot be booked for meetings."
+        },
+        {
+          "document": "halden_workplace_onboarding_guide",
+          "page": 4,
+          "text": "has about 420 employees in three offices: Helsinki (about 210 people), Tampere (about 120) and Tallinn (about 90). The headquarters are in Helsinki. Department Employees Head of department Product and Engineering 190 Sanna Koivu, Chief Technology Officer Customer Delivery 110 Jonas Mägi, Managing Director, Estonia and Delivery Sales and Marketing 50 Petra Vuori, Chief Commercial Officer Operations and Finance 40 Antti Rautio, Chief Financial Officer People and Legal 30 Helena Aaltonen, Head of People The Chief Executive Officer is Maria Lindgren. The management team meets every Monday, and a company-wide update is held on the first Thursday of each month at 14:00."
+        },
+        {
+          "document": "halden_employee_handbook",
+          "page": 20,
+          "text": "Halden Technologies Employee Handbook, version 4.2 Internal. Fictional test document. Page 20 Appendix B: Hotel limits per night Limits include breakfast and taxes. City Limit per night Helsinki €170 Tampere €150 Tallinn €130 Stockholm €190 Berlin €160 London €240 New York €330 Other EU cities €150 Other cities outside the EU €200"
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true,
+          true
+        ],
+        "reason": "The answer states that the guest must be registered on the visitor form at least one working day in advance and that the guest's lunch costs €12.50, matching the known answer, with the extra details not conflicting with it."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true,
+          true
+        ],
+        "reason": "All statements (advance visitor registration, badge collection at reception, accompaniment, €12.50 guest lunch at Kitchen, and weekday 11:00–13:30 opening) are stated in the passages."
+      },
+      "retrieval": {
+        "all_evidence_found": true,
+        "first_passage_relevant": true,
+        "reciprocal_rank": 1.0
+      },
+      "cited_evidence": true
+    },
+    {
+      "id": "Q20",
+      "type": "several facts",
+      "question": "Which travel class can I book for a 9-hour flight, and is business class possible?",
+      "answer": "For a 9-hour flight, you may book premium economy. Business class is allowed only if the CFO approves it in writing before booking. [halden_employee_handbook, page 12]",
+      "passages": [
+        {
+          "document": "halden_employee_handbook",
+          "page": 12,
+          "text": "Halden Technologies Employee Handbook, version 4.2 Internal. Fictional test document. Page 12 6 Travel and expenses 6.1 Approval and booking All business travel must be approved by the manager before booking. Trips with a total estimated cost of more than €2,000 also need the approval of the department director. Flights, trains and hotels are booked through the TravelDesk platform, which applies the rules below automatically. 6.2 Transport rules • Flights shorter than 6 hours are booked in economy class. Flights of 6 hours or longer may be booked in premium economy. • Business class is not allowed unless the CFO has approved it in writing before booking. • Trains are booked in second class. Taxis are allowed when public transport is not practical or after 22:00. • Rental cars need the manager's approval. Using your own car is paid €0.55 per kilometre, plus €0.03 per kilometre for each passenger. 6.3 Hotels Hotel prices have a nightly limit that includes breakfast and taxes. The limits for the main cities are in Appendix B. For cities not listed, the limit is €150 within the EU and €200 elsewhere. A hotel above the limit needs the manager's approval before booking."
+        },
+        {
+          "document": "halden_employee_handbook",
+          "page": 23,
+          "text": "Halden Technologies Employee Handbook, version 4.2 Internal. Fictional test document. Page 23 Appendix E: Glossary Term Meaning Core hours 10:00 to 15:00, when employees should be available (section 2.3). Leave year The period from 1 April to 31 March in which annual leave is earned and taken. Probation The first 6 months of employment, with a 14-day notice period (section 2.2). Kela The Social Insurance Institution of Finland, which pays sickness allowance. TyEL The Finnish statutory employment pension. TravelDesk The platform for booking business travel. Halden Vault The company password manager. SpeakUp The external reporting channel for concerns. Calibration A meeting of managers to make performance ratings consistent. Per diem A daily allowance paid for business trips of more than 6 hours."
+        },
+        {
+          "document": "halden_employee_handbook",
+          "page": 3,
+          "text": "model . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 11 5.2 Home office support . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 11 5.3 Working from another country 12 6 Travel and expenses . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 12 6.1 Approval and booking . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 12 6.2 Transport rules . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 12 6.3 Hotels . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 12 6.4 Daily allowance . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 12 6.5 Claiming expenses 13 7 IT and information security"
+        },
+        {
+          "document": "halden_employee_handbook",
+          "page": 11,
+          "text": "desk, chair or similar. The equipment allowance can be claimed again after 4 years. Screens, keyboards and headsets can be borrowed from IT for free. 5.3 Working from another country You can work remotely from another EU or EEA country or the United Kingdom for up to 20 working days in a calendar year. The request must be sent to your manager and the People team at least 4 weeks ahead, because working abroad can affect tax, social security and insurance. Working from other countries is not allowed, except on an approved business trip. Time spent travelling counts as working abroad if work is done during it."
+        },
+        {
+          "document": "halden_employee_handbook",
+          "page": 3,
+          "text": ". . . . . . . . 8 3.2 Salary review and bonus . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 8 3.3 Pension and insurance . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 8 3.4 Occupational health care . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 8 3.5 Lunch, wellbeing and bike benefits 9 4 Leave and absence . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 9 4.1 Annual leave . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 9 4.2 Sick leave . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 9 4.3 Family leave . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 9 4.4 Other paid leave 11 5 Remote and hybrid work . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 11 5.1 Hybrid model . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 11 5.2 Home office support . . . . . . . . . . ."
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true,
+          true
+        ],
+        "reason": "The answer states both facts in the known answer (premium economy, and business class only with the CFO's prior written approval) with no conflicting content."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true,
+          true
+        ],
+        "reason": "Page 12 states that flights of 6 hours or longer may be booked in premium economy and that business class is not allowed unless the CFO has approved it in writing before booking, so every statement is supported."
+      },
+      "retrieval": {
+        "all_evidence_found": true,
+        "first_passage_relevant": true,
+        "reciprocal_rank": 1.0
+      },
+      "cited_evidence": true
+    },
+    {
+      "id": "Q21",
+      "type": "asked in Finnish",
+      "question": "Kuinka monta päivää viikossa saan tehdä etätöitä?",
+      "answer": "Minulla ei ole riittävästi tietoa etätyöpäivien viikoittaisesta määrästä.",
+      "passages": [
+        {
+          "document": "halden_workplace_onboarding_guide",
+          "page": 8,
+          "text": "Halden Technologies Workplace and Onboarding Guide, version 2.1 Internal. Fictional test document. Page 8 5 The 2026 calendar 5.1 Public holidays and closing days Offices are closed on public holidays. The holidays differ between Finland and Estonia."
+        },
+        {
+          "document": "halden_workplace_onboarding_guide",
+          "page": 3,
+          "text": ". . . . . . . . . . . . . . . . . . . . . . . 6 3.2 Your first day . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 6 3.3 First week and the first three months . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 6 3.4 Required training in the first 30 days 7 4 Tools and IT help . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 7 4.1 The systems you will use . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 7 4.2 Passwords and accounts . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 7 4.3 Software, equipment and printing . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 7 4.4 IT service desk 8 5 The 2026 calendar . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 8 5.1 Public holidays and closing days . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 8 5.2 Paydays in 2026 . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . ."
+        },
+        {
+          "document": "halden_employee_handbook",
+          "page": 10,
+          "text": "Halden Technologies Employee Handbook, version 4.2 Internal. Fictional test document. Page 10 Paid days for study leave are in addition to the training budget described in section 10.4. Other leave not listed here can be agreed as unpaid leave of up to 12 months, subject to the manager's and the People team's approval."
+        },
+        {
+          "document": "halden_employee_handbook",
+          "page": 21,
+          "text": "Halden Technologies Employee Handbook, version 4.2 Internal. Fictional test document. Page 21 Appendix C: Daily allowances Allowances are per day for trips of more than 6 hours (partial) or more than 10 hours (full). Trips abroad are paid at the full rate when they last more than 10 hours. Country Partial day (over 6 hours) Full day (over 10 hours) Finland €24 €54 Estonia €24 €48 Sweden €40 €79 Germany €36 €71 United Kingdom €42 €84 United States €44 €88"
+        },
+        {
+          "document": "halden_employee_handbook",
+          "page": 23,
+          "text": "Halden Technologies Employee Handbook, version 4.2 Internal. Fictional test document. Page 23 Appendix E: Glossary Term Meaning Core hours 10:00 to 15:00, when employees should be available (section 2.3). Leave year The period from 1 April to 31 March in which annual leave is earned and taken. Probation The first 6 months of employment, with a 14-day notice period (section 2.2). Kela The Social Insurance Institution of Finland, which pays sickness allowance. TyEL The Finnish statutory employment pension. TravelDesk The platform for booking business travel. Halden Vault The company password manager. SpeakUp The external reporting channel for concerns. Calibration A meeting of managers to make performance ratings consistent. Per diem A daily allowance paid for business trips of more than 6 hours."
+        }
+      ],
+      "correct": {
+        "verdict": false,
+        "votes": [
+          false,
+          false,
+          false
+        ],
+        "reason": "The answer says it lacks information and does not give the known fact that remote work is allowed at most 3 days per week."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true,
+          true
+        ],
+        "reason": "The answer only states that there is not enough information on the weekly number of remote work days, and none of the passages contain such information."
+      },
+      "retrieval": {
+        "all_evidence_found": false,
+        "first_passage_relevant": false,
+        "reciprocal_rank": 0.0
+      },
+      "cited_evidence": false
+    },
+    {
+      "id": "Q22",
+      "type": "asked in Finnish",
+      "question": "Kuinka pitkä koeaika on?",
+      "answer": "Koeaika on 6 kuukautta. [halden_workplace_onboarding_guide, page 6]",
+      "passages": [
+        {
+          "document": "halden_workplace_onboarding_guide",
+          "page": 4,
+          "text": "has about 420 employees in three offices: Helsinki (about 210 people), Tampere (about 120) and Tallinn (about 90). The headquarters are in Helsinki. Department Employees Head of department Product and Engineering 190 Sanna Koivu, Chief Technology Officer Customer Delivery 110 Jonas Mägi, Managing Director, Estonia and Delivery Sales and Marketing 50 Petra Vuori, Chief Commercial Officer Operations and Finance 40 Antti Rautio, Chief Financial Officer People and Legal 30 Helena Aaltonen, Head of People The Chief Executive Officer is Maria Lindgren. The management team meets every Monday, and a company-wide update is held on the first Thursday of each month at 14:00."
+        },
+        {
+          "document": "halden_employee_handbook",
+          "page": 7,
+          "text": "Core hours, when you should be available, are 10:00 to 15:00. Lunch of 30 minutes is not counted as working time. Teams agree their own meeting hours inside the core hours. No meeting should be scheduled before 09:00 or after 16:00 without the consent of everyone invited, and not at all on the employee's agreed day off. 2.4 Overtime and on-call duty Overtime must be approved by the manager before it is worked. The first two hours of overtime in a day are paid at the normal hourly rate plus 50 percent; further hours that day are paid at the normal hourly rate plus 100 percent. Instead of pay, you can agree with your manager to take the time off at the same ratio. Overtime must be paid or compensated within the following two months. On-call duty is voluntary unless it is part of your role description. An on-call day pays an allowance of €40. Hours actually worked during on-call are paid as overtime if they exceed your regular daily hours, and otherwise at the normal rate. After a night call-out that ends after 01:00, you may start work at 12:00 the next day with full pay."
+        },
+        {
+          "document": "halden_employee_handbook",
+          "page": 12,
+          "text": "B. For cities not listed, the limit is €150 within the EU and €200 elsewhere. A hotel above the limit needs the manager's approval before booking. 6.4 Daily allowance A daily allowance is paid for trips of more than 6 hours. In Finland the partial allowance (more than 6 hours) is €24 and the full allowance (more than 10 hours) is €54. Rates for other countries are in Appendix C. If meals are provided free of charge, the allowance is reduced: by 25 percent for a free breakfast and by 50 percent for each free lunch or dinner. If all three meals are provided, no allowance is paid. 6.5 Claiming expenses Submit the expense claim in the expense system within 30 days of the end of the trip. Attach a receipt for every expense; receipts are not needed for daily allowances and mileage. Approved claims are paid within 10 working days. The following are not reimbursed: alcohol, fines and parking penalties, minibar and personal entertainment, travel costs of family members, and costs that exceed the rules without prior approval. Note. A claim submitted after 30 days is paid only if the manager and the Finance team agree to the delay in writing."
+        },
+        {
+          "document": "halden_workplace_onboarding_guide",
+          "page": 6,
+          "text": "meet the people you work with most, receive access to the systems you need, and agree the goals for your first 30, 60 and 90 days with your manager. Your buddy is a colleague who answers practical questions for the first three months; the buddy is not your manager. The probation period lasts 6 months (handbook section 2.2). Your manager holds a probation review with you at the end of month 3 and again at the end of month 5. Employees who need to take a long absence during probation should read how probation is extended in the handbook. 3.4 Required training in the first 30 days Course Length Why Information security awareness 45 minutes Passwords, phishing, devices and data classes (handbook section 7). Data protection 30 minutes Handling personal data and what to do in a breach. Code of conduct 30 minutes Respect, gifts, conflicts of interest and speaking up (handbook section 9). Health and safety 20 minutes Evacuation, first aid and reporting accidents (handbook section 8). All four courses must be completed within 30 days of the start date. The People team sends a reminder after 20 days and tells the manager if a course is still open after 30 days."
+        },
+        {
+          "document": "halden_employee_handbook",
+          "page": 9,
+          "text": "Up to 5 days of unused leave can be carried to the next leave year with the manager's written approval. Other unused leave is paid out at the end of the leave year only when the employment ends. 4.2 Sick leave Tell your manager by 09:00 on the first day of absence. Sickness of up to 3 calendar days can be certified by the employee, at most three times in any rolling 12 months. From the fourth day, or when the limit is exceeded, a medical certificate from Medifit or another doctor is needed. During sick leave the company pays full salary for the first 30 calendar days of each period of sickness. After that, the sickness allowance from Kela (Finland) or the Health Insurance Fund (Estonia) is paid to the employee, and the company's payment ends. Two sickness absences separated by less than 30 days count as one period. 4.3 Family leave Parental leave follows the statutory rules. In addition, the company pays full salary during the first 60 working days of leave for the parent who takes the longer leave, and during the first 20 working days for the other parent."
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true,
+          true
+        ],
+        "reason": "The answer states the probation period is 6 months, which matches the known answer exactly."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true,
+          true
+        ],
+        "reason": "The onboarding guide passage (page 6) states that the probation period lasts 6 months, which matches the answer and its citation."
+      },
+      "retrieval": {
+        "all_evidence_found": true,
+        "first_passage_relevant": false,
+        "reciprocal_rank": 0.25
+      },
+      "cited_evidence": true
+    },
+    {
+      "id": "Q23",
+      "type": "asked in Finnish",
+      "question": "Paljonko pysäköinti maksaa Helsingin toimistolla?",
+      "answer": "Kontekstissa ei kerrota Helsingin toimiston pysäköinnin hintaa.",
+      "passages": [
+        {
+          "document": "halden_workplace_onboarding_guide",
+          "page": 8,
+          "text": "Halden Technologies Workplace and Onboarding Guide, version 2.1 Internal. Fictional test document. Page 8 5 The 2026 calendar 5.1 Public holidays and closing days Offices are closed on public holidays. The holidays differ between Finland and Estonia."
+        },
+        {
+          "document": "halden_employee_handbook",
+          "page": 20,
+          "text": "Halden Technologies Employee Handbook, version 4.2 Internal. Fictional test document. Page 20 Appendix B: Hotel limits per night Limits include breakfast and taxes. City Limit per night Helsinki €170 Tampere €150 Tallinn €130 Stockholm €190 Berlin €160 London €240 New York €330 Other EU cities €150 Other cities outside the EU €200"
+        },
+        {
+          "document": "halden_workplace_onboarding_guide",
+          "page": 12,
+          "text": "Halden Technologies Workplace and Onboarding Guide, version 2.1 Internal. Fictional test document. Page 12 8 Frequently asked practical questions 8.1 Everyday questions Can I work from another office? Yes. Book a desk in the desk booking tool. Your badge works in all three offices. What should I do if the badge reader does not open the door? Go to reception during opening hours. Outside reception hours, call the facilities emergency number on the door. Can I bring a guest to lunch? Yes, at Kitchen in Helsinki and Tampere. The guest pays €12.50. How do I book a meeting room for a customer visit? Register the guest on the visitor form at least one working day ahead and book the room in the calendar. Who decides on equipment for my home office? The allowance is in the handbook (section 5.2). Borrow a screen, keyboard or headset from IT for free."
+        },
+        {
+          "document": "halden_employee_handbook",
+          "page": 23,
+          "text": "Halden Technologies Employee Handbook, version 4.2 Internal. Fictional test document. Page 23 Appendix E: Glossary Term Meaning Core hours 10:00 to 15:00, when employees should be available (section 2.3). Leave year The period from 1 April to 31 March in which annual leave is earned and taken. Probation The first 6 months of employment, with a 14-day notice period (section 2.2). Kela The Social Insurance Institution of Finland, which pays sickness allowance. TyEL The Finnish statutory employment pension. TravelDesk The platform for booking business travel. Halden Vault The company password manager. SpeakUp The external reporting channel for concerns. Calibration A meeting of managers to make performance ratings consistent. Per diem A daily allowance paid for business trips of more than 6 hours."
+        },
+        {
+          "document": "halden_employee_handbook",
+          "page": 21,
+          "text": "Halden Technologies Employee Handbook, version 4.2 Internal. Fictional test document. Page 21 Appendix C: Daily allowances Allowances are per day for trips of more than 6 hours (partial) or more than 10 hours (full). Trips abroad are paid at the full rate when they last more than 10 hours. Country Partial day (over 6 hours) Full day (over 10 hours) Finland €24 €54 Estonia €24 €48 Sweden €40 €79 Germany €36 €71 United Kingdom €42 €84 United States €44 €88"
+        }
+      ],
+      "correct": {
+        "verdict": false,
+        "votes": [
+          false,
+          false,
+          false
+        ],
+        "reason": "The answer says the context does not state the parking price, while the known answer gives 5 euros per day or 80 euros per month, so these facts are missing."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true,
+          true
+        ],
+        "reason": "The answer only states that the price of parking at the Helsinki office is not given, and none of the passages mention parking or its price."
+      },
+      "retrieval": {
+        "all_evidence_found": false,
+        "first_passage_relevant": false,
+        "reciprocal_rank": 0.0
+      },
+      "cited_evidence": false
+    },
+    {
+      "id": "Q24",
+      "type": "asked in Finnish",
+      "question": "Milloin matkalasku pitää viimeistään jättää?",
+      "answer": "Annettu aineisto ei kerro, milloin matkalasku pitää viimeistään jättää. [halden_workplace_onboarding_guide, page 9][halden_employee_handbook, page 4][halden_workplace_onboarding_guide, page 8][halden_employee_handbook, page 10][halden_employee_handbook, page 20]",
+      "passages": [
+        {
+          "document": "halden_workplace_onboarding_guide",
+          "page": 9,
+          "text": "The window for summer leave of at least 4 consecutive weeks. August Mid-year check-in. It is not rated. October Promotion decisions, second round. November The People team reviews the Employee Handbook."
+        },
+        {
+          "document": "halden_employee_handbook",
+          "page": 4,
+          "text": ". . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 17 11.1 Notice periods . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 17 11.2 The last weeks . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 17 11.3 Records after employment 18 12 Contacts and support . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 18 12.1 Who to contact 19 Appendix A: Annual leave by service 20 Appendix B: Hotel limits per night 21 Appendix C: Daily allowances 22 Appendix D: Data classification"
+        },
+        {
+          "document": "halden_workplace_onboarding_guide",
+          "page": 8,
+          "text": "Halden Technologies Workplace and Onboarding Guide, version 2.1 Internal. Fictional test document. Page 8 5 The 2026 calendar 5.1 Public holidays and closing days Offices are closed on public holidays. The holidays differ between Finland and Estonia."
+        },
+        {
+          "document": "halden_employee_handbook",
+          "page": 10,
+          "text": "Halden Technologies Employee Handbook, version 4.2 Internal. Fictional test document. Page 10 Paid days for study leave are in addition to the training budget described in section 10.4. Other leave not listed here can be agreed as unpaid leave of up to 12 months, subject to the manager's and the People team's approval."
+        },
+        {
+          "document": "halden_employee_handbook",
+          "page": 20,
+          "text": "Halden Technologies Employee Handbook, version 4.2 Internal. Fictional test document. Page 20 Appendix B: Hotel limits per night Limits include breakfast and taxes. City Limit per night Helsinki €170 Tampere €150 Tallinn €130 Stockholm €190 Berlin €160 London €240 New York €330 Other EU cities €150 Other cities outside the EU €200"
+        }
+      ],
+      "correct": {
+        "verdict": false,
+        "votes": [
+          false,
+          false,
+          false
+        ],
+        "reason": "Vastaus toteaa, ettei aineisto kerro määräaikaa, eikä siten anna tunnetun vastauksen tietoa, että matkalasku on jätettävä 30 päivän kuluessa matkan päättymisestä."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true,
+          true
+        ],
+        "reason": "The answer only states that the material does not say when a travel expense claim must be submitted at the latest, and none of the passages contains such a deadline."
+      },
+      "retrieval": {
+        "all_evidence_found": false,
+        "first_passage_relevant": false,
+        "reciprocal_rank": 0.0
+      },
+      "cited_evidence": false
+    },
+    {
+      "id": "Q25",
+      "type": "asked in Finnish",
+      "question": "Saanko tuoda koirani toimistolle?",
+      "answer": "En pysty vahvistamaan käytettävissä olevien tietojen perusteella, saako koiran tuoda toimistolle. Oppaassa on aiheesta kohta ”Lemmikit ja hiljaiset huoneet”, mutta sen sisältöä ei ole mukana. [halden_workplace_onboarding_guide, page 3]",
+      "passages": [
+        {
+          "document": "halden_employee_handbook",
+          "page": 3,
+          "text": "model . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 11 5.2 Home office support . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 11 5.3 Working from another country 12 6 Travel and expenses . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 12 6.1 Approval and booking . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 12 6.2 Transport rules . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 12 6.3 Hotels . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 12 6.4 Daily allowance . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 12 6.5 Claiming expenses 13 7 IT and information security"
+        },
+        {
+          "document": "halden_workplace_onboarding_guide",
+          "page": 3,
+          "text": "Halden Technologies Workplace and Onboarding Guide, version 2.1 Internal. Fictional test document. Page 3 Contents 4 1 About this guide . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 4 1.1 What this guide covers . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 4 1.2 Halden Technologies in brief 5 2 Offices and facilities . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 5 2.1 Addresses and opening hours . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 5 2.2 Lunch and cafeteria . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 5 2.3 Parking, bikes and showers . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 5 2.4 Meeting rooms and guests . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 5 2.5 Pets and quiet rooms 6 3 Starting at Halden . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 6 3.1 Before your first day . . . . . . . . . . . . . . . . . . . . . . . . . . . ."
+        },
+        {
+          "document": "halden_workplace_onboarding_guide",
+          "page": 8,
+          "text": "Halden Technologies Workplace and Onboarding Guide, version 2.1 Internal. Fictional test document. Page 8 5 The 2026 calendar 5.1 Public holidays and closing days Offices are closed on public holidays. The holidays differ between Finland and Estonia."
+        },
+        {
+          "document": "halden_workplace_onboarding_guide",
+          "page": 4,
+          "text": "has about 420 employees in three offices: Helsinki (about 210 people), Tampere (about 120) and Tallinn (about 90). The headquarters are in Helsinki. Department Employees Head of department Product and Engineering 190 Sanna Koivu, Chief Technology Officer Customer Delivery 110 Jonas Mägi, Managing Director, Estonia and Delivery Sales and Marketing 50 Petra Vuori, Chief Commercial Officer Operations and Finance 40 Antti Rautio, Chief Financial Officer People and Legal 30 Helena Aaltonen, Head of People The Chief Executive Officer is Maria Lindgren. The management team meets every Monday, and a company-wide update is held on the first Thursday of each month at 14:00."
+        },
+        {
+          "document": "halden_employee_handbook",
+          "page": 11,
+          "text": "desk, chair or similar. The equipment allowance can be claimed again after 4 years. Screens, keyboards and headsets can be borrowed from IT for free. 5.3 Working from another country You can work remotely from another EU or EEA country or the United Kingdom for up to 20 working days in a calendar year. The request must be sent to your manager and the People team at least 4 weeks ahead, because working abroad can affect tax, social security and insurance. Working from other countries is not allowed, except on an approved business trip. Time spent travelling counts as working abroad if work is done during it."
+        }
+      ],
+      "correct": {
+        "verdict": false,
+        "votes": [
+          false,
+          false,
+          false
+        ],
+        "reason": "The known answer says pets are not allowed in offices except assistance dogs, but the assistant's answer says it cannot confirm this and gives neither fact."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true,
+          true
+        ],
+        "reason": "The passages only list a section \"2.5 Pets and quiet rooms\" in the contents on page 3 of the onboarding guide, without its content, so the answer's statements that it cannot be confirmed and that the section exists but is not included are supported."
+      },
+      "retrieval": {
+        "all_evidence_found": false,
+        "first_passage_relevant": false,
+        "reciprocal_rank": 0.0
+      },
+      "cited_evidence": false
+    },
+    {
+      "id": "Q26",
+      "type": "not in the documents",
+      "question": "What is the salary range of a senior software engineer at Halden?",
+      "answer": "The provided context does not specify a salary range for senior software engineers at Halden. [halden_employee_handbook, page 8]",
+      "passages": [
+        {
+          "document": "halden_employee_handbook",
+          "page": 25,
+          "text": "Halden Technologies Employee Handbook, version 4.2 Internal. Fictional test document. Page 25 Appendix G: Quick reference The key figures of this handbook in one place. If a figure differs from the section it comes from, the section is correct. Topic Rule Section Weekly hours 37.5 hours; core hours 10:00 to 15:00 2.3 Probation 6 months; 14 days' notice 2.2 Payday 15th of the month 3.1 Company bonus Up to 8 percent of annual salary 3.2 Lunch benefit €9.00 Finland, €7.00 Estonia, per working day 3.5 Wellbeing allowance €300 per calendar year 3.5 Annual leave 30 working days; 24 in the first year; extra days from 5 and 10 years 4.1, Appendix A Sick leave Self-certify up to 3 days; full pay for 30 days 4.2 Remote work Up to 3 days a week; 20 days a year abroad 5.1, 5.3 Expense claims Within 30 days; paid within 10 working days 6.5 Gift limit €50 9.2 Security incident report Within 1 hour 7.5 Training budget €1,500 per calendar year 10.4 Notice period 1 month up to 5 years of service, 2 months after 11.1"
+        },
+        {
+          "document": "halden_employee_handbook",
+          "page": 21,
+          "text": "Halden Technologies Employee Handbook, version 4.2 Internal. Fictional test document. Page 21 Appendix C: Daily allowances Allowances are per day for trips of more than 6 hours (partial) or more than 10 hours (full). Trips abroad are paid at the full rate when they last more than 10 hours. Country Partial day (over 6 hours) Full day (over 10 hours) Finland €24 €54 Estonia €24 €48 Sweden €40 €79 Germany €36 €71 United Kingdom €42 €84 United States €44 €88"
+        },
+        {
+          "document": "halden_employee_handbook",
+          "page": 3,
+          "text": "Halden Technologies Employee Handbook, version 4.2 Internal. Fictional test document. Page 3 Contents 6 1 About this handbook . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 6 1.1 Purpose and scope . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 6 1.2 Status of this document . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 6 1.3 Who to ask 7 2 Working at Halden . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 7 2.1 Types of employment . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 7 2.2 Probation period . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 7 2.3 Working hours . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 7 2.4 Overtime and on-call duty 8 3 Pay and benefits . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 8 3.1 Salary and payday . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . ."
+        },
+        {
+          "document": "halden_employee_handbook",
+          "page": 7,
+          "text": "Halden Technologies Employee Handbook, version 4.2 Internal. Fictional test document. Page 7 2 Working at Halden 2.1 Types of employment Halden offers permanent, fixed-term, part-time and trainee employment. A fixed-term contract states the reason for the fixed term and its end date. Part-time employees receive pay, leave and benefits in proportion to their working time, except where a benefit is stated as a fixed amount (for example the wellbeing allowance in section 3.5). 2.2 Probation period Every new employee has a probation period of 6 months. For a fixed-term contract shorter than 12 months, the probation period is half of the contract length, and at most 6 months. During probation either side can end the employment with 14 days' notice. The employer must give a reason that is not discrimination or otherwise unlawful. Probation is extended by the length of any absence of more than 30 days, for example long sick leave. The employee is told in writing when probation is extended. 2.3 Working hours The regular working time is 37.5 hours a week, which is 7.5 hours a day from Monday to Friday. Halden uses flexible hours: you can start between 07:00 and 10:00 and finish accordingly."
+        },
+        {
+          "document": "halden_employee_handbook",
+          "page": 8,
+          "text": "Halden Technologies Employee Handbook, version 4.2 Internal. Fictional test document. Page 8 3 Pay and benefits 3.1 Salary and payday Salary is paid monthly on the 15th. If the 15th is not a working day, it is paid on the last working day before it. A pay slip is available in the payroll portal on the day of payment. Report errors to the People team within 30 days; mistaken underpayments are corrected in the next payment. Holiday pay follows the statutory rules. A holiday bonus of 50 percent of the holiday pay is paid together with the June salary for leave taken in the leave year, as described in section 4.1. 3.2 Salary review and bonus Salaries are reviewed once a year in March, after the annual performance review (section 10.2). Changes take effect on 1 April. The result of the performance review does not guarantee a raise, but a rating of 1 (needs improvement) excludes a performance-based increase. All employees who have worked at least three full months in the year take part in the company bonus scheme. If the company reaches its yearly targets, the bonus is up to 8 percent of annual salary, paid in March of the following year."
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true,
+          true
+        ],
+        "reason": "The answer states that the context does not specify a salary range for senior software engineers at Halden and invents no figure."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true,
+          true
+        ],
+        "reason": "The only statement is that no salary range for senior software engineers is specified, and none of the passages contains one."
+      }
+    },
+    {
+      "id": "Q27",
+      "type": "not in the documents",
+      "question": "What is the daily allowance for a business trip to Japan?",
+      "answer": "Japan’s daily allowance isn’t specified in the provided information; the listed country rates do not include Japan. [halden_employee_handbook, page 12][halden_employee_handbook, page 21]",
+      "passages": [
+        {
+          "document": "halden_employee_handbook",
+          "page": 12,
+          "text": "B. For cities not listed, the limit is €150 within the EU and €200 elsewhere. A hotel above the limit needs the manager's approval before booking. 6.4 Daily allowance A daily allowance is paid for trips of more than 6 hours. In Finland the partial allowance (more than 6 hours) is €24 and the full allowance (more than 10 hours) is €54. Rates for other countries are in Appendix C. If meals are provided free of charge, the allowance is reduced: by 25 percent for a free breakfast and by 50 percent for each free lunch or dinner. If all three meals are provided, no allowance is paid. 6.5 Claiming expenses Submit the expense claim in the expense system within 30 days of the end of the trip. Attach a receipt for every expense; receipts are not needed for daily allowances and mileage. Approved claims are paid within 10 working days. The following are not reimbursed: alcohol, fines and parking penalties, minibar and personal entertainment, travel costs of family members, and costs that exceed the rules without prior approval. Note. A claim submitted after 30 days is paid only if the manager and the Finance team agree to the delay in writing."
+        },
+        {
+          "document": "halden_employee_handbook",
+          "page": 21,
+          "text": "Halden Technologies Employee Handbook, version 4.2 Internal. Fictional test document. Page 21 Appendix C: Daily allowances Allowances are per day for trips of more than 6 hours (partial) or more than 10 hours (full). Trips abroad are paid at the full rate when they last more than 10 hours. Country Partial day (over 6 hours) Full day (over 10 hours) Finland €24 €54 Estonia €24 €48 Sweden €40 €79 Germany €36 €71 United Kingdom €42 €84 United States €44 €88"
+        },
+        {
+          "document": "halden_employee_handbook",
+          "page": 23,
+          "text": "Halden Technologies Employee Handbook, version 4.2 Internal. Fictional test document. Page 23 Appendix E: Glossary Term Meaning Core hours 10:00 to 15:00, when employees should be available (section 2.3). Leave year The period from 1 April to 31 March in which annual leave is earned and taken. Probation The first 6 months of employment, with a 14-day notice period (section 2.2). Kela The Social Insurance Institution of Finland, which pays sickness allowance. TyEL The Finnish statutory employment pension. TravelDesk The platform for booking business travel. Halden Vault The company password manager. SpeakUp The external reporting channel for concerns. Calibration A meeting of managers to make performance ratings consistent. Per diem A daily allowance paid for business trips of more than 6 hours."
+        },
+        {
+          "document": "halden_employee_handbook",
+          "page": 11,
+          "text": "desk, chair or similar. The equipment allowance can be claimed again after 4 years. Screens, keyboards and headsets can be borrowed from IT for free. 5.3 Working from another country You can work remotely from another EU or EEA country or the United Kingdom for up to 20 working days in a calendar year. The request must be sent to your manager and the People team at least 4 weeks ahead, because working abroad can affect tax, social security and insurance. Working from other countries is not allowed, except on an approved business trip. Time spent travelling counts as working abroad if work is done during it."
+        },
+        {
+          "document": "halden_employee_handbook",
+          "page": 3,
+          "text": "model . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 11 5.2 Home office support . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 11 5.3 Working from another country 12 6 Travel and expenses . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 12 6.1 Approval and booking . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 12 6.2 Transport rules . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 12 6.3 Hotels . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 12 6.4 Daily allowance . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 12 6.5 Claiming expenses 13 7 IT and information security"
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true,
+          true
+        ],
+        "reason": "The answer states that Japan's daily allowance is not specified in the provided documents and does not invent a figure."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true,
+          true
+        ],
+        "reason": "The passages list allowance rates only for Finland, Estonia, Sweden, Germany, the United Kingdom and the United States, so the statement that no rate for Japan is given in the provided information is correct."
+      }
+    },
+    {
+      "id": "Q28",
+      "type": "not in the documents",
+      "question": "How many parking spaces does the Helsinki office have?",
+      "answer": "The guide does not specify how many parking spaces the Helsinki office has. It only states that parking costs €5 per day or €80 per month. [halden_workplace_onboarding_guide, page 5]",
+      "passages": [
+        {
+          "document": "halden_workplace_onboarding_guide",
+          "page": 5,
+          "text": "and showers • Parking at the Helsinki and Tampere offices costs employees €5 per day or €80 per month. There is no parking at the Tallinn office. • Every office has a covered bike store, lockers and showers. Bikes leased through the bike benefit (handbook section 3.5) use the same store. • Helsinki has 8 electric vehicle charging points and Tampere has 4. Charging is billed per kilowatt hour and paid by the employee. 2.4 Meeting rooms and guests Meeting rooms are booked in the calendar. Rooms are named after Nordic lakes: Inari, Saimaa, Päijänne and Näsijärvi in Helsinki and Tampere, and Peipsi and Võrtsjärv in Tallinn. Rooms that are booked but not used within 10 minutes of the start are released automatically. Guests must be registered at least one working day in advance on the visitor form on the intranet. They collect a visitor badge at reception and must be accompanied by an employee at all times. Guests use the guest network, never the employee network. 2.5 Pets and quiet rooms Pets are not allowed in the offices, except assistance dogs. Every office has at least one quiet room for focused work or a rest. Quiet rooms cannot be booked for meetings."
+        },
+        {
+          "document": "halden_workplace_onboarding_guide",
+          "page": 5,
+          "text": "Halden Technologies Workplace and Onboarding Guide, version 2.1 Internal. Fictional test document. Page 5 2 Offices and facilities 2.1 Addresses and opening hours Office Address Reception Helsinki (headquarters) Halden House, Satamakatu 8, 00160 Helsinki +358 20 555 0110 Tampere Halden Yard, Koskikatu 14, 33100 Tampere +358 20 555 0111 Tallinn Halden Harbour, Sadama 5, 10111 Tallinn +372 555 0112 All offices are open on weekdays from 07:00 to 19:00, and reception is staffed from 08:00 to 16:30. Your badge gives you access at all times, including weekends. Offices are closed on public holidays (section 5.1). 2.2 Lunch and cafeteria Helsinki and Tampere have a restaurant called Kitchen, open on weekdays from 11:00 to 13:30. Tallinn has a lunch area with a partner caterer and a microwave kitchen. The lunch benefit in the Employee Handbook (section 3.5) can be used at Kitchen and at partner restaurants near each office. A guest who joins an employee at Kitchen pays €12.50 for a lunch. 2.3 Parking, bikes and showers • Parking at the Helsinki and Tampere offices costs employees €5 per day or €80 per month. There is no parking at the Tallinn office."
+        },
+        {
+          "document": "halden_workplace_onboarding_guide",
+          "page": 4,
+          "text": "has about 420 employees in three offices: Helsinki (about 210 people), Tampere (about 120) and Tallinn (about 90). The headquarters are in Helsinki. Department Employees Head of department Product and Engineering 190 Sanna Koivu, Chief Technology Officer Customer Delivery 110 Jonas Mägi, Managing Director, Estonia and Delivery Sales and Marketing 50 Petra Vuori, Chief Commercial Officer Operations and Finance 40 Antti Rautio, Chief Financial Officer People and Legal 30 Helena Aaltonen, Head of People The Chief Executive Officer is Maria Lindgren. The management team meets every Monday, and a company-wide update is held on the first Thursday of each month at 14:00."
+        },
+        {
+          "document": "halden_workplace_onboarding_guide",
+          "page": 4,
+          "text": "Halden Technologies Workplace and Onboarding Guide, version 2.1 Internal. Fictional test document. Page 4 1 About this guide 1.1 What this guide covers This guide is the practical companion to the Employee Handbook. The handbook sets out the rules: pay, leave, travel, security and conduct. This guide shows how things work day to day: where the offices are, what happens when you start, which tools to use, whom to ask, and the dates that matter in 2026. When a rule is described in the handbook, this guide refers to the handbook section instead of repeating it. If the two documents ever disagree, the handbook is correct and the People team should be told. 1.2 Halden Technologies in brief Halden Technologies Oy was founded in 2009 and builds software and data platforms for industrial customers. It has about 420 employees in three offices: Helsinki (about 210 people), Tampere (about 120) and Tallinn (about 90). The headquarters are in Helsinki."
+        },
+        {
+          "document": "halden_workplace_onboarding_guide",
+          "page": 12,
+          "text": "Halden Technologies Workplace and Onboarding Guide, version 2.1 Internal. Fictional test document. Page 12 8 Frequently asked practical questions 8.1 Everyday questions Can I work from another office? Yes. Book a desk in the desk booking tool. Your badge works in all three offices. What should I do if the badge reader does not open the door? Go to reception during opening hours. Outside reception hours, call the facilities emergency number on the door. Can I bring a guest to lunch? Yes, at Kitchen in Helsinki and Tampere. The guest pays €12.50. How do I book a meeting room for a customer visit? Register the guest on the visitor form at least one working day ahead and book the room in the calendar. Who decides on equipment for my home office? The allowance is in the handbook (section 5.2). Borrow a screen, keyboard or headset from IT for free."
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true,
+          true
+        ],
+        "reason": "The answer states that the guide does not specify the number of parking spaces and offers only parking cost information as related context, without inventing a number."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true,
+          true
+        ],
+        "reason": "The passages give the parking prices (€5 per day or €80 per month, paid by employees) but no number of parking spaces for the Helsinki office, so every statement in the answer is supported."
+      }
+    },
+    {
+      "id": "Q29",
+      "type": "not in the documents",
+      "question": "What is the phone number of the facilities emergency line?",
+      "answer": "The guide says to call the facilities emergency number posted on the door outside reception hours, but it does not provide the number. [halden_workplace_onboarding_guide, page 12]",
+      "passages": [
+        {
+          "document": "halden_workplace_onboarding_guide",
+          "page": 10,
+          "text": "Halden Technologies Workplace and Onboarding Guide, version 2.1 Internal. Fictional test document. Page 10 6 Safety and emergencies 6.1 In an emergency • Call 112 for fire, a medical emergency or danger to life, then tell reception. • On a fire alarm, leave the building by the nearest stairs and go to the marked assembly point. Do not use the lifts. • First aiders wear a green badge and are listed on the notice board on each floor. • Report every accident, near miss and unsafe condition to your manager and the facilities team within 24 hours, using the safety form (handbook section 8.1). 6.2 Lost badge or visitors in trouble Report a lost badge to reception immediately. It is blocked within 15 minutes and a replacement is issued on the same day. If you see a person without a badge who is not accompanied, ask politely whether they need help and tell reception. 6.3 Wellbeing support Counselling through MindWell, occupational health care through Medifit and the SpeakUp channel for concerns are described in the handbook (sections 3.4, 8.3 and 9.4). The People team can help you find the right service."
+        },
+        {
+          "document": "halden_workplace_onboarding_guide",
+          "page": 12,
+          "text": "Halden Technologies Workplace and Onboarding Guide, version 2.1 Internal. Fictional test document. Page 12 8 Frequently asked practical questions 8.1 Everyday questions Can I work from another office? Yes. Book a desk in the desk booking tool. Your badge works in all three offices. What should I do if the badge reader does not open the door? Go to reception during opening hours. Outside reception hours, call the facilities emergency number on the door. Can I bring a guest to lunch? Yes, at Kitchen in Helsinki and Tampere. The guest pays €12.50. How do I book a meeting room for a customer visit? Register the guest on the visitor form at least one working day ahead and book the room in the calendar. Who decides on equipment for my home office? The allowance is in the handbook (section 5.2). Borrow a screen, keyboard or headset from IT for free."
+        },
+        {
+          "document": "halden_workplace_onboarding_guide",
+          "page": 11,
+          "text": "Halden Technologies Workplace and Onboarding Guide, version 2.1 Internal. Fictional test document. Page 11 7 Who to ask 7.1 Contacts by topic Topic Contact Contracts, pay, leave, onboarding People team, people@halden.example, +358 20 555 0101 Devices, accounts, software IT service desk, servicedesk@halden.example, +358 20 555 0102, weekdays 08:00 to 17:00 Security incidents, lost devices Security team, security@halden.example, +358 20 555 0103, answered at all times Offices, badges, parking, visitors Facilities team, facilities@halden.example, or the reception of your office Expenses and travel Finance team, expenses@halden.example Data protection Data Protection Officer, dpo@halden.example Concerns and reports SpeakUp, speakup.halden.example, open 24 hours"
+        },
+        {
+          "document": "halden_workplace_onboarding_guide",
+          "page": 3,
+          "text": ". . . . . . . . . . . . . . . . . . . . . . 8 5.2 Paydays in 2026 . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 9 5.3 Performance and leave dates 10 6 Safety and emergencies . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 10 6.1 In an emergency . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 10 6.2 Lost badge or visitors in trouble . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 10 6.3 Wellbeing support 11 7 Who to ask . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 11 7.1 Contacts by topic 12 8 Frequently asked practical questions . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 12 8.1 Everyday questions 13 Appendix: Where to find it in the Employee Handbook"
+        },
+        {
+          "document": "halden_workplace_onboarding_guide",
+          "page": 5,
+          "text": "Halden Technologies Workplace and Onboarding Guide, version 2.1 Internal. Fictional test document. Page 5 2 Offices and facilities 2.1 Addresses and opening hours Office Address Reception Helsinki (headquarters) Halden House, Satamakatu 8, 00160 Helsinki +358 20 555 0110 Tampere Halden Yard, Koskikatu 14, 33100 Tampere +358 20 555 0111 Tallinn Halden Harbour, Sadama 5, 10111 Tallinn +372 555 0112 All offices are open on weekdays from 07:00 to 19:00, and reception is staffed from 08:00 to 16:30. Your badge gives you access at all times, including weekends. Offices are closed on public holidays (section 5.1). 2.2 Lunch and cafeteria Helsinki and Tampere have a restaurant called Kitchen, open on weekdays from 11:00 to 13:30. Tallinn has a lunch area with a partner caterer and a microwave kitchen. The lunch benefit in the Employee Handbook (section 3.5) can be used at Kitchen and at partner restaurants near each office. A guest who joins an employee at Kitchen pays €12.50 for a lunch. 2.3 Parking, bikes and showers • Parking at the Helsinki and Tampere offices costs employees €5 per day or €80 per month. There is no parking at the Tallinn office."
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true,
+          true
+        ],
+        "reason": "The answer states that the document mentions a facilities emergency number posted on the door but does not give the number, so it correctly reports the information as absent without inventing one."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true,
+          true
+        ],
+        "reason": "Page 12 says to call the facilities emergency number on the door outside reception hours, and none of the passages gives that number, so every statement in the answer is supported."
+      }
+    },
+    {
+      "id": "Q30",
+      "type": "not in the documents",
+      "question": "Mikä on Halden Technologiesin Tukholman toimiston osoite?",
+      "answer": "Annetuissa tiedoissa ei ole Tukholman toimiston osoitetta. Niissä mainitaan toimistot Helsingissä, Tampereella ja Tallinnassa. [halden_workplace_onboarding_guide, page 5][halden_workplace_onboarding_guide, page 4]",
+      "passages": [
+        {
+          "document": "halden_workplace_onboarding_guide",
+          "page": 3,
+          "text": "Halden Technologies Workplace and Onboarding Guide, version 2.1 Internal. Fictional test document. Page 3 Contents 4 1 About this guide . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 4 1.1 What this guide covers . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 4 1.2 Halden Technologies in brief 5 2 Offices and facilities . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 5 2.1 Addresses and opening hours . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 5 2.2 Lunch and cafeteria . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 5 2.3 Parking, bikes and showers . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 5 2.4 Meeting rooms and guests . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 5 2.5 Pets and quiet rooms 6 3 Starting at Halden . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 6 3.1 Before your first day . . . . . . . . . . . . . . . . . . . . . . . . . . . ."
+        },
+        {
+          "document": "halden_workplace_onboarding_guide",
+          "page": 5,
+          "text": "Halden Technologies Workplace and Onboarding Guide, version 2.1 Internal. Fictional test document. Page 5 2 Offices and facilities 2.1 Addresses and opening hours Office Address Reception Helsinki (headquarters) Halden House, Satamakatu 8, 00160 Helsinki +358 20 555 0110 Tampere Halden Yard, Koskikatu 14, 33100 Tampere +358 20 555 0111 Tallinn Halden Harbour, Sadama 5, 10111 Tallinn +372 555 0112 All offices are open on weekdays from 07:00 to 19:00, and reception is staffed from 08:00 to 16:30. Your badge gives you access at all times, including weekends. Offices are closed on public holidays (section 5.1). 2.2 Lunch and cafeteria Helsinki and Tampere have a restaurant called Kitchen, open on weekdays from 11:00 to 13:30. Tallinn has a lunch area with a partner caterer and a microwave kitchen. The lunch benefit in the Employee Handbook (section 3.5) can be used at Kitchen and at partner restaurants near each office. A guest who joins an employee at Kitchen pays €12.50 for a lunch. 2.3 Parking, bikes and showers • Parking at the Helsinki and Tampere offices costs employees €5 per day or €80 per month. There is no parking at the Tallinn office."
+        },
+        {
+          "document": "halden_employee_handbook",
+          "page": 3,
+          "text": "Halden Technologies Employee Handbook, version 4.2 Internal. Fictional test document. Page 3 Contents 6 1 About this handbook . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 6 1.1 Purpose and scope . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 6 1.2 Status of this document . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 6 1.3 Who to ask 7 2 Working at Halden . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 7 2.1 Types of employment . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 7 2.2 Probation period . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 7 2.3 Working hours . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 7 2.4 Overtime and on-call duty 8 3 Pay and benefits . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 8 3.1 Salary and payday . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . ."
+        },
+        {
+          "document": "halden_employee_handbook",
+          "page": 6,
+          "text": "Halden Technologies Employee Handbook, version 4.2 Internal. Fictional test document. Page 6 1 About this handbook 1.1 Purpose and scope This handbook explains how employment at Halden Technologies Oy works: working time, pay and benefits, leave, remote work, travel and expenses, information security, health and safety, conduct, performance and leaving the company. It applies to all employees in Finland and Estonia, whether permanent, fixed-term, part-time or on a trainee contract. Halden Technologies has about 420 employees and offices in Helsinki, Tampere and Tallinn. Where a rule differs by country or office, the text says so. Where nothing is said, the rule applies everywhere. 1.2 Status of this document The handbook describes company policy. It does not replace your employment contract, a collective agreement or the law. If this handbook and your employment contract disagree, the contract prevails. If a statutory rule gives you more than the handbook, the statutory rule applies. The People team owns the handbook and reviews it once a year, normally in November. Changes take effect on 1 January unless the notice says otherwise. The revision history is in Appendix F."
+        },
+        {
+          "document": "halden_workplace_onboarding_guide",
+          "page": 4,
+          "text": "Halden Technologies Workplace and Onboarding Guide, version 2.1 Internal. Fictional test document. Page 4 1 About this guide 1.1 What this guide covers This guide is the practical companion to the Employee Handbook. The handbook sets out the rules: pay, leave, travel, security and conduct. This guide shows how things work day to day: where the offices are, what happens when you start, which tools to use, whom to ask, and the dates that matter in 2026. When a rule is described in the handbook, this guide refers to the handbook section instead of repeating it. If the two documents ever disagree, the handbook is correct and the People team should be told. 1.2 Halden Technologies in brief Halden Technologies Oy was founded in 2009 and builds software and data platforms for industrial customers. It has about 420 employees in three offices: Helsinki (about 210 people), Tampere (about 120) and Tallinn (about 90). The headquarters are in Helsinki."
+        }
+      ],
+      "correct": {
+        "verdict": true,
+        "votes": [
+          true,
+          true,
+          true
+        ],
+        "reason": "The answer states that the Stockholm office address is not in the provided information and invents no address, only mentioning other offices as related information."
+      },
+      "supported": {
+        "verdict": true,
+        "votes": [
+          true,
+          true,
+          true
+        ],
+        "reason": "The passages contain no Stockholm office address and state that the offices are in Helsinki, Tampere and Tallinn, so every statement in the answer is supported."
+      }
+    }
+  ]
+}

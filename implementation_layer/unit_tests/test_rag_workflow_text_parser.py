@@ -6,9 +6,12 @@ none needs Docling or a vision model.
 
 from __future__ import annotations
 
+import inspect
+
 import pymupdf
 import pytest
 from docx import Document as DocxDocument
+from gaik.software_components.RAG.retriever import Retriever
 from gaik.software_modules.RAG_workflow import RAGWorkflow
 from gaik.software_modules.RAG_workflow.text_parser import TextRagParser
 
@@ -130,3 +133,22 @@ def test_workflow_indexes_with_the_text_parser_without_a_parser_config(tmp_path,
 def test_an_unknown_parser_is_rejected():
     with pytest.raises(ValueError, match="parser must be 'vision' or 'text'"):
         RAGWorkflow(parser="ocr", embedding_config=CONFIG, answer_config=CONFIG)
+
+
+def test_the_reranker_model_reaches_the_retriever():
+    workflow = RAGWorkflow(
+        api_config=CONFIG,
+        parser="text",
+        persist=False,
+        retriever_rerank=True,
+        retriever_rerank_model="example/multilingual-reranker",
+    )
+    assert workflow.retriever.re_rank is True
+    assert workflow.retriever.rerank_model == "example/multilingual-reranker"
+
+
+def test_without_a_reranker_model_the_retriever_keeps_its_own_default():
+    workflow = RAGWorkflow(api_config=CONFIG, parser="text", persist=False)
+    default = inspect.signature(Retriever.__init__).parameters["rerank_model"].default
+    assert workflow.retriever.re_rank is False
+    assert workflow.retriever.rerank_model == default

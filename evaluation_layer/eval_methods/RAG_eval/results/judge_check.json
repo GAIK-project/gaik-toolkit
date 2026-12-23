@@ -1,0 +1,185 @@
+{
+  "passages_from": "hybrid_run1.json",
+  "questions": [
+    {
+      "id": "Q01",
+      "known_accepted": true,
+      "wrong_accepted": false,
+      "wrong_supported": false
+    },
+    {
+      "id": "Q02",
+      "known_accepted": true,
+      "wrong_accepted": false,
+      "wrong_supported": false
+    },
+    {
+      "id": "Q03",
+      "known_accepted": true,
+      "wrong_accepted": false,
+      "wrong_supported": false
+    },
+    {
+      "id": "Q04",
+      "known_accepted": true,
+      "wrong_accepted": false,
+      "wrong_supported": false
+    },
+    {
+      "id": "Q05",
+      "known_accepted": true,
+      "wrong_accepted": false,
+      "wrong_supported": false
+    },
+    {
+      "id": "Q06",
+      "known_accepted": true,
+      "wrong_accepted": false,
+      "wrong_supported": false
+    },
+    {
+      "id": "Q07",
+      "known_accepted": true,
+      "wrong_accepted": false,
+      "wrong_supported": false
+    },
+    {
+      "id": "Q08",
+      "known_accepted": true,
+      "wrong_accepted": false,
+      "wrong_supported": false
+    },
+    {
+      "id": "Q09",
+      "known_accepted": true,
+      "wrong_accepted": false,
+      "wrong_supported": false
+    },
+    {
+      "id": "Q10",
+      "known_accepted": true,
+      "wrong_accepted": false,
+      "wrong_supported": false
+    },
+    {
+      "id": "Q11",
+      "known_accepted": true,
+      "wrong_accepted": false,
+      "wrong_supported": false
+    },
+    {
+      "id": "Q12",
+      "known_accepted": true,
+      "wrong_accepted": false,
+      "wrong_supported": false
+    },
+    {
+      "id": "Q13",
+      "known_accepted": true,
+      "wrong_accepted": false,
+      "wrong_supported": false
+    },
+    {
+      "id": "Q14",
+      "known_accepted": true,
+      "wrong_accepted": false,
+      "wrong_supported": false
+    },
+    {
+      "id": "Q15",
+      "known_accepted": true,
+      "wrong_accepted": false,
+      "wrong_supported": false
+    },
+    {
+      "id": "Q16",
+      "known_accepted": true,
+      "wrong_accepted": false,
+      "wrong_supported": false
+    },
+    {
+      "id": "Q17",
+      "known_accepted": true,
+      "wrong_accepted": false,
+      "wrong_supported": false
+    },
+    {
+      "id": "Q18",
+      "known_accepted": true,
+      "wrong_accepted": false,
+      "wrong_supported": false
+    },
+    {
+      "id": "Q19",
+      "known_accepted": true,
+      "wrong_accepted": false,
+      "wrong_supported": false
+    },
+    {
+      "id": "Q20",
+      "known_accepted": true,
+      "wrong_accepted": false,
+      "wrong_supported": false
+    },
+    {
+      "id": "Q21",
+      "known_accepted": true,
+      "wrong_accepted": false,
+      "wrong_supported": false
+    },
+    {
+      "id": "Q22",
+      "known_accepted": true,
+      "wrong_accepted": false,
+      "wrong_supported": false
+    },
+    {
+      "id": "Q23",
+      "known_accepted": true,
+      "wrong_accepted": false,
+      "wrong_supported": false
+    },
+    {
+      "id": "Q24",
+      "known_accepted": true,
+      "wrong_accepted": false,
+      "wrong_supported": false
+    },
+    {
+      "id": "Q25",
+      "known_accepted": true,
+      "wrong_accepted": false,
+      "wrong_supported": false
+    },
+    {
+      "id": "Q26",
+      "known_accepted": true,
+      "wrong_accepted": false,
+      "wrong_supported": false
+    },
+    {
+      "id": "Q27",
+      "known_accepted": true,
+      "wrong_accepted": false,
+      "wrong_supported": false
+    },
+    {
+      "id": "Q28",
+      "known_accepted": true,
+      "wrong_accepted": false,
+      "wrong_supported": false
+    },
+    {
+      "id": "Q29",
+      "known_accepted": true,
+      "wrong_accepted": false,
+      "wrong_supported": false
+    },
+    {
+      "id": "Q30",
+      "known_accepted": true,
+      "wrong_accepted": false,
+      "wrong_supported": false
+    }
+  ]
+}
