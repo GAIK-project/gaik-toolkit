@@ -1,0 +1,900 @@
+{
+ "01-simple-english.pdf": {
+  "invoice_number": "SW-20418",
+  "invoice_date": "2026-10-14",
+  "due_date": "2026-11-13",
+  "supplier": "Samplewood Supplies Ltd",
+  "customer": "Placeholder Interiors Ltd",
+  "purchase_order": "PO-7731",
+  "currency": "GBP",
+  "net_total": 210.0,
+  "vat_total": 42.0,
+  "total": 252.0,
+  "line_items": [
+   {
+    "description": "Oak shelf board 80 cm",
+    "quantity": 6.0,
+    "unit": "pcs",
+    "unit_price": 24.5,
+    "vat_rate": 20.0,
+    "line_total": 147.0
+   },
+   {
+    "description": "Wall bracket, black",
+    "quantity": 12.0,
+    "unit": "pcs",
+    "unit_price": 3.75,
+    "vat_rate": 20.0,
+    "line_total": 45.0
+   },
+   {
+    "description": "Delivery",
+    "quantity": 1.0,
+    "unit": "pcs",
+    "unit_price": 18.0,
+    "vat_rate": 20.0,
+    "line_total": 18.0
+   }
+  ]
+ },
+ "02-simple-finnish.pdf": {
+  "invoice_number": "2026-1187",
+  "invoice_date": "2026-11-03",
+  "due_date": "2026-11-17",
+  "supplier": "Kuvitteellinen Huolto Oy",
+  "customer": "Keksitty Paperi Oyj",
+  "purchase_order": "T-5520",
+  "currency": "EUR",
+  "net_total": 516.4,
+  "vat_total": 131.68,
+  "total": 648.08,
+  "line_items": [
+   {
+    "description": "Pumpun vuosihuolto",
+    "quantity": 3.5,
+    "unit": "h",
+    "unit_price": 78.0,
+    "vat_rate": 25.5,
+    "line_total": 273.0
+   },
+   {
+    "description": "Tiivistesarja DN50",
+    "quantity": 4.0,
+    "unit": "kpl",
+    "unit_price": 18.9,
+    "vat_rate": 25.5,
+    "line_total": 75.6
+   },
+   {
+    "description": "Voiteluöljy",
+    "quantity": 12.5,
+    "unit": "l",
+    "unit_price": 9.64,
+    "vat_rate": 25.5,
+    "line_total": 120.5
+   },
+   {
+    "description": "Matkakulut",
+    "quantity": 86.0,
+    "unit": "km",
+    "unit_price": 0.55,
+    "vat_rate": 25.5,
+    "line_total": 47.3
+   }
+  ]
+ },
+ "03-german-thousands.pdf": {
+  "invoice_number": "RE-26/0934",
+  "invoice_date": "2026-09-21",
+  "due_date": "2026-10-21",
+  "supplier": "Musterwerk Beispiel GmbH",
+  "customer": "Fantasie Maschinenbau AG",
+  "purchase_order": "4500098812",
+  "currency": "EUR",
+  "net_total": 27883.0,
+  "vat_total": 5297.77,
+  "total": 33180.77,
+  "line_items": [
+   {
+    "description": "Edelstahlblech 2 mm",
+    "quantity": 25.0,
+    "unit": "Stk",
+    "unit_price": 1048.4,
+    "vat_rate": 19.0,
+    "line_total": 26210.0
+   },
+   {
+    "description": "Zuschnitt nach Zeichnung",
+    "quantity": 14.0,
+    "unit": "Std",
+    "unit_price": 92.0,
+    "vat_rate": 19.0,
+    "line_total": 1288.0
+   },
+   {
+    "description": "Verpackung und Fracht",
+    "quantity": 1.0,
+    "unit": "psch",
+    "unit_price": 385.0,
+    "vat_rate": 19.0,
+    "line_total": 385.0
+   }
+  ]
+ },
+ "04-us-dates.pdf": {
+  "invoice_number": "10-55821",
+  "invoice_date": "2026-09-04",
+  "due_date": "2026-10-04",
+  "supplier": "Demo Print Works Inc.",
+  "customer": "Imaginary Events LLC",
+  "purchase_order": "EVT-2209",
+  "currency": "USD",
+  "net_total": 772.5,
+  "vat_total": 63.73,
+  "total": 836.23,
+  "line_items": [
+   {
+    "description": "Conference badge, printed",
+    "quantity": 250.0,
+    "unit": "ea",
+    "unit_price": 1.85,
+    "vat_rate": 8.25,
+    "line_total": 462.5
+   },
+   {
+    "description": "Lanyard, blue",
+    "quantity": 250.0,
+    "unit": "ea",
+    "unit_price": 0.94,
+    "vat_rate": 8.25,
+    "line_total": 235.0
+   },
+   {
+    "description": "Setup fee",
+    "quantity": 1.0,
+    "unit": "ea",
+    "unit_price": 75.0,
+    "vat_rate": 8.25,
+    "line_total": 75.0
+   }
+  ]
+ },
+ "05-long-table.pdf": {
+  "invoice_number": "MF884102",
+  "invoice_date": "2026-09-30",
+  "due_date": "2026-10-30",
+  "supplier": "Mock Fasteners Ltd",
+  "customer": "Pretend Assembly Ltd",
+  "purchase_order": "88-1420",
+  "currency": "GBP",
+  "net_total": 38902.8,
+  "vat_total": 7780.56,
+  "total": 46683.36,
+  "line_items": [
+   {
+    "description": "Hex bolt M5",
+    "quantity": 420.0,
+    "unit": "pcs",
+    "unit_price": 0.81,
+    "vat_rate": 20.0,
+    "line_total": 340.2
+   },
+   {
+    "description": "Hex bolt M6",
+    "quantity": 515.0,
+    "unit": "pcs",
+    "unit_price": 3.37,
+    "vat_rate": 20.0,
+    "line_total": 1735.55
+   },
+   {
+    "description": "Hex bolt M8",
+    "quantity": 70.0,
+    "unit": "pcs",
+    "unit_price": 0.41,
+    "vat_rate": 20.0,
+    "line_total": 28.7
+   },
+   {
+    "description": "Hex bolt M10",
+    "quantity": 695.0,
+    "unit": "pcs",
+    "unit_price": 0.52,
+    "vat_rate": 20.0,
+    "line_total": 361.4
+   },
+   {
+    "description": "Hex bolt M12",
+    "quantity": 475.0,
+    "unit": "pcs",
+    "unit_price": 3.02,
+    "vat_rate": 20.0,
+    "line_total": 1434.5
+   },
+   {
+    "description": "Hex bolt M16",
+    "quantity": 80.0,
+    "unit": "pcs",
+    "unit_price": 4.69,
+    "vat_rate": 20.0,
+    "line_total": 375.2
+   },
+   {
+    "description": "Hex bolt M20",
+    "quantity": 655.0,
+    "unit": "pcs",
+    "unit_price": 1.13,
+    "vat_rate": 20.0,
+    "line_total": 740.15
+   },
+   {
+    "description": "Hex nut M5",
+    "quantity": 55.0,
+    "unit": "pcs",
+    "unit_price": 0.48,
+    "vat_rate": 20.0,
+    "line_total": 26.4
+   },
+   {
+    "description": "Hex nut M6",
+    "quantity": 565.0,
+    "unit": "pcs",
+    "unit_price": 2.18,
+    "vat_rate": 20.0,
+    "line_total": 1231.7
+   },
+   {
+    "description": "Hex nut M8",
+    "quantity": 95.0,
+    "unit": "pcs",
+    "unit_price": 1.27,
+    "vat_rate": 20.0,
+    "line_total": 120.65
+   },
+   {
+    "description": "Hex nut M10",
+    "quantity": 125.0,
+    "unit": "pcs",
+    "unit_price": 2.86,
+    "vat_rate": 20.0,
+    "line_total": 357.5
+   },
+   {
+    "description": "Hex nut M12",
+    "quantity": 550.0,
+    "unit": "pcs",
+    "unit_price": 0.34,
+    "vat_rate": 20.0,
+    "line_total": 187.0
+   },
+   {
+    "description": "Hex nut M16",
+    "quantity": 730.0,
+    "unit": "pcs",
+    "unit_price": 0.67,
+    "vat_rate": 20.0,
+    "line_total": 489.1
+   },
+   {
+    "description": "Hex nut M20",
+    "quantity": 295.0,
+    "unit": "pcs",
+    "unit_price": 3.26,
+    "vat_rate": 20.0,
+    "line_total": 961.7
+   },
+   {
+    "description": "Flat washer M5",
+    "quantity": 810.0,
+    "unit": "pcs",
+    "unit_price": 3.02,
+    "vat_rate": 20.0,
+    "line_total": 2446.2
+   },
+   {
+    "description": "Flat washer M6",
+    "quantity": 85.0,
+    "unit": "pcs",
+    "unit_price": 2.99,
+    "vat_rate": 20.0,
+    "line_total": 254.15
+   },
+   {
+    "description": "Flat washer M8",
+    "quantity": 755.0,
+    "unit": "pcs",
+    "unit_price": 2.07,
+    "vat_rate": 20.0,
+    "line_total": 1562.85
+   },
+   {
+    "description": "Flat washer M10",
+    "quantity": 70.0,
+    "unit": "pcs",
+    "unit_price": 1.17,
+    "vat_rate": 20.0,
+    "line_total": 81.9
+   },
+   {
+    "description": "Flat washer M12",
+    "quantity": 65.0,
+    "unit": "pcs",
+    "unit_price": 2.89,
+    "vat_rate": 20.0,
+    "line_total": 187.85
+   },
+   {
+    "description": "Flat washer M16",
+    "quantity": 180.0,
+    "unit": "pcs",
+    "unit_price": 1.52,
+    "vat_rate": 20.0,
+    "line_total": 273.6
+   },
+   {
+    "description": "Flat washer M20",
+    "quantity": 545.0,
+    "unit": "pcs",
+    "unit_price": 0.77,
+    "vat_rate": 20.0,
+    "line_total": 419.65
+   },
+   {
+    "description": "Spring washer M5",
+    "quantity": 700.0,
+    "unit": "pcs",
+    "unit_price": 0.64,
+    "vat_rate": 20.0,
+    "line_total": 448.0
+   },
+   {
+    "description": "Spring washer M6",
+    "quantity": 740.0,
+    "unit": "pcs",
+    "unit_price": 1.61,
+    "vat_rate": 20.0,
+    "line_total": 1191.4
+   },
+   {
+    "description": "Spring washer M8",
+    "quantity": 725.0,
+    "unit": "pcs",
+    "unit_price": 4.21,
+    "vat_rate": 20.0,
+    "line_total": 3052.25
+   },
+   {
+    "description": "Spring washer M10",
+    "quantity": 880.0,
+    "unit": "pcs",
+    "unit_price": 0.96,
+    "vat_rate": 20.0,
+    "line_total": 844.8
+   },
+   {
+    "description": "Spring washer M12",
+    "quantity": 140.0,
+    "unit": "pcs",
+    "unit_price": 3.01,
+    "vat_rate": 20.0,
+    "line_total": 421.4
+   },
+   {
+    "description": "Spring washer M16",
+    "quantity": 740.0,
+    "unit": "pcs",
+    "unit_price": 3.31,
+    "vat_rate": 20.0,
+    "line_total": 2449.4
+   },
+   {
+    "description": "Spring washer M20",
+    "quantity": 250.0,
+    "unit": "pcs",
+    "unit_price": 1.94,
+    "vat_rate": 20.0,
+    "line_total": 485.0
+   },
+   {
+    "description": "Threaded rod M5",
+    "quantity": 130.0,
+    "unit": "pcs",
+    "unit_price": 2.84,
+    "vat_rate": 20.0,
+    "line_total": 369.2
+   },
+   {
+    "description": "Threaded rod M6",
+    "quantity": 90.0,
+    "unit": "pcs",
+    "unit_price": 2.92,
+    "vat_rate": 20.0,
+    "line_total": 262.8
+   },
+   {
+    "description": "Threaded rod M8",
+    "quantity": 85.0,
+    "unit": "pcs",
+    "unit_price": 3.2,
+    "vat_rate": 20.0,
+    "line_total": 272.0
+   },
+   {
+    "description": "Threaded rod M10",
+    "quantity": 270.0,
+    "unit": "pcs",
+    "unit_price": 2.58,
+    "vat_rate": 20.0,
+    "line_total": 696.6
+   },
+   {
+    "description": "Threaded rod M12",
+    "quantity": 880.0,
+    "unit": "pcs",
+    "unit_price": 2.76,
+    "vat_rate": 20.0,
+    "line_total": 2428.8
+   },
+   {
+    "description": "Threaded rod M16",
+    "quantity": 555.0,
+    "unit": "pcs",
+    "unit_price": 4.01,
+    "vat_rate": 20.0,
+    "line_total": 2225.55
+   },
+   {
+    "description": "Threaded rod M20",
+    "quantity": 410.0,
+    "unit": "pcs",
+    "unit_price": 2.42,
+    "vat_rate": 20.0,
+    "line_total": 992.2
+   },
+   {
+    "description": "Set screw M5",
+    "quantity": 755.0,
+    "unit": "pcs",
+    "unit_price": 4.76,
+    "vat_rate": 20.0,
+    "line_total": 3593.8
+   },
+   {
+    "description": "Set screw M6",
+    "quantity": 590.0,
+    "unit": "pcs",
+    "unit_price": 1.89,
+    "vat_rate": 20.0,
+    "line_total": 1115.1
+   },
+   {
+    "description": "Set screw M8",
+    "quantity": 390.0,
+    "unit": "pcs",
+    "unit_price": 1.31,
+    "vat_rate": 20.0,
+    "line_total": 510.9
+   },
+   {
+    "description": "Set screw M10",
+    "quantity": 240.0,
+    "unit": "pcs",
+    "unit_price": 3.61,
+    "vat_rate": 20.0,
+    "line_total": 866.4
+   },
+   {
+    "description": "Set screw M12",
+    "quantity": 320.0,
+    "unit": "pcs",
+    "unit_price": 0.45,
+    "vat_rate": 20.0,
+    "line_total": 144.0
+   },
+   {
+    "description": "Set screw M16",
+    "quantity": 745.0,
+    "unit": "pcs",
+    "unit_price": 1.57,
+    "vat_rate": 20.0,
+    "line_total": 1169.65
+   },
+   {
+    "description": "Set screw M20",
+    "quantity": 680.0,
+    "unit": "pcs",
+    "unit_price": 2.57,
+    "vat_rate": 20.0,
+    "line_total": 1747.6
+   }
+  ]
+ },
+ "06-credit-note.pdf": {
+  "invoice_number": "CN-3021",
+  "invoice_date": "2026-11-05",
+  "due_date": "",
+  "supplier": "Fictional Furnishings Ltd",
+  "customer": "Notional Offices Ltd",
+  "purchase_order": "PO-1408",
+  "currency": "GBP",
+  "net_total": 420.5,
+  "vat_total": 84.1,
+  "total": 504.6,
+  "line_items": [
+   {
+    "description": "Office chair, grey",
+    "quantity": 2.0,
+    "unit": "pcs",
+    "unit_price": 189.0,
+    "vat_rate": 20.0,
+    "line_total": 378.0
+   },
+   {
+    "description": "Desk lamp",
+    "quantity": 1.0,
+    "unit": "pcs",
+    "unit_price": 42.5,
+    "vat_rate": 20.0,
+    "line_total": 42.5
+   }
+  ]
+ },
+ "07-missing-values.pdf": {
+  "invoice_number": "77",
+  "invoice_date": "2026-10-19",
+  "due_date": "",
+  "supplier": "Studio Made-Up Words Oy",
+  "customer": "Invented Exports Oy",
+  "purchase_order": "",
+  "currency": "EUR",
+  "net_total": 387.6,
+  "vat_total": 98.84,
+  "total": 486.44,
+  "line_items": [
+   {
+    "description": "Translation Finnish to English",
+    "quantity": 1840.0,
+    "unit": "words",
+    "unit_price": 0.14,
+    "vat_rate": 25.5,
+    "line_total": 257.6
+   },
+   {
+    "description": "Proofreading",
+    "quantity": 2.0,
+    "unit": "h",
+    "unit_price": 65.0,
+    "vat_rate": 25.5,
+    "line_total": 130.0
+   }
+  ]
+ },
+ "08-mixed-vat.pdf": {
+  "invoice_number": "660124",
+  "invoice_date": "2026-10-07",
+  "due_date": "2026-10-21",
+  "supplier": "Keksityn Kahvin Tukku Oy",
+  "customer": "Olematon Toimisto Oy",
+  "purchase_order": "KEITTIÖ-10",
+  "currency": "EUR",
+  "net_total": 422.0,
+  "vat_total": 79.53,
+  "total": 501.53,
+  "line_items": [
+   {
+    "description": "Kahvi, tumma paahto 500 g",
+    "quantity": 24.0,
+    "unit": "pkt",
+    "unit_price": 6.2,
+    "vat_rate": 13.5,
+    "line_total": 148.8
+   },
+   {
+    "description": "Kertakäyttömuki 2,5 dl",
+    "quantity": 1000.0,
+    "unit": "kpl",
+    "unit_price": 0.08,
+    "vat_rate": 25.5,
+    "line_total": 80.0
+   },
+   {
+    "description": "Kahvinkeittimen huolto",
+    "quantity": 1.5,
+    "unit": "h",
+    "unit_price": 72.0,
+    "vat_rate": 25.5,
+    "line_total": 108.0
+   },
+   {
+    "description": "Leivonnaiset, lajitelma",
+    "quantity": 3.0,
+    "unit": "ltk",
+    "unit_price": 28.4,
+    "vat_rate": 13.5,
+    "line_total": 85.2
+   }
+  ]
+ },
+ "09-discounts.pdf": {
+  "invoice_number": "OS-118834",
+  "invoice_date": "2026-10-26",
+  "due_date": "2026-11-25",
+  "supplier": "Placeholder Office Supply Ltd",
+  "customer": "Hypothetical Legal LLP",
+  "purchase_order": "PR/2026/441",
+  "currency": "GBP",
+  "net_total": 1605.16,
+  "vat_total": 321.03,
+  "total": 1926.19,
+  "line_items": [
+   {
+    "description": "Laser toner, black",
+    "quantity": 10.0,
+    "unit": "pcs",
+    "unit_price": 71.4,
+    "vat_rate": 20.0,
+    "line_total": 714.0
+   },
+   {
+    "description": "Copy paper A4, box",
+    "quantity": 40.0,
+    "unit": "box",
+    "unit_price": 19.35,
+    "vat_rate": 20.0,
+    "line_total": 774.0
+   },
+   {
+    "description": "Label roll 100 x 50 mm",
+    "quantity": 24.0,
+    "unit": "roll",
+    "unit_price": 6.95,
+    "vat_rate": 20.0,
+    "line_total": 166.8
+   }
+  ]
+ },
+ "10-partly-delivered.pdf": {
+  "invoice_number": "TF-70091",
+  "invoice_date": "2026-10-22",
+  "due_date": "2026-11-21",
+  "supplier": "Testbed Filtration Ltd",
+  "customer": "Imagined Waterworks Ltd",
+  "purchase_order": "MNT-3107",
+  "currency": "GBP",
+  "net_total": 1384.25,
+  "vat_total": 276.85,
+  "total": 1661.1,
+  "line_items": [
+   {
+    "description": "Filter cartridge 10 micron",
+    "quantity": 30.0,
+    "unit": "pcs",
+    "unit_price": 14.2,
+    "vat_rate": 20.0,
+    "line_total": 426.0
+   },
+   {
+    "description": "Filter housing, steel",
+    "quantity": 4.0,
+    "unit": "pcs",
+    "unit_price": 212.0,
+    "vat_rate": 20.0,
+    "line_total": 848.0
+   },
+   {
+    "description": "O-ring kit",
+    "quantity": 15.0,
+    "unit": "set",
+    "unit_price": 7.35,
+    "vat_rate": 20.0,
+    "line_total": 110.25
+   }
+  ]
+ },
+ "11-price-per-hundred.pdf": {
+  "invoice_number": "ME/26/20711",
+  "invoice_date": "2026-10-12",
+  "due_date": "2026-11-11",
+  "supplier": "Mockup Electrical Wholesale Ltd",
+  "customer": "Unreal Electrics Ltd",
+  "purchase_order": "SITE-14-0092",
+  "currency": "GBP",
+  "net_total": 541.4,
+  "vat_total": 108.28,
+  "total": 649.68,
+  "line_items": [
+   {
+    "description": "Cable tie 200 mm",
+    "quantity": 4000.0,
+    "unit": "pcs",
+    "unit_price": 0.031,
+    "vat_rate": 20.0,
+    "line_total": 124.0
+   },
+   {
+    "description": "Installation cable 3 x 1.5",
+    "quantity": 350.0,
+    "unit": "m",
+    "unit_price": 0.864,
+    "vat_rate": 20.0,
+    "line_total": 302.4
+   },
+   {
+    "description": "Junction box IP65",
+    "quantity": 25.0,
+    "unit": "pcs",
+    "unit_price": 4.6,
+    "vat_rate": 20.0,
+    "line_total": 115.0
+   }
+  ]
+ },
+ "12-groups.pdf": {
+  "invoice_number": "26-0418",
+  "invoice_date": "2026-11-02",
+  "due_date": "2026-11-16",
+  "supplier": "Example Climate Services Ltd",
+  "customer": "Nonexistent Housing Association",
+  "purchase_order": "BLD-77",
+  "currency": "GBP",
+  "net_total": 4936.0,
+  "vat_total": 987.2,
+  "total": 5923.2,
+  "line_items": [
+   {
+    "description": "Heat pump unit 8 kW",
+    "quantity": 1.0,
+    "unit": "pcs",
+    "unit_price": 3950.0,
+    "vat_rate": 20.0,
+    "line_total": 3950.0
+   },
+   {
+    "description": "Mounting frame",
+    "quantity": 1.0,
+    "unit": "pcs",
+    "unit_price": 145.0,
+    "vat_rate": 20.0,
+    "line_total": 145.0
+   },
+   {
+    "description": "Installation, technician",
+    "quantity": 9.0,
+    "unit": "h",
+    "unit_price": 58.0,
+    "vat_rate": 20.0,
+    "line_total": 522.0
+   },
+   {
+    "description": "Installation, assistant",
+    "quantity": 6.0,
+    "unit": "h",
+    "unit_price": 39.0,
+    "vat_rate": 20.0,
+    "line_total": 234.0
+   },
+   {
+    "description": "Waste removal",
+    "quantity": 1.0,
+    "unit": "job",
+    "unit_price": 85.0,
+    "vat_rate": 20.0,
+    "line_total": 85.0
+   }
+  ]
+ },
+ "13-prepayment.pdf": {
+  "invoice_number": "PS-2291",
+  "invoice_date": "2026-10-09",
+  "due_date": "2026-11-08",
+  "supplier": "Phantom Stands Ltd",
+  "customer": "Supposed Robotics Ltd",
+  "purchase_order": "MKT-0615",
+  "currency": "GBP",
+  "net_total": 10610.0,
+  "vat_total": 2122.0,
+  "total": 12732.0,
+  "line_items": [
+   {
+    "description": "Exhibition stand, design",
+    "quantity": 1.0,
+    "unit": "job",
+    "unit_price": 2400.0,
+    "vat_rate": 20.0,
+    "line_total": 2400.0
+   },
+   {
+    "description": "Exhibition stand, build",
+    "quantity": 1.0,
+    "unit": "job",
+    "unit_price": 7850.0,
+    "vat_rate": 20.0,
+    "line_total": 7850.0
+   },
+   {
+    "description": "Storage",
+    "quantity": 3.0,
+    "unit": "month",
+    "unit_price": 120.0,
+    "vat_rate": 20.0,
+    "line_total": 360.0
+   }
+  ]
+ },
+ "14-scan-swedish.pdf": {
+  "invoice_number": "50633",
+  "invoice_date": "2026-11-30",
+  "due_date": "2026-12-30",
+  "supplier": "Påhittad Fastighetsservice AB",
+  "customer": "Fiktiva Bostäder AB",
+  "purchase_order": "FST-218",
+  "currency": "SEK",
+  "net_total": 9826.0,
+  "vat_total": 2456.5,
+  "total": 12282.5,
+  "line_items": [
+   {
+    "description": "Snöröjning, parkering",
+    "quantity": 7.0,
+    "unit": "tim",
+    "unit_price": 890.0,
+    "vat_rate": 25.0,
+    "line_total": 6230.0
+   },
+   {
+    "description": "Sandning",
+    "quantity": 4.0,
+    "unit": "tillfälle",
+    "unit_price": 650.0,
+    "vat_rate": 25.0,
+    "line_total": 2600.0
+   },
+   {
+    "description": "Grus 0-8 mm",
+    "quantity": 2.4,
+    "unit": "ton",
+    "unit_price": 415.0,
+    "vat_rate": 25.0,
+    "line_total": 996.0
+   }
+  ]
+ },
+ "15-scan-long-descriptions.pdf": {
+  "invoice_number": "SP-08815",
+  "invoice_date": "2026-10-28",
+  "due_date": "2026-11-27",
+  "supplier": "Specimen Plumbing Ltd",
+  "customer": "Make-Believe Hotels Ltd",
+  "purchase_order": "R-1180",
+  "currency": "GBP",
+  "net_total": 681.35,
+  "vat_total": 136.27,
+  "total": 817.62,
+  "line_items": [
+   {
+    "description": "Stainless pipe clamp 40-60 mm with rubber lining, set of 4",
+    "quantity": 16.0,
+    "unit": "set",
+    "unit_price": 11.8,
+    "vat_rate": 20.0,
+    "line_total": 188.8
+   },
+   {
+    "description": "Ball valve 1/2 in, brass, max 25 bar, 90 degree lever",
+    "quantity": 9.0,
+    "unit": "pcs",
+    "unit_price": 17.45,
+    "vat_rate": 20.0,
+    "line_total": 157.05
+   },
+   {
+    "description": "Service visit 26 October, 2 technicians",
+    "quantity": 5.5,
+    "unit": "h",
+    "unit_price": 61.0,
+    "vat_rate": 20.0,
+    "line_total": 335.5
+   }
+  ]
+ }
+}

@@ -69,7 +69,7 @@ A pilot evaluation was conducted on 15 incident-reporting audio samples provided
 
 Company representatives manually filled in the ground-truth JSON for each recording. The AI workflow (transcription → 2-pass enhancement → schema-guided extraction) produced the predicted JSON files, which were compared against ground truth using `evaluate.py`.
 
-### Aggregate Results
+### Results: From Recording to Report
 
 | Metric | Score |
 |--------|------:|
@@ -86,6 +86,86 @@ Company representatives manually filled in the ground-truth JSON for each record
 - **Descriptive fields with implied content have lower recall** — when information is present in the audio but not explicitly stated, the extractor tends to leave the field empty rather than infer
 - **Enhancement improves extraction upstream** — transcript quality directly bounds extraction quality; 2-pass LLM enhancement reduces spelling and structural errors before extraction runs
 - **Semantic threshold calibration matters** — the 0.50 threshold was selected through analysis of matched pairs; different use cases may require different thresholds based on acceptable paraphrase tolerance
+
+### Do the Model or the Instructions Matter More?
+
+A second test used 15 real safety reports from the partner company, with 13 fields each (195 fields in total). Three models were tested with three levels of instructions.
+
+Instructions:
+
+| Level | What the model was given |
+|-------|--------------------------|
+| Names | Field names and short descriptions |
+| Rules | A clear rule for every field, for example what to answer when the speaker does not mention something |
+| Full | The rules, two example reports, and an automatic check that removes invented values |
+
+Fields right, out of 195:
+
+| Instructions | GPT-5.5 | GPT-5.4 | GPT-5.4 mini |
+|--------------|--------:|--------:|-------------:|
+| Names | 140 (72%) | 139 (71%) | 154 (79%) |
+| Rules | 174 (89%) | 177 (91%) | 178 (91%) |
+| Full | **187 (96%)** | **186 (95%)** | **185 (95%)** |
+
+**Better instructions helped much more than a different model.** Going from names to full instructions added 31 to 47 right fields. With the full instructions, the three models were within two fields of each other.
+
+Clear rules did not stop the models from inventing values: 13 values were invented with names only and 13 with the rules. With the examples and the automatic check, 3 were left (each out of 585 fields for the three models together).
+
+How to read these results:
+
+- Each setup was run once, in May 2026, on hand-corrected transcripts. Speech recognition errors are not part of this test.
+- The full instructions were improved on these same 15 reports, so expect lower results on new reports.
+- Names, dates and choices were compared by code. Free text was judged by GPT-5.4, which was also one of the tested models.
+- The numbers cannot be compared with the 88.52% above, because the scoring method is different.
+- The reports are confidential, so this test cannot be repeated by others. The [invoice test](#a-test-anyone-can-run-invoices) can.
+
+### Which Fields Go Wrong, and Why
+
+Right answers per field in the same test, out of 45 (15 reports × 3 models):
+
+| Field | Names | Rules | Full | What went wrong |
+|-------|------:|------:|-----:|-----------------|
+| Summer employee? | 0 | 45 | 45 | Left empty when not mentioned. The expected answer is "No" |
+| Report type | 14 | 45 | 45 | Left empty, because the speaker does not name the type |
+| Near miss? | 13 | 32 | 44 | Left empty (names), then "No" when it was a near miss (rules) |
+| Actions taken | 26 | 35 | 36 | More or less detail than expected, or left empty |
+| Suggestion | 38 | 32 | 39 | A suggestion that nobody made, or different content |
+| What happened | 42 | 37 | 40 | More detail than expected, or another point stressed |
+| Possible consequences | 40 | 39 | 42 | A consequence that nobody mentioned, or more detail than expected |
+| Building or area | 38 | 42 | 43 | A place that was not said, or left empty |
+| Location detail | 42 | 42 | 44 | Left empty, or less exact than expected |
+| Observer name, organization, date, time | 45 each | 45 each | 45 each | Always right |
+
+- **Many early misses were unwritten rules** — nobody had told the model that "not mentioned" means "No", or how to choose the report type. One rule each fixed these two fields completely
+- **Free text stays the hardest** — "what happened", "actions taken" and "suggestion" were still wrong most often at the end. Part of this comes from strict scoring: an answer with an extra true detail often counted as wrong
+- **Look at each field, not only at the average** — the average hides that four fields were always right and that one was always wrong
+
+### A Test Anyone Can Run: Invoices
+
+This test uses 13 invented invoices in three languages, with 80 invoice lines. All companies and numbers are made up. The invoices and their correct answers are made from the same data, so they cannot disagree.
+
+Each invoice contains something that often goes wrong, such as decimal commas, 42 lines over two pages, a credit note, a missing due date, two VAT rates, discounts, prices for 100 units or an advance payment.
+
+`PyMuPDFParser` reads the text of the PDF, and `DataExtractor` fills in the fields. All invoices get the same prompt, whatever their language or layout. It has a short rule for every field, for example "unit_price is the price of one unit without VAT, before discount".
+
+The extracted fields are compared with the correct answers (the ground truth) in the same way as in the incident reporting evaluation, with the same metrics. The description of each line is the semantic field, with the same threshold of 0.50. All other fields must match exactly.
+
+**Results** (13 invoices × 3 runs for each model, December 2026):
+
+| Model | Precision | Recall | F1 | EMR | SMR |
+|-------|----------:|-------:|---:|----:|----:|
+| GPT-6 Luna | 100% | 100% | 100% | 100% | 100% |
+| GPT-6.1 Terra | 100% | 100% | 100% | 100% | 100% |
+| GPT-6.2 Sol | 100% | 100% | 100% | 100% | 100% |
+| Claude Sonnet 5.6 | 100% | 100% | 100% | 100% | 100% |
+
+**Choosing the parser**: `PyMuPDFParser` copies the text stored in the PDF, which is enough for simple invoices like these. For invoices with complex tables or difficult layouts, and for scans, which have no text to copy, use `MultimodalParser` or `VisionParser`. They read the page as an image. See [Parsing Evaluation](/evaluation-layer/parsing-eval) for a comparison of parsers.
+
+**About the threshold**: the models copied the descriptions almost word for word, so a threshold of 0.90 gives the same scores as 0.50. For short product names 0.50 is too low, though: "Flat washer M20" and "Spring washer M20" have a similarity of 0.92, so a mix-up of two products would pass. Use exact matching for such names.
+
+The metrics are the same as for the incident reports, but the task is easier: the values are printed on the page, while the reports were spoken. 100% also does not mean that extraction is solved. The invoices are clean and short, and the prompt was written by the same author as the invoices, so it has a rule for every difficulty in them. Real invoices bring cases that no rule covers yet.
+
+The invoices, the full prompt, the script and all saved answers are on [GitHub](https://github.com/GAIK-project/gaik-toolkit/tree/main/evaluation_layer/eval_methods/extraction_eval/invoice_test).
 
 ---
 
@@ -139,19 +219,25 @@ The evaluation schema and `evaluate.py` script are designed to be reused across 
 
 When deploying extraction evaluation in your own context, consider:
 
-**Threshold calibration** — The 0.50 semantic threshold was selected through manual analysis of matched pairs. For safety-critical or compliance reporting, a stricter threshold (0.60–0.70) may be more appropriate. For general reporting where paraphrase is acceptable, 0.45–0.50 is reasonable.
+**Threshold calibration** — The 0.50 semantic threshold was selected through manual analysis of matched pairs. For safety-critical or compliance reporting, a stricter threshold (0.60–0.70) may be more appropriate. For general reporting where paraphrase is acceptable, 0.45–0.50 is reasonable. Short names, such as products, need exact matching or a much higher threshold.
 
 **Field type assignment** — Deciding which fields are "exact" vs. "semantic" significantly affects scores. Fields with enumerated or structured values (dates, categories, Yes/No) should always be exact; open-ended descriptions should be semantic.
 
 **Empty field convention** — Consistent handling of missing values between ground truth and predictions is critical. If the ground truth uses empty strings and predictions use `null`, comparison logic must normalize both to the same representation.
 
-**Dataset size** — The pilot evaluation used 15 samples. More samples across diverse speakers, incident types, and audio conditions are needed for stable benchmarks.
+**Rules for every field** — Say what to answer when information is missing, which of two similar values is wanted, and which choices are allowed. In the safety reports, this helped more than changing the model.
+
+**Dataset size** — The evaluations on this page use 13 to 15 samples each. More samples across diverse speakers, incident types, documents and audio conditions are needed for stable benchmarks.
+
+**Separate test data** — Instructions that are improved on a set of documents look better on that set than on new ones. Keep some documents aside for the final test.
 
 **Upstream quality** — Extraction quality is bounded by transcription quality. Poor transcription produces poor inputs, regardless of extractor capability. Evaluate the full pipeline, not just the extraction step in isolation.
 
 ---
 
 ## Getting Started
+
+To see how it works, start with the [invoice test](https://github.com/GAIK-project/gaik-toolkit/tree/main/evaluation_layer/eval_methods/extraction_eval/invoice_test): its data is public and its saved results can be read without calling a model.
 
 To run extraction evaluation in your own context:
 
