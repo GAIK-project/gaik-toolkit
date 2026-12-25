@@ -2,6 +2,7 @@
 
 import json
 import logging
+from datetime import date
 from decimal import Decimal
 
 import pytest
@@ -234,6 +235,98 @@ def test_a_required_field_without_a_field_spec_is_named_too():
 def test_an_answer_that_is_wrong_in_another_way_still_raises(answer):
     with pytest.raises(ValidationError):
         _run(_extractor(answer, answer), _VISIT_FIELDS, _Visit)
+
+
+class _StrictVisit(BaseModel):
+    model_config = ConfigDict(strict=True)
+
+    name: str
+    day: date
+    amount: Decimal
+
+
+_STRICT_FIELDS = _fields(_field("name"), _field("day", "date"), _field("amount", "decimal"))
+
+
+def test_a_model_in_pydantic_strict_mode_reads_dates_and_decimals_from_json():
+    complete = {"name": "A", "day": "2026-01-02", "amount": "5.10"}
+    extractor = _extractor(complete)
+    result = _run(extractor, _STRICT_FIELDS, _StrictVisit)
+    assert result.data[0]["amount"] == Decimal("5.10")
+    assert str(result.data[0]["day"]) == "2026-01-02"
+    assert len(extractor.client.formats) == 1  # accepted the first time
+
+    lacking = {**complete, "name": None}
+    result = _run(_extractor(lacking, lacking), _STRICT_FIELDS, _StrictVisit)
+    assert result.data[0]["name"] == ""
+    assert result.data[0]["amount"] == Decimal("5.10")
+    assert result.missing_required == [["name"]]
+
+
+@pytest.mark.parametrize("answer", [{"items": None}, {}])
+def test_a_missing_list_of_rows_is_an_empty_list(answer):
+    requirements = _fields(_field("item"), _field("price", "decimal"))
+    model = create_model("Rows", items=(list[create_extraction_model(requirements)], ...))
+    result = _run(_extractor(answer, answer), requirements, model)
+    assert (result.data, result.missing_required) == ([{"items": []}], [["items"]])
+
+
+@pytest.mark.parametrize("value", ["", None])
+def test_an_unknown_key_without_a_value_is_refused_too(value):
+    answer = {"x": "a", "other": value}
+    with pytest.raises(ValidationError):
+        _run(_extractor(answer, answer), _fields(_field("x")))
+
+
+class _Invoice(BaseModel):
+    """Pydantic's default: extra keys are ignored."""
+
+    invoice_number: str
+    total: str
+
+
+_INVOICE_FIELDS = _fields(_field("invoice_number"), _field("total"))
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        {"invoiceNumber": "INV-1", "total": "5"},
+        {"invoice_number": None, "invoiceNumber": "INV-1", "total": "5"},
+    ],
+)
+def test_a_value_under_another_key_is_not_dropped_unseen(answer):
+    with pytest.raises(ValidationError):
+        _run(_extractor(answer, answer), _INVOICE_FIELDS, _Invoice)
+
+    rows = create_model("Rows", items=(list[_Invoice], ...))
+    answer = {"items": [{"invoice_number": "INV-0", "total": "1"}, answer]}
+    with pytest.raises(ValidationError):
+        _run(_extractor(answer, answer), _INVOICE_FIELDS, rows)
+
+
+def test_an_empty_extra_key_does_not_matter_to_a_model_that_ignores_it():
+    answer = {"total": "5", "note": ""}
+    result = _run(_extractor(answer, answer), _INVOICE_FIELDS, _Invoice)
+    assert result.data == [{"invoice_number": "", "total": "5"}]
+
+
+def test_a_model_that_keeps_extra_keys_keeps_the_other_value():
+    model = create_model("Open", __config__=ConfigDict(extra="allow"), invoice_number=(str, ...))
+    answer = {"invoiceNumber": "INV-1"}
+    result = _run(_extractor(answer, answer), _fields(_field("invoice_number")), model)
+    assert result.data == [{"invoice_number": "", "invoiceNumber": "INV-1"}]
+    assert result.missing_required == [["invoice_number"]]
+
+
+def test_an_alias_is_a_known_key():
+    model = create_model(
+        "Aliased", invoice_number=(str, Field(alias="invoiceNumber")), total=(str, ...)
+    )
+    answer = {"invoiceNumber": "INV-1", "total": None}
+    result = _run(_extractor(answer, answer), _INVOICE_FIELDS, model)
+    assert result.data == [{"invoice_number": "INV-1", "total": ""}]
+    assert result.missing_required == [["total"]]
 
 
 def test_strict_raises_for_a_missing_value():

@@ -139,7 +139,8 @@ for record, missing in zip(result.data, result.missing_required):
 
 `DataExtractor(config, strict=True)` raises pydantic's `ValidationError` instead, when an
 answer still fails the schema after the second try. An answer that is wrong in another
-way, such as a word where a number belongs, raises in both modes.
+way, such as a word where a number belongs or a value under a key the schema does not
+have, raises in both modes.
 
 In your own Pydantic models, avoid rules that forbid an empty value (`min_length=1`, a
 date `pattern`): a model that must follow such a rule may invent a value to satisfy it.
