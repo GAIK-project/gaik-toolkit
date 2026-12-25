@@ -9,7 +9,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 from dataclasses import dataclass, field
+from typing import Any
 
 from pydantic import BaseModel
 
@@ -28,6 +30,7 @@ from gaik.software_components.source_material import (
     source_material_messages,
 )
 
+from .missing_values import accept_missing_values, missing_required_fields
 from .schema import (
     SYSTEM_PARSER,
     CompositeExtractionRequirements,
@@ -40,6 +43,8 @@ from .schema import (
     normalize_composite_extracted_data,
     normalize_extracted_data,
 )
+
+logger = logging.getLogger(__name__)
 
 #: Changes when the extractor's system prompt changes; part of its spans' config version.
 _PROMPT_VERSION = hashlib.sha256(SYSTEM_PARSER.encode("utf-8")).hexdigest()[:12]
@@ -58,6 +63,9 @@ class ExtractionResult:
             (does not include schema generation).
         model: Resolved model identifier the calls used.
         documents_processed: Convenience mirror of ``len(data)``.
+        missing_required: For each record in ``data``, the required fields that
+            have no value, as ``"invoice_number"`` or ``"items[1].price"``.
+            A field with a default stated in the task is not listed.
     """
 
     data: list[dict] = field(default_factory=list)
@@ -65,6 +73,7 @@ class ExtractionResult:
     duration_s: float = 0.0
     model: str = ""
     documents_processed: int = 0
+    missing_required: list[list[str]] = field(default_factory=list)
 
 
 def save_to_json(results: list[dict], json_path: str) -> None:
@@ -119,6 +128,9 @@ class DataExtractor:
         )
     """
 
+    #: See ``__init__``.
+    strict: bool = False
+
     def __init__(
         self,
         config: dict,
@@ -126,6 +138,7 @@ class DataExtractor:
         *,
         temperature: float | None = 0.0,
         reasoning_effort: str | None = None,
+        strict: bool = False,
     ):
         """
         Initialize the DataExtractor.
@@ -143,11 +156,19 @@ class DataExtractor:
                 ``"none"``, so run it either as ``reasoning_effort="none"``
                 (determinism kept) or as an active effort with
                 ``temperature=None``.
+            strict: What to do when the model gives no value for a field that
+                the extraction model requires. By default it is asked once more;
+                then the rest of the answer is kept, the missing values are left
+                empty (or get their default) and a warning names them.
+                ``True`` raises the ``ValidationError`` instead, which also ends
+                the run for the documents after it. An answer that is wrong in
+                another way always raises.
         """
         self.config = config
         self.model = model if model else self.config["model"]
         self.temperature = temperature
         self.reasoning_effort = reasoning_effort
+        self.strict = strict
         self.client = build_compat_client(self.config)
 
     def _extract_one(
@@ -156,8 +177,11 @@ class DataExtractor:
         extraction_model: type[BaseModel],
         requirements: ExtractionRequirements | CompositeExtractionRequirements,
         user_requirements: str,
+        missing: list[str] | None = None,
     ) -> tuple[dict, UsageRecord | None]:
         """Run extraction on a single document.
+
+        The required fields left without a value are added to ``missing``.
 
         Returns the normalized record dict and a UsageRecord describing the
         LLM call's token / latency / cost — or ``None`` when the response
@@ -181,18 +205,9 @@ class DataExtractor:
             prompt_version=_PROMPT_VERSION,
         ) as call:
             with measure_duration() as elapsed:
-                resp = _parse_with(
-                    client=self.client,
-                    config=self.config,
-                    model=self.model,
-                    messages=messages,
-                    response_format=extraction_model,
-                    temperature=self.temperature,
-                    reasoning_effort=self.reasoning_effort,
-                )
+                resp, usage_dict, repaired = self._ask(messages, extraction_model)
             duration_s = elapsed()
 
-            usage_dict = openai_usage_to_dict(resp)
             usage = (
                 build_usage_record(
                     _pricing_provider(self.client), self.model, usage_dict, duration_s
@@ -210,8 +225,64 @@ class DataExtractor:
                     input_length=sum(len(m["content"]) for m in messages),
                     output_length=_output_length(parsed),
                 )
-        result_dict = parsed.model_dump()
+        result_dict = self._finish(parsed.model_dump(), requirements)
+        if isinstance(result_dict, dict):
+            empty = missing_required_fields(result_dict, requirements, repaired)
+            if missing is not None:
+                missing.extend(empty)
+            if repaired and empty:
+                # Field names only: the values are the document's content.
+                logger.warning(
+                    "The model gave no value for required fields, which are left empty: %s",
+                    ", ".join(empty),
+                )
+        return result_dict, usage
 
+    def _ask(
+        self, messages: list[dict], extraction_model: type[BaseModel]
+    ) -> tuple[Any, dict[str, int], dict]:
+        """The model's answer, its tokens and the values it lacked.
+
+        An answer that lacks required values is asked for once more, and the more
+        complete of the two is used.
+        """
+
+        def ask(response_format: type[BaseModel]):
+            return _parse_with(
+                client=self.client,
+                config=self.config,
+                model=self.model,
+                messages=messages,
+                response_format=response_format,
+                temperature=self.temperature,
+                reasoning_effort=self.reasoning_effort,
+            )
+
+        if self.strict:
+            resp = ask(extraction_model)
+            return resp, openai_usage_to_dict(resp), {}
+
+        accepting, repairs = accept_missing_values(extraction_model)
+        resp = ask(accepting)
+        usage, lacked = openai_usage_to_dict(resp), repairs.paths
+        if lacked:
+            try:
+                second = ask(accepting)
+            except Exception as error:  # noqa: BLE001  (a busy provider, or a worse answer)
+                logger.info("The second try gave no answer (%s)", type(error).__name__)
+                return resp, usage, lacked
+            more = openai_usage_to_dict(second)
+            usage = {name: count + more[name] for name, count in usage.items()}
+            if len(repairs.paths) <= len(lacked):
+                resp, lacked = second, repairs.paths
+        return resp, usage, lacked
+
+    @staticmethod
+    def _finish(
+        result_dict: dict,
+        requirements: ExtractionRequirements | CompositeExtractionRequirements,
+    ) -> dict:
+        """Apply the field policies and normalize the values of one record."""
         if isinstance(result_dict, dict) and isinstance(
             requirements, CompositeExtractionRequirements
         ):
@@ -221,7 +292,7 @@ class DataExtractor:
             # set to both halves.
             result_dict = apply_composite_field_policies(result_dict, requirements)
             result_dict = normalize_composite_extracted_data(result_dict, requirements)
-            return result_dict, usage
+            return result_dict
 
         # Apply field policies (fix nulls, missing keys, out-of-enum values)
         if isinstance(result_dict, dict):
@@ -243,7 +314,7 @@ class DataExtractor:
                     ]
             result_dict = normalize_extracted_data(result_dict, requirements)
 
-        return result_dict, usage
+        return result_dict
 
     def extract(
         self,
@@ -315,23 +386,28 @@ class DataExtractor:
         response objects carried no usage payload), ``duration_s`` is the
         wall-clock seconds for the extraction loop, ``model`` is the
         resolved model identifier, and ``documents_processed`` mirrors
-        ``len(data)``.
+        ``len(data)``. ``missing_required`` names, for each document, the
+        required fields that have no value.
         """
         print("\n" + "=" * 80)
         print("EXTRACTION PHASE")
         print("=" * 80)
         results: list[dict] = []
         aggregated: UsageRecord | None = None
+        missing_required: list[list[str]] = []
 
         with measure_duration() as elapsed_total:
             for i, doc in enumerate(documents, start=1):
                 print(f"\nProcessing document {i}/{len(documents)}...")
+                missing: list[str] = []
                 result_dict, usage = self._extract_one(
                     doc=doc,
                     extraction_model=extraction_model,
                     requirements=requirements,
                     user_requirements=user_requirements,
+                    missing=missing,
                 )
+                missing_required.append(missing)
                 if usage is not None:
                     print(f"  [extraction] tokens={usage.total_tokens}")
                     aggregated = usage if aggregated is None else aggregated + usage
@@ -349,6 +425,7 @@ class DataExtractor:
             duration_s=total_duration_s,
             model=self.model,
             documents_processed=len(results),
+            missing_required=missing_required,
         )
 
 

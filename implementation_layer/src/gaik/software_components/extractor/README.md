@@ -101,6 +101,7 @@ extractor = DataExtractor(
     model: str | None = None,             # Optional model override
     temperature: float | None = 0.0,      # None omits the parameter
     reasoning_effort: str | None = None,  # e.g. low, medium, or high
+    strict: bool = False,                 # True raises when a required value is missing
 )
 
 # Extract data
@@ -113,6 +114,36 @@ results = extractor.extract(
     json_path="results.json"   # Optional
 )
 ```
+
+### Missing required values
+
+A document often lacks a value that the schema requires. By default this does not
+stop the run: the model is asked once more, then the rest of its answer is kept, the
+missing value is left empty (`""`, `None` or `[]`, or the default stated in the task),
+and the next documents are extracted as usual. A log warning names the fields, never
+their contents.
+
+`extract_with_usage()` also lists the required fields without a value, per document:
+
+```python
+result = extractor.extract_with_usage(
+    extraction_model=schema,
+    requirements=field_specs,
+    user_requirements=requirements_text,
+    documents=["doc1", "doc2"],
+)
+for record, missing in zip(result.data, result.missing_required):
+    if missing:
+        print("Check by hand:", missing)   # e.g. ["invoice_number", "items[1].price"]
+```
+
+`DataExtractor(config, strict=True)` raises pydantic's `ValidationError` instead, when an
+answer still fails the schema after the second try. An answer that is wrong in another
+way, such as a word where a number belongs, raises in both modes.
+
+In your own Pydantic models, avoid rules that forbid an empty value (`min_length=1`, a
+date `pattern`): a model that must follow such a rule may invent a value to satisfy it.
+Allow the empty value and check `missing_required` instead.
 
 ### How Schema Artifacts Are Used
 
@@ -151,8 +182,9 @@ a description guides the LLM; strict rejection requires that constraint to be
 encoded in the Pydantic type, pattern, or validator.
 
 The provider response is parsed and validated against the Pydantic model before
-post-processing. If this initial parsing fails, requirements-based processing
-is not reached. Otherwise, `model_dump()` produces a dictionary and the loaded
+post-processing. If only required values are missing, the rest of the answer goes on
+(see [Missing required values](#missing-required-values)); any other failure raises.
+Then `model_dump()` produces a dictionary and the loaded
 requirements are applied locally:
 
 - `apply_field_policies()` fills required keys and handles nullability,
