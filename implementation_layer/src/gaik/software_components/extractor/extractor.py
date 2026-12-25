@@ -227,7 +227,7 @@ class DataExtractor:
                 )
         result_dict = self._finish(parsed.model_dump(), requirements)
         if isinstance(result_dict, dict):
-            empty = missing_required_fields(result_dict, requirements, repaired)
+            empty = missing_required_fields(result_dict, requirements, repaired, extraction_model)
             if missing is not None:
                 missing.extend(empty)
             if repaired and empty:

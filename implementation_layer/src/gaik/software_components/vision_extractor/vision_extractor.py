@@ -5,6 +5,7 @@ Single-pass vision extraction: PDF/image → structured data in one LLM call.
 from __future__ import annotations
 
 import base64
+import copy
 import json
 import logging
 import math
@@ -16,7 +17,16 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Annotated, Literal, Union, get_args, get_origin
 
-from pydantic import BaseModel, BeforeValidator, Field, ValidationError, create_model
+from pydantic import (
+    BaseModel,
+    BeforeValidator,
+    Field,
+    PydanticUserError,
+    TypeAdapter,
+    ValidationError,
+    create_model,
+)
+from pydantic.fields import FieldInfo
 from pydantic_core import PydanticUndefined, to_json
 
 from gaik.observability import UsageRecord, build_usage_record
@@ -33,10 +43,11 @@ from gaik.software_components.extractor.missing_values import (
 )
 from gaik.software_components.extractor.missing_values import (
     Repairs,
-    _has_an_unknown_value,
+    _aliases,
+    _is_blank,
     _is_list,
-    _missing_path,
     _model_requires,
+    _models_in,
     accept_missing_values,
     missing_required_fields,
 )
@@ -397,7 +408,7 @@ def _with_whole_envelopes(record: dict, model: type[BaseModel]) -> dict:
         if item_model is not None:
             if isinstance(value, list):
                 result[name] = [_with_whole_envelopes(row, item_model) for row in value]
-        elif isinstance(info.annotation, type) and issubclass(info.annotation, VerifiableField):
+        elif _is_envelope(info.annotation):
             envelope = value or {"value": None}
             result[name] = {
                 **envelope,
@@ -459,25 +470,135 @@ def _read(model: type[BaseModel], data: dict) -> BaseModel:
             raise error from None
 
 
-def _missing_values(data: dict, model: type[BaseModel]) -> dict[ValuePath, bool]:
-    """The values ``data`` lacks, looked for before the field policies fill them.
+def _missing_values(data: dict, model: type[BaseModel], *, strict: bool) -> dict[ValuePath, bool]:
+    """The values the model's answer lacks, looked for before the field policies fill them.
 
-    Raises when one is missing beside a value under a key ``model`` does not have:
-    validation would drop that one, so the answer to ``invoice_number`` under
-    ``invoiceNumber`` would be lost unseen.
+    Raises when a required one is missing beside a value under a key ``model`` does not
+    have: validation would drop that one, so the answer to ``invoice_number`` under
+    ``invoiceNumber`` would be lost unseen. With ``strict`` any missing value raises.
+
+    The fields are compared one by one, since a caller's own validators may fail on a
+    null that the field policies would have filled.
     """
-    missing: dict[ValuePath, bool] = {}
     try:
         model.model_validate(data)
-    except ValidationError as error:
-        for item in error.errors(include_url=False, include_context=False):
-            path = _missing_path(data, item["loc"], item["type"])
-            if path is None:
-                continue
-            if _has_an_unknown_value(model, data, path[:-1]):
-                raise
-            missing[path] = _model_requires(model, path)
+        return {}
+    except Exception as failure:  # noqa: BLE001  (a caller's validator raises anything)
+        error = failure
+    missing: dict[ValuePath, bool] = {}
+    misplaced = _find_missing(data, model, (), missing)
+    if misplaced or (strict and missing):
+        if isinstance(error, ValidationError):
+            raise error
+        # No values in the message: they are the document's content.
+        raise ValidationError.from_exception_data(
+            model.__name__,
+            [{"type": "missing", "loc": path, "input": None} for path in missing],
+        ) from None
     return missing
+
+
+def _find_missing(
+    data: dict, model: type[BaseModel], path: ValuePath, missing: dict[ValuePath, bool]
+) -> bool:
+    """Add what ``data`` lacks to ``missing``; True when a value may be under another key."""
+    known: set[str] = set()
+    lacks_required = misplaced = False
+    for name, info in model.model_fields.items():
+        keys = [*_aliases(info), name]
+        known.update(keys)
+        key = next((key for key in keys if key in data), None)
+        value = data.get(key) if key is not None else None
+        required = info.is_required()
+        if (key is None and required) or (
+            key is not None and _is_blank(value) and _refuses(info, value, required)
+        ):
+            missing[(*path, key or keys[0])] = required
+            lacks_required = lacks_required or required
+            continue
+        models = _models_in(info.annotation)
+        if len(models) != 1:  # no rows, or a choice of models that only validation makes
+            continue
+        rows = enumerate(value) if isinstance(value, list) else [(None, value)]
+        for index, row in rows:
+            if isinstance(row, dict):
+                at = (*path, key) if index is None else (*path, key, index)
+                misplaced = _find_missing(row, models[0], at, missing) or misplaced
+    if lacks_required and model.model_config.get("extra") != "allow":
+        misplaced = misplaced or any(
+            key not in known and not _is_blank(value) for key, value in data.items()
+        )
+    return misplaced
+
+
+def _refuses(info: FieldInfo, value: str | None, required: bool) -> bool:
+    """Whether a field does not take ``value``, which is null or a blank text.
+
+    A blank text for a field that may be left out is a normal way to leave it out.
+    """
+    if value is not None and not required:
+        return False
+    try:
+        annotation = Annotated[(info.annotation, *info.metadata)] if info.metadata else None
+        TypeAdapter(annotation or info.annotation).validate_python(value)
+    except PydanticUserError:  # a type that needs its model's settings
+        return value is None and type(None) not in get_args(info.annotation)
+    except Exception:  # noqa: BLE001  (a caller's validator raises anything)
+        return True
+    return False
+
+
+def _remembering(model: type[BaseModel]) -> tuple[type[BaseModel], list[dict]]:
+    """``model`` for a shared client, and the answers it was given as they came.
+
+    The client returns the validated record, which no longer has the keys that the
+    model ignores.
+    """
+    answers: list[dict] = []
+
+    def model_validate(cls, obj, **options):
+        if isinstance(obj, dict):
+            answers.append(copy.deepcopy(obj))
+        return model.model_validate(obj, **options)
+
+    def model_validate_json(cls, json_data, **options):
+        try:
+            answers.append(json.loads(json_data))
+        except ValueError:  # the model says what is wrong with it
+            pass
+        return model.model_validate_json(json_data, **options)
+
+    def body(namespace):
+        namespace["__module__"] = model.__module__
+        namespace["__qualname__"] = model.__qualname__
+        namespace["__doc__"] = model.__doc__
+        namespace["model_validate"] = classmethod(model_validate)
+        namespace["model_validate_json"] = classmethod(model_validate_json)
+
+    return types.new_class(model.__name__, (model,), {}, body), answers
+
+
+def _without_envelopes(answer: dict, model: type[BaseModel]) -> dict:
+    """An answer to the wrapped ``model`` with each envelope replaced by its value."""
+    plain: dict = {}
+    for name, value in answer.items():
+        info = model.model_fields.get(name)
+        item_model = _list_item_model(info.annotation) if info else None
+        if item_model is not None and isinstance(value, list):
+            value = [
+                _without_envelopes(row, item_model) if isinstance(row, dict) else row
+                for row in value
+            ]
+        elif isinstance(value, dict) and (
+            "value" in value or (info and _is_envelope(info.annotation))
+        ):
+            value = value.get("value")
+        plain[name] = value
+    return plain
+
+
+def _is_envelope(annotation) -> bool:
+    return isinstance(annotation, type) and issubclass(annotation, VerifiableField)
 
 
 def _fill_missing_rows(data: dict, model: type[BaseModel]) -> dict[ValuePath, bool]:
@@ -1111,15 +1232,25 @@ class VisionExtractor:
         # The same schema is sent; an answer that only lacks values is not refused.
         asked, repairs = (llm_model, Repairs()) if self.strict else accept_missing_values(llm_model)
 
+        answers: list[dict] = []
+        if self._shared_config and self.include_verification:
+            asked, answers = _remembering(asked)
+
         t0 = time.perf_counter()
         result_dict, usage = self._extract(file_path_list, asked, user_requirements)
         duration_s = round(time.perf_counter() - t0, 3)
 
         lacked = dict(repairs.paths)
-        if not self._shared_config:  # the shared clients have validated the answer
-            lacked = _missing_values(result_dict, llm_model)
-            if not self.strict:
-                lacked.update(_fill_missing_rows(result_dict, llm_model))
+        found: dict[ValuePath, bool] = {}
+        # A shared client has validated a plain answer; in one with envelopes a value
+        # under another key is beside the envelope, where that validation does not look.
+        if self.include_verification or not self._shared_config:
+            answer = answers[-1] if answers else result_dict
+            if self.include_verification:
+                answer = _without_envelopes(answer, llm_model)
+            found = _missing_values(answer, extraction_model, strict=self.strict)
+        if not self._shared_config and not self.strict:
+            lacked.update(_fill_missing_rows(result_dict, llm_model))
 
         result_dict = self._normalize_numeric_placeholders(result_dict, requirements)
         verification = None
@@ -1133,8 +1264,8 @@ class VisionExtractor:
         result_dict = self._post_process(result_dict, requirements)
 
         result_dict, more = self._validated(result_dict, extraction_model)
-        lacked.update(more)
-        missing = missing_required_fields(result_dict, requirements, lacked)
+        lacked = {**found, **lacked, **more}
+        missing = missing_required_fields(result_dict, requirements, lacked, extraction_model)
         if lacked and missing:
             # Field names only: the values are the document's content.
             logger.warning(

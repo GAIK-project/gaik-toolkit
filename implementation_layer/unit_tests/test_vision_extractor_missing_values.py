@@ -19,9 +19,17 @@ from gaik.software_components.extractor import (
 )
 from gaik.software_components.llm import ProviderClient
 from gaik.software_components.llm.base import UsageCounter
+from gaik.software_components.source_tracing import SourceTracing
 from gaik.software_components.vision_extractor import VisionExtractor
 from PIL import Image
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, create_model
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationError,
+    create_model,
+    field_validator,
+)
 
 
 class _Model(ProviderClient):
@@ -58,7 +66,7 @@ def _wrapped(data):
         name: [_wrapped(row) for row in value]
         if isinstance(value, list) and value and isinstance(value[0], dict)
         else value
-        if name in ("items", "lines", "tags")
+        if name in ("items", "lines", "tags", "field_sources")
         else {"value": value, "confidence_score": 0.9, "confidence_reason": "read"}
         for name, value in data.items()
     }
@@ -321,3 +329,155 @@ def test_a_field_left_out_gets_an_envelope_with_the_lowest_score(monkeypatch, tm
     assert result.data["x"]["value"] == ""
     assert result.data["x"]["confidence_score"] == 0.01
     assert result.data["name"]["confidence_score"] == 0.9
+
+
+@pytest.mark.parametrize("answer", [{"number": None, "total": "5"}, {"total": "5"}])
+def test_strict_raises_for_a_generated_schema_as_well(route, answer):
+    # The field policies would make the null an empty text, which passes.
+    with pytest.raises(ValidationError):
+        route.run(answer, _fields(_field("number"), _field("total")), strict=True)
+
+
+@pytest.mark.parametrize("strict", [False, True])
+def test_a_value_under_another_key_beside_a_null_is_not_dropped(route, strict):
+    answer = {"invoice_number": None, "invoiceNumber": "INV-1", "total": "5"}
+    with pytest.raises(ValidationError):
+        route.run(answer, _INVOICE_FIELDS, _Invoice, strict=strict)
+
+
+def test_a_value_under_another_key_in_a_row_is_not_dropped(route):
+    rows = create_model("InvoiceRows", items=(list[_Invoice], ...))
+    row = {"invoice_number": None, "invoiceNumber": "INV-1", "total": "5"}
+    with pytest.raises(ValidationError):
+        route.run({"items": [row]}, _INVOICE_FIELDS, rows)
+
+
+def test_a_model_that_keeps_unknown_keys_is_not_refused_for_one(monkeypatch, tmp_path):
+    route = _Route(monkeypatch, tmp_path, shared=False, verified=False)
+    model = type("Open", (_Invoice,), {"model_config": ConfigDict(extra="allow")})
+    answer = {"invoice_number": None, "invoiceNumber": "INV-1", "total": "5"}
+    result = route.run(answer, _INVOICE_FIELDS, model)
+    assert result.missing_required == ["invoice_number"]
+
+
+class _Order(BaseModel):
+    number: str
+    amount: Decimal | None = None
+
+
+_ORDER_FIELDS = _fields(_field("number"), _field("amount", "decimal", required=False))
+
+
+def _not_plain_shared(route):
+    # There the client's own validation decides, before the extractor sees the answer.
+    if route.shared and not route.verified:
+        pytest.skip("the shared client refuses this answer itself")
+
+
+def test_a_blank_optional_number_beside_an_unknown_key_is_empty(route):
+    _not_plain_shared(route)
+    answer = {"number": "7", "amount": "", "comment": "hi"}
+    result = route.run(answer, _ORDER_FIELDS, _Order)
+    assert _values(result.data) == {"number": "7", "amount": None}
+    assert result.missing_required == []
+
+
+class _Stripped(BaseModel):
+    number: str
+    total: str
+
+    @field_validator("number", mode="before")
+    @classmethod
+    def _strip(cls, value):
+        return value.strip()
+
+
+def test_a_callers_validator_is_not_given_a_null(route):
+    _not_plain_shared(route)
+    requirements = _fields(_field("number"), _field("total"))
+    result = route.run({"number": None, "total": "5"}, requirements, _Stripped)
+    assert _values(result.data) == {"number": "", "total": "5"}
+    assert result.missing_required == ["number"]
+
+
+def test_strict_raises_a_validation_error_when_a_callers_validator_fails(monkeypatch, tmp_path):
+    route = _Route(monkeypatch, tmp_path, shared=False, verified=False)
+    requirements = _fields(_field("number"), _field("total"))
+    with pytest.raises(ValidationError) as raised:
+        route.run({"number": None, "total": "SECRET"}, requirements, _Stripped, strict=True)
+    assert "number" in str(raised.value)
+    assert "SECRET" not in str(raised.value)
+
+
+_Source = create_model("Source", field=(str, ...), page=(int, ...))
+
+
+@pytest.mark.parametrize(("total", "missing"), [("5", []), ("", ["total"]), (None, ["total"])])
+def test_only_requested_fields_are_named_beside_an_extra_list(route, total, missing):
+    model = create_model("Cited", __base__=_Invoice, field_sources=(list[_Source], ...))
+    sources = [{"field": "total", "page": 1}]
+    answer = {"invoice_number": "7", "total": total, "field_sources": sources}
+    result = route.run(answer, _INVOICE_FIELDS, model)
+    assert result.missing_required == missing
+
+
+@pytest.mark.parametrize("extra", [{}, {"field_sources": [{"field": "total", "page": 1}]}])
+@pytest.mark.parametrize(
+    ("first", "index"), [([], 0), ([{"invoice_number": "7", "total": "5", "row_id": 1}], 1)]
+)
+def test_a_blank_row_that_has_other_fields_is_named(route, first, index, extra):
+    row = create_model("Row", __base__=_Invoice, row_id=(int, ...))
+    lists = {"items": (list[row], ...)}
+    if extra:
+        lists["field_sources"] = (list[_Source], ...)
+    blank = {"invoice_number": "", "total": "", "row_id": 2}
+    answer = {"items": [*first, blank], **extra}
+    result = route.run(answer, _INVOICE_FIELDS, create_model("Listed", **lists))
+    assert result.missing_required == [f"items[{index}].invoice_number", f"items[{index}].total"]
+
+
+_QUOTED_FIELDS = _fields(_field("name"), _field("quote"))
+
+
+def _citation(quote):
+    return {"field": "name", "document": 1, "page": 1, "quote": quote}
+
+
+@pytest.mark.parametrize("evidence", ["", None])
+@pytest.mark.parametrize(("quote", "missing"), [("Well said", []), ("", ["quote"])])
+def test_a_citation_is_not_a_requested_field(route, evidence, quote, missing):
+    # A citation has a "quote" of its own; source tracing checks that one.
+    model = create_extraction_model(_QUOTED_FIELDS)
+    task = SourceTracing().augment(model, "Extract the fields", source="files")
+    citations = [_citation("Anna"), _citation(evidence)]
+    answer = {"name": "Anna", "quote": quote, "field_sources": citations}
+    result = route.run(answer, _QUOTED_FIELDS, task.model)
+    assert result.missing_required == missing
+    assert len(result.data["field_sources"]) == 2
+
+
+def test_a_citation_is_not_a_requested_field_of_the_rows(route):
+    rows = create_model("Quotes", items=(list[create_extraction_model(_QUOTED_FIELDS)], ...))
+    task = SourceTracing().augment(rows, "Extract the fields", source="files")
+    answer = {"items": [{"name": "Anna", "quote": ""}], "field_sources": [_citation("")]}
+    result = route.run(answer, _QUOTED_FIELDS, task.model)
+    assert result.missing_required == ["items[0].quote"]
+
+
+@pytest.mark.parametrize(
+    ("rows", "missing"),
+    [
+        ([{"name": "Anna"}], []),
+        ([{"name": ""}], ["field_sources[0].name"]),
+        ([{"name": None}], ["field_sources[0].name"]),
+        ([], []),
+        (None, ["field_sources"]),
+    ],
+)
+def test_a_requested_list_with_the_name_of_the_citations_is_checked(route, rows, missing):
+    # The requirements of a repeated item name the fields of a row, not the list.
+    requirements = _fields(_field("name"))
+    row = create_extraction_model(requirements)
+    model = create_model("People", field_sources=(list[row], ...))
+    result = route.run({"field_sources": rows}, requirements, model)
+    assert result.missing_required == missing
