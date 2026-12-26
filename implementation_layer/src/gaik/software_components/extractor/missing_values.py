@@ -19,6 +19,7 @@ from typing import Annotated, Any, Literal, Optional, Union, get_args, get_origi
 from pydantic import AliasChoices, AliasPath, BaseModel, Field, ValidationError, create_model
 from pydantic.fields import FieldInfo
 
+from ..source_tracing.augment import Source, SourceList
 from .schema import (
     _LIST_FIELD_TYPES,
     CompositeExtractionRequirements,
@@ -279,28 +280,76 @@ def _wants_a_value(spec: FieldSpec) -> bool:
     return spec.required and not _normalize_explicit_default(spec)[0]
 
 
+def _citation_fields(model: type[BaseModel]) -> set[str]:
+    """The fields that source tracing added to ``model`` for the model's citations.
+
+    Known by their type: a list the task asks for may have the same name. They are
+    evidence, which source tracing checks itself, not values the task asks for.
+    """
+    return {
+        name
+        for name, info in getattr(model, "model_fields", {}).items()
+        if any(issubclass(each, (Source, SourceList)) for each in _models_in(info.annotation))
+    }
+
+
+def _where_the_fields_are(
+    record: dict, requirements: ExtractionRequirements, model: type[BaseModel]
+) -> tuple[list[FieldSpec], dict[str, list[FieldSpec]]]:
+    """The requested fields the record holds itself, and those in the rows of its lists.
+
+    ``model`` says which fields the rows of a list have. The values cannot: a row may be
+    entirely blank, and the field policies add the requested fields to the rows of any
+    list, such as the ``field_sources`` that source tracing adds to a model.
+    """
+    lists = [k for k, value in record.items() if _holds_items(k, value, requirements, record)]
+    own_keys = record.keys() - set(lists)
+    in_record = [spec for spec in requirements.fields if spec.field_name in own_keys]
+
+    rows: dict[str, list[FieldSpec]] = {}
+    undeclared = []  # lists of plain dicts, whose rows may have any field
+    for key in lists:
+        info = getattr(model, "model_fields", {}).get(key)
+        row_models = _models_in(info.annotation) if info else []
+        if not row_models:
+            undeclared.append(key)
+            continue
+        names = {name for each in row_models for name in each.model_fields}
+        if specs := [spec for spec in requirements.fields if spec.field_name in names]:
+            rows[key] = specs
+
+    placed = {spec.field_name for specs in (in_record, *rows.values()) for spec in specs}
+    others = [spec for spec in requirements.fields if spec.field_name not in placed]
+    if others:
+        rows.update(dict.fromkeys(undeclared, others))
+    if not rows:  # the record is the one place where the fields can be
+        in_record = list(requirements.fields)
+    return in_record, rows
+
+
 def missing_required_fields(
     record: dict,
     requirements: ExtractionRequirements | CompositeExtractionRequirements,
     repaired: dict[Path, bool],
+    model: type[BaseModel],
 ) -> list[str]:
     """The required fields without a value in a finished record, as ``items[1].price``.
 
+    ``model`` is the extraction model that the record was made with.
     A field with a default stated in the task is not one of them. Nor is an empty list,
-    which can be the right answer, unless the model gave no list at all.
+    which can be the right answer, unless the model gave no list at all. The citations
+    of source tracing are left out.
     """
-    parts: list[tuple[Path, Any, ExtractionRequirements]] = []
+    citations = _citation_fields(model)
+    record = {key: value for key, value in record.items() if key not in citations}
+    repaired = {path: needed for path, needed in repaired.items() if path[0] not in citations}
+    parts: list[tuple[Path, Any, list[FieldSpec]]] = []
     if isinstance(requirements, CompositeExtractionRequirements):
-        parts.append(((), record, requirements.parent_requirements))
-        rows = {child.container_name: child.requirements for child in requirements.children}
+        parts.append(((), record, requirements.parent_requirements.fields))
+        rows = {child.container_name: child.requirements.fields for child in requirements.children}
     else:
-        rows = {
-            key: requirements
-            for key, value in record.items()
-            if _holds_items(key, value, requirements, record)
-        }
-        if not rows:
-            parts.append(((), record, requirements))
+        in_record, rows = _where_the_fields_are(record, requirements, model)
+        parts.append(((), record, in_record))
     for key, specs in rows.items():
         value = record.get(key)
         if isinstance(value, list):
@@ -311,7 +360,7 @@ def missing_required_fields(
     for prefix, row, specs in parts:
         if not isinstance(row, dict):
             continue
-        for spec in specs.fields:
+        for spec in specs:
             path = (*prefix, spec.field_name)
             spec_at[path] = spec
             if (

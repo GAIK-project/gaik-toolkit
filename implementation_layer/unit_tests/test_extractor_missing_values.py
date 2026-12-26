@@ -17,6 +17,7 @@ from gaik.software_components.extractor import (
 from gaik.software_components.extractor.missing_values import accept_missing_values
 from gaik.software_components.llm import ProviderClient
 from gaik.software_components.llm.base import UsageCounter
+from gaik.software_components.source_tracing import SourceTracing
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, create_model, field_validator
 
 
@@ -359,3 +360,112 @@ def test_the_model_gets_the_same_schema(model):
     accepting, _ = accept_missing_values(model)
     assert accepting is not model
     assert type_to_response_format_param(accepting) == type_to_response_format_param(model)
+
+
+_Source = create_model("Source", field=(str, ...), page=(int, ...))
+_SOURCES = [{"field": "x", "page": 1}]
+
+
+@pytest.mark.parametrize(("x", "missing"), [("b", []), ("", ["x"]), (None, ["x"])])
+def test_only_requested_fields_are_named_beside_an_extra_list(x, missing):
+    model = create_model("Cited", name=(str, ...), x=(str, ...), field_sources=(list[_Source], ...))
+    answer = {"name": "A", "x": x, "field_sources": _SOURCES}
+    result = _run(_extractor(answer, answer), _fields(_field("name"), _field("x")), model)
+    assert result.missing_required == [missing]
+
+
+def test_only_requested_rows_are_named_beside_an_extra_list():
+    row = create_model("Row", name=(str, ...), x=(str, ...))
+    model = create_model("Cited", items=(list[row], ...), field_sources=(list[_Source], ...))
+    answer = {"items": [{"name": "A", "x": ""}], "field_sources": _SOURCES}
+    result = _run(_extractor(answer), _fields(_field("name"), _field("x")), model)
+    assert result.missing_required == [["items[0].x"]]
+
+
+_BLANK = {"name": "", "x": "", "row_id": 1}
+
+
+@pytest.mark.parametrize("extra", [{}, {"field_sources": _SOURCES}])
+@pytest.mark.parametrize(
+    ("rows", "missing"),
+    [
+        ([_BLANK], ["items[0].name", "items[0].x"]),
+        ([{"name": "A", "x": "b", "row_id": 1}, _BLANK], ["items[1].name", "items[1].x"]),
+        ([{"name": None, "row_id": 1}], ["items[0].name", "items[0].x"]),
+    ],
+)
+def test_a_blank_row_that_has_other_fields_is_named(rows, missing, extra):
+    row = create_model("Row", name=(str, ...), x=(str, ...), row_id=(int, ...))
+    lists = {"items": (list[row], ...)}
+    if extra:
+        lists["field_sources"] = (list[_Source], ...)
+    answer = {"items": rows, **extra}
+    requirements = _fields(_field("name"), _field("x"))
+    result = _run(_extractor(answer, answer), requirements, create_model("Listed", **lists))
+    assert result.missing_required == [missing]
+
+
+def test_blank_rows_of_plain_dicts_are_named():
+    model = create_model("Loose", items=(list[dict], ...))
+    result = _run(_extractor({"items": [_BLANK]}), _fields(_field("name"), _field("x")), model)
+    assert result.missing_required == [["items[0].name", "items[0].x"]]
+
+
+def test_an_empty_row_list_names_nothing():
+    row = create_model("Row", x=(str, ...))
+    model = create_model("Rows", items=(list[row], ...))
+    result = _run(_extractor({"items": []}), _fields(_field("x")), model)
+    assert result.missing_required == [[]]
+
+
+def test_a_field_beside_the_rows_is_named_once():
+    row = create_model("Row", x=(str, ...))
+    model = create_model("Order", customer=(str, ...), items=(list[row], ...))
+    answer = {"customer": "", "items": [{"x": "a"}, {"x": ""}]}
+    result = _run(_extractor(answer), _fields(_field("customer"), _field("x")), model)
+    assert result.missing_required == [["customer", "items[1].x"]]
+
+
+@pytest.mark.parametrize("evidence", ["", None])
+def test_a_citation_is_not_a_requested_field(evidence):
+    requirements = _fields(_field("name"), _field("quote"))
+    model = create_extraction_model(requirements)
+    task = SourceTracing().augment(model, "Extract the fields", source="text")
+    citation = {"field": "name", "document": 1, "page": 1, "quote": evidence}
+    answer = {"name": "Anna", "quote": "", "field_sources": {"items": [citation]}}
+    result = _run(_extractor(answer, answer), requirements, task.model)
+    assert result.missing_required == [["quote"]]
+
+
+def test_a_requested_field_with_the_name_of_the_citations_is_named():
+    answer = {"name": "Anna", "field_sources": ""}
+    result = _run(_extractor(answer), _fields(_field("name"), _field("field_sources")))
+    assert result.missing_required == [["field_sources"]]
+
+
+def test_a_blank_field_in_the_rows_is_named_when_the_record_has_that_field_too():
+    row = create_model("Row", name=(str, ...), x=(str, ...))
+    model = create_model("Order", name=(str, ...), items=(list[row], ...))
+    answer = {"name": "A", "items": [{"name": "", "x": "a"}]}
+    result = _run(_extractor(answer), _fields(_field("name"), _field("x")), model)
+    assert result.missing_required == [["items[0].name"]]
+
+
+@pytest.mark.parametrize(
+    ("rows", "missing"),
+    [
+        ([{"name": "Anna"}], []),
+        ([{"name": ""}], ["field_sources[0].name"]),
+        ([{"name": None}], ["field_sources[0].name"]),
+        ([], []),
+        (None, ["field_sources"]),
+    ],
+)
+def test_a_requested_list_with_the_name_of_the_citations_is_checked(rows, missing):
+    # The requirements of a repeated item name the fields of a row, not the list.
+    requirements = _fields(_field("name"))
+    row = create_extraction_model(requirements)
+    model = create_model("People", field_sources=(list[row], ...))
+    answer = {"field_sources": rows}
+    result = _run(_extractor(answer, answer), requirements, model)
+    assert result.missing_required == [missing]

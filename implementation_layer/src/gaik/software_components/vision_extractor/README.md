@@ -161,6 +161,7 @@ extractor = VisionExtractor(
     additional_instructions=None,    # Extra instructions appended to the user prompt.
     include_verification=False,      # Add confidence and a PDF text-layer check per extracted field.
     limits=None,                     # InputLimits checked before the call; None = defaults.
+    strict=False,                    # True raises when an answer lacks a required value.
 )
 ```
 
@@ -178,6 +179,7 @@ Constructor options:
 | `additional_instructions` | `str | None` | `None` | Extra extraction instructions appended to the provider user prompt. |
 | `include_verification` | `bool` | `False` | Wraps fields with `value`, `confidence_score`, `confidence_reason`, `found_in_text`, `file` and `page`. |
 | `limits` | `InputLimits | None` | `None` | Checked before the model call: each file's size (100 MiB), an image's pixels, and the pages of all files together (500, an image counting as one). With a shared `api_config` the pixels of each rendered PDF page are checked too. A file over a limit raises `InputLimitError`. |
+| `strict` | `bool` | `False` | `True` raises a `ValidationError` for an answer that does not pass the schema, instead of leaving a missing value empty. See [Missing required values](#missing-required-values). |
 
 ### extract()
 
@@ -226,7 +228,20 @@ result.usage                # UsageRecord with tokens, duration, and cost, or No
 result.duration_s           # Wall-clock seconds for the extraction API call
 result.model                # Model/deployment identifier used
 result.documents_processed  # Number of input files
+result.missing_required     # Required fields without a value, e.g. ["invoice_number", "items[1].price"]
 ```
+
+### Missing required values
+
+When the files lack a value that the schema requires, the rest of the answer is kept
+and the missing value is left empty (`""`, `None` or `[]`, or the default stated in the
+task). `missing_required` names the field, and a log warning does when the model gave no
+valid value. With `include_verification=True` such a field has the lowest
+`confidence_score`, 0.01, unless the model rated it.
+
+The model is not asked again, since that would send every file once more. An answer that
+is wrong in another way, such as a word where a number belongs or a value under a key the
+schema does not have, raises a `ValidationError`.
 
 When `include_verification=True`, scalar fields are returned with verification metadata:
 
