@@ -105,6 +105,11 @@ export function SolutionWizardNotice({
               <ArrowUpRight className="size-4" />
             </a>
           ) : null}
+          <p className="text-sm">
+            <Link href="/architecture" className={linkClassName}>
+              See how it is built
+            </Link>
+          </p>
         </div>
         <Image
           src="/solution-wizard/wizard-v2.webp"
