@@ -1,39 +1,118 @@
 ---
 title: Security and Compliance Layer
-description: Security policies and compliance frameworks
+description: How the Solution Configuration Wizard and its monitoring are protected, and what the installing organisation decides
 ---
 
-This layer contains security policies and compliance frameworks for GenAI solutions.
+This page is for those who plan to install the
+[Solution Configuration Wizard](/guidance-layer/solution-configuration-wizard) web app for real users, and
+for those who assess it. It sums up the protections and says who does what. The settings are in the guides
+it links to. How to install: [Installation](/installation).
+
+<Callout type="warn">
+**Before the first real user, go through the [security checklist](https://github.com/NCF-public/gaik-toolkit-configuration-wizard-v2/blob/develop/implementation_layer/deploy/SECURITY-SETUP.md).** Several
+protections are set up during the installation and are off until then.
+</Callout>
+
+## Why some protections are left to the installation
+
+They depend on things that only the organisation has or can decide: its addresses and certificates, its
+sign-in service, its encryption keys, its agreements with providers, and its own security policy. A key or a
+password that came with the software would be the same for everyone, and so would protect no one.
+
+What is needed depends on where the wizard runs:
+
+| | On your own computer | For real users |
+| --- | --- | --- |
+| Who can reach it | Only you: it answers only on that computer | The organisation's users, over a network |
+| Data | Made-up material | May include personal or confidential data |
+| Protections | The defaults are enough for trying it out | Everything on the checklist, fitted to the environment |
+| Who installs it | Anyone who can use Docker | A professional who knows the platform and the organisation's security policy |
+
+On your own computer, too, what you write goes to the model provider if the model is in the cloud. It stays on
+your computer only with a model that runs there. For real data, the computer also needs
+[an encrypted disk and the other steps for a local installation](https://github.com/NCF-public/gaik-toolkit-configuration-wizard-v2/blob/develop/implementation_layer/deploy/ENCRYPTION.md#a-local-installation).
 
 ---
 
-## Contents
+## What is built in and what you turn on
 
-- **Security guidelines**
-- **Compliance checks**
-- **Audit trails**
-- **Data privacy frameworks**
-- **Risk assessment templates**
+| Protection | Built in | The installation sets up |
+| --- | --- | --- |
+| Sign-in | A user opens only their own sessions. Admin functions need the admin role | Keycloak, a second factor for everyone, who approves accounts, at least two admins |
+| Connections | The API can require a service token and check each user's own sign-in | The token, HTTPS, and network rules that leave only the wizard and the sign-in service public |
+| The agent | It asks a person to approve the work at four gates. By default that person is the one who made the session | A pod of its own for each session, and a proxy that lets it reach only the hosts you list |
+| Test runs | Time, memory and processor limits, no administrator rights and no shared storage | Kubernetes to run them in, and a model key of their own with a spending cap |
+| Uploaded files | The type is checked from the content, documents with macros or scripts are refused, and the user is warned of some kinds of personal data | A malware scanner, and a check for harmful content if you use one |
+| Encryption | Conversations, blueprints and users' e-mail addresses are encrypted in the database once a data key is set | The data key, encrypted storage for everything else, and encrypted backups |
+| Costs | Spending caps for a session, a user and the whole installation | Caps that fit your use, and a cap at the model provider |
 
----
+The guides are made to be followed as a whole. An installation that leaves steps out has less protection than
+this page describes. Write down each step that was left out, why, and who in the organisation accepts the risk.
+
+No protection covers everything, even when every step is done. A language model can be
+wrong, and a file's text can affect its answer, so a person checks each result before it is used.
+
+## Personal data
+
+- **Where the text goes.** What users write, and what the agent reads from their files, goes to the model
+  provider you choose. With [a model server of your own](https://github.com/NCF-public/gaik-toolkit-configuration-wizard-v2/blob/develop/implementation_layer/deploy/INSTALL.md#a-model-server-of-your-own) the model calls stay
+  in your network. Users on some access tiers may add a model key of their own unless the installation turns that
+  off (`WIZARD_OWN_KEYS=0`). Their text then goes to that provider under their own agreement. Transcription, web search and the check for harmful content can use services of their own,
+  if you turn them on.
+- **How long it is kept.** Sessions are meant to be kept for 90 days from the last change, unless you set another
+  period. You schedule the removal yourself, and backups and logs have periods of their own.
+- **What users can do.** They can download and delete their own sessions.
+- **What users are told.** The wizard has a privacy page in Finnish and English, which you complete with your
+  organisation's details.
+
+## GDPR and the EU AI Act
+
+The [compliance and privacy framework](https://github.com/NCF-public/gaik-toolkit-configuration-wizard-v2/blob/develop/security_compliance_layer/compliance-framework.md) lists what the software does for each requirement and
+what the installing organisation decides: the purpose and lawful basis, retention, agreements with
+providers, whether an impact assessment is needed, and who accepts the remaining risks.
+
+By the project's own assessment, the wizard is neither a prohibited nor a high-risk system in its intended
+use, which is helping a person design a solution. No lawyer has checked this assessment, and none of this is
+legal advice. The duties on transparency (Article 50) and AI literacy (Article 4) still need attention: keep the
+wizard's notices that users are dealing with an AI, and tell users what it does and that it can be wrong. A
+solution made with the wizard is a system of its own, and whoever takes it into use assesses it.
+
+## Who is responsible
+
+| Who | For what |
+| --- | --- |
+| The GAIK project | The code, the guides and the tests, as open source. No service or support comes with them |
+| The installing organisation | Its own installation: users, data, agreements, updates and incidents. It names the people in charge before the first user |
+| Hosting and model providers | Their own services, under their contracts with the organisation |
 
 ## Monitoring
 
-gaik can record each model call and software module run and send the records to the GAIK monitoring
+**The wizard**, when it is connected to the monitoring stack, sends general metrics, error logs and an
+audit trail of who did what, under a pseudonym and without content. A session's usage data is stored only if
+the user allows it, and the text of chats and files only if the installation has turned that on too.
+
+**The gaik library** can record each model call and software module run and send the records to the GAIK monitoring
 stack, where they show in MLflow and Grafana. It is off until you switch it on.
 
-- **Recorded:** the module and component, the provider and model, the request's settings, tokens,
+- **Recorded by the library:** the module and component, the provider and model, the request's settings, tokens,
   an estimated cost, the duration and an error's type.
-- **Never recorded:** the text sent to or returned by a model, the files you process, or an error's
+- **Never recorded by the library:** the text sent to or returned by a model, the files you process, or an error's
   message. Only the lengths of the input and output are kept.
 
-How to switch it on and where to see the runs: [Monitoring](/toolkit/monitoring).
+How to switch the library's records on and where to see the runs: [Monitoring](/toolkit/monitoring).
 
----
+## Guides
 
-<Callout type="warn">
-**Status:** This layer is currently under development. Content will be added as the GAIK project evolves.
-</Callout>
+| Topic | Guide |
+| --- | --- |
+| What to turn on, and how to check it | [Security setup](https://github.com/NCF-public/gaik-toolkit-configuration-wizard-v2/blob/develop/implementation_layer/deploy/SECURITY-SETUP.md) |
+| Storage, keys, connections and backups | [Encryption](https://github.com/NCF-public/gaik-toolkit-configuration-wizard-v2/blob/develop/implementation_layer/deploy/ENCRYPTION.md) |
+| Checks, updates, going back and incidents | [Operations](https://github.com/NCF-public/gaik-toolkit-configuration-wizard-v2/blob/develop/implementation_layer/deploy/OPERATIONS.md) |
+| GDPR and the EU AI Act | [Compliance and privacy framework](https://github.com/NCF-public/gaik-toolkit-configuration-wizard-v2/blob/develop/security_compliance_layer/compliance-framework.md) |
 
-**Resources:**
-- [Security and Compliance Layer Repository](https://github.com/GAIK-project/gaik-toolkit/tree/main/security_compliance_layer)
+## Report a weakness
+
+Report a security weakness privately, not in a public issue:
+
+- in the wizard web app or the monitoring stack: [the wizard's policy](https://github.com/NCF-public/gaik-toolkit-configuration-wizard-v2/blob/develop/SECURITY.md)
+- in the gaik library or the demo: [the toolkit's policy](https://github.com/GAIK-project/gaik-toolkit/blob/main/SECURITY.md)
