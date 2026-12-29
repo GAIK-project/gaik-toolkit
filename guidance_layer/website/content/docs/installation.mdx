@@ -1,0 +1,68 @@
+---
+title: Installation
+description: Install the Solution Configuration Wizard and the monitoring stack on your own computer or server
+---
+
+You can run the [Solution Configuration Wizard](/guidance-layer/solution-configuration-wizard) web app and
+the GAIK monitoring stack yourself, on your own computer or on a server. This page shows what they consist
+of, how much memory they need and which guide to follow. The guides themselves are in the repository, next
+to the code they describe.
+
+To use the toolkit as a Python library, you need none of this: see
+[Software Components](/toolkit/software-components).
+
+## What you install
+
+```mermaid
+graph LR
+  U["User's browser"] --> K["Sign-in\nKeycloak"]
+  U --> W["Wizard\nweb app and API"]
+  W --> A["Agent\none for each session"]
+  W --> T["Test runs"]
+  A --> M["Language model\ncloud or your own"]
+  T --> M
+  W -. "usage and errors" .-> C["Collector\nOpenTelemetry"]
+  C --> F["MLflow\nruns"]
+  C --> P["Prometheus\nmetrics"]
+  P --> G["Grafana\ndashboards and alerts"]
+```
+
+- **The wizard** designs a solution with the user, builds a proof of concept and runs it.
+- **The monitoring stack** shows what was run, how long it took, what it cost and what failed. The wizard
+  works without it, and it can also follow the toolkit's own runs ([Monitoring](/toolkit/monitoring)).
+- **Keycloak** signs users in to both.
+
+Everything is open source and runs in containers. Nothing is tied to one cloud provider.
+
+## Choose the level
+
+Start from the smallest level that does what you need.
+
+| Level | For | Memory | Guide |
+| --- | --- | --- | --- |
+| 1. Monitoring stack | Trying the dashboards, developing | 4 GB for Docker | [Monitoring on your own computer](https://github.com/NCF-public/gaik-toolkit-configuration-wizard-v2/blob/develop/gaik-aiops/LOCAL-INSTALL.md) |
+| 2. Wizard | Trying the wizard, developing | 4 GB for Docker | [Wizard on your own computer](https://github.com/NCF-public/gaik-toolkit-configuration-wizard-v2/blob/develop/implementation_layer/deploy/LOCAL-INSTALL.md) |
+| 3. Both together | Trying both side by side. The local wizard does not send its records to the stack | 8 GB for Docker | The two guides above |
+| 4. Full installation | Real users, on Kubernetes | 16 GB for the cluster | [Full installation](https://github.com/NCF-public/gaik-toolkit-configuration-wizard-v2/blob/develop/implementation_layer/deploy/INSTALL.md) |
+| 5. Full installation with your own language model | Data that may not go to a cloud model | Level 4, and the model's own memory: 50 GB for the model we tested | [A model server of your own](https://github.com/NCF-public/gaik-toolkit-configuration-wizard-v2/blob/develop/implementation_layer/deploy/INSTALL.md#a-model-server-of-your-own) |
+
+Levels 1–3 need Docker and Git, and the guides cover Windows, macOS and Linux. The wizard's conversation
+also needs a key to a language model. The memory figures come from single installations with one user.
+
+<Callout type="warn">
+Levels 1–3 use passwords that are in the repository and answer only on your own computer. They are not a base
+for real users: use level 4 for that.
+</Callout>
+
+## Before real users
+
+| Topic | Guide |
+| --- | --- |
+| Sign-in, roles, network rules and limits | [Security setup](https://github.com/NCF-public/gaik-toolkit-configuration-wizard-v2/blob/develop/implementation_layer/deploy/SECURITY-SETUP.md) |
+| Encryption, keys and backups | [Encryption](https://github.com/NCF-public/gaik-toolkit-configuration-wizard-v2/blob/develop/implementation_layer/deploy/ENCRYPTION.md) |
+| Checks, updates, going back and incidents | [Operations](https://github.com/NCF-public/gaik-toolkit-configuration-wizard-v2/blob/develop/implementation_layer/deploy/OPERATIONS.md) |
+| Monitoring on Kubernetes | [Monitoring stack on Kubernetes](https://github.com/NCF-public/gaik-toolkit-configuration-wizard-v2/blob/develop/gaik-aiops/deploy/k8s/stack/README.md) |
+| Summary of the protections, GDPR and the AI Act | [Security and Compliance Layer](/security-compliance-layer) |
+
+The organisation that installs the wizard answers for its own installation: it names the people in charge,
+chooses the model provider and decides how incidents are handled.
