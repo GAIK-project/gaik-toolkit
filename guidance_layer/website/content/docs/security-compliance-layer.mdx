@@ -40,7 +40,7 @@ your computer only with a model that runs there. For real data, the computer als
 | --- | --- | --- |
 | Sign-in | A user opens only their own sessions. Admin functions need the admin role | Keycloak, a second factor for everyone, who approves accounts, at least two admins |
 | Connections | The API can require a service token and check each user's own sign-in | The token, HTTPS, and network rules that leave only the wizard and the sign-in service public |
-| The agent | It asks a person to approve each phase | A pod of its own for each session, and a proxy that lets it reach only the hosts you list |
+| The agent | It asks a person to approve the work at four gates. By default that person is the one who made the session | A pod of its own for each session, and a proxy that lets it reach only the hosts you list |
 | Test runs | Time, memory and processor limits, no administrator rights and no shared storage | Kubernetes to run them in, and a model key of their own with a spending cap |
 | Uploaded files | The type is checked from the content, documents with macros or scripts are refused, and the user is warned of some kinds of personal data | A malware scanner, and a check for harmful content if you use one |
 | Encryption | Conversations, blueprints and users' e-mail addresses are encrypted in the database once a data key is set | The data key, encrypted storage for everything else, and encrypted backups |
@@ -56,7 +56,8 @@ wrong, and a file's text can affect its answer, so a person checks each result b
 
 - **Where the text goes.** What users write, and what the agent reads from their files, goes to the model
   provider you choose. With [a model server of your own](https://github.com/NCF-public/gaik-toolkit-configuration-wizard-v2/blob/develop/implementation_layer/deploy/INSTALL.md#a-model-server-of-your-own) the model calls stay
-  in your network. Transcription, web search and the check for harmful content can use services of their own,
+  in your network. Users on some access tiers may add a model key of their own unless the installation turns that
+  off (`WIZARD_OWN_KEYS=0`). Their text then goes to that provider under their own agreement. Transcription, web search and the check for harmful content can use services of their own,
   if you turn them on.
 - **How long it is kept.** Sessions are meant to be kept for 90 days from the last change, unless you set another
   period. You schedule the removal yourself, and backups and logs have periods of their own.
@@ -71,8 +72,10 @@ what the installing organisation decides: the purpose and lawful basis, retentio
 providers, whether an impact assessment is needed, and who accepts the remaining risks.
 
 By the project's own assessment, the wizard is neither a prohibited nor a high-risk system in its intended
-use, which is helping a person design a solution. A solution made with it is a system of its own, and
-whoever takes it into use assesses it. None of this is legal advice.
+use, which is helping a person design a solution. No lawyer has checked this assessment, and none of this is
+legal advice. The duties on transparency (Article 50) and AI literacy (Article 4) still need attention: keep the
+wizard's notices that users are dealing with an AI, and tell users what it does and that it can be wrong. A
+solution made with the wizard is a system of its own, and whoever takes it into use assesses it.
 
 ## Who is responsible
 
@@ -84,9 +87,9 @@ whoever takes it into use assesses it. None of this is legal advice.
 
 ## Monitoring
 
-**The wizard**, when it is connected to the monitoring stack, sends usage data and an audit trail of who did
-what, under a pseudonym and without content. The text of chats and files is stored there only if the
-installation has turned that on and the user allows it in the session.
+**The wizard**, when it is connected to the monitoring stack, sends general metrics, error logs and an
+audit trail of who did what, under a pseudonym and without content. A session's usage data is stored only if
+the user allows it, and the text of chats and files only if the installation has turned that on too.
 
 **The gaik library** can record each model call and software module run and send the records to the GAIK monitoring
 stack, where they show in MLflow and Grafana. It is off until you switch it on.
@@ -110,4 +113,6 @@ How to switch the library's records on and where to see the runs: [Monitoring](/
 ## Report a weakness
 
 Report a security weakness privately, not in a public issue:
-[how to report](https://github.com/GAIK-project/gaik-toolkit/blob/main/SECURITY.md).
+
+- in the wizard web app or the monitoring stack: [the wizard's policy](https://github.com/NCF-public/gaik-toolkit-configuration-wizard-v2/blob/develop/SECURITY.md)
+- in the gaik library or the demo: [the toolkit's policy](https://github.com/GAIK-project/gaik-toolkit/blob/main/SECURITY.md)
