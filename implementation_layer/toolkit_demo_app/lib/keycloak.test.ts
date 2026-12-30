@@ -1,6 +1,7 @@
 import { expect, spyOn, test } from "bun:test";
 import {
   keycloakEnabled,
+  keycloakPrompt,
   keycloakSettings,
   keycloakSignOutUrl,
   sessionCounts,
@@ -151,4 +152,10 @@ test("the page and the log take only known problems", () => {
     "[auth] GAIK account sign-in failed: unknown",
   );
   log.mockRestore();
+});
+
+test("a sign-in always asks for the password", () => {
+  for (const create of [null, "", "0", "login"])
+    expect(keycloakPrompt(create)).toBe("login");
+  expect(keycloakPrompt("1")).toBe("create");
 });

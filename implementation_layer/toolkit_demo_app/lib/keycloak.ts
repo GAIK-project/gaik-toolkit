@@ -56,8 +56,8 @@ export function keycloakSettings(
 }
 
 /**
- * Where signing out goes, so it ends the Keycloak session as well: without it
- * the next person at the same computer would get in without a password.
+ * Where signing out goes, so it ends the Keycloak session as well and with it
+ * the way into the other GAIK applications on the same computer.
  */
 export function keycloakSignOutUrl(settings: KeycloakSettings): string {
   const url = new URL(`${settings.realmUrl}/protocol/openid-connect/logout`);
@@ -67,6 +67,16 @@ export function keycloakSignOutUrl(settings: KeycloakSettings): string {
     `${settings.publicUrl}/sign-in`,
   );
   return url.href;
+}
+
+/**
+ * The page Keycloak opens: the one for a new account, or the sign-in, which then
+ * asks for the password even when the Keycloak session is still open. It stays
+ * open when the user leaves Keycloak's question at sign-out unanswered, and the
+ * next person at the same computer would get in with it.
+ */
+export function keycloakPrompt(create: string | null): "create" | "login" {
+  return create === "1" ? "create" : "login";
 }
 
 /** How the access token's session began (its `amr` claim): "password", "oauth", ... */

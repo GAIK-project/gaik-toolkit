@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { keycloakSettings } from "@/lib/keycloak";
+import { keycloakPrompt, keycloakSettings } from "@/lib/keycloak";
 import { logSignInProblem } from "@/lib/sign-in-errors";
 import { createClient } from "@/lib/supabase/server";
 
@@ -19,9 +19,9 @@ export async function GET(request: NextRequest) {
       scopes: "openid",
       redirectTo: `${settings.publicUrl}/api/auth/callback`,
       skipBrowserRedirect: true,
-      ...(request.nextUrl.searchParams.get("create") === "1"
-        ? { queryParams: { prompt: "create" } }
-        : {}),
+      queryParams: {
+        prompt: keycloakPrompt(request.nextUrl.searchParams.get("create")),
+      },
     },
   });
   if (error || !data.url) {
