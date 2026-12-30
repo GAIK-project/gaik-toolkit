@@ -82,38 +82,45 @@ export function keycloakPrompt(
   return askPassword ? "login" : undefined;
 }
 
-/** How the access token's session began (its `amr` claim): "password", "oauth", ... */
-export function sessionMethods(accessToken: string | undefined): string[] {
+/** The longest a sign-in lasts, as in GAIK's Keycloak realm. */
+const SESSION_MAX_S = 60 * 60 * 12;
+
+/**
+ * When the access token's session began with Keycloak, in seconds: the time in
+ * its `amr` claim, which a refreshed token keeps. Null for any other session.
+ */
+export function keycloakSignInTime(
+  accessToken: string | undefined,
+): number | null {
   try {
     const payload = JSON.parse(
       Buffer.from(accessToken!.split(".")[1], "base64url").toString("utf8"),
     ) as { amr?: unknown };
-    if (!Array.isArray(payload.amr)) return [];
-    return payload.amr
-      .map((entry) =>
-        typeof entry === "string"
-          ? entry
-          : (entry as { method?: unknown } | null)?.method,
-      )
-      .filter((method): method is string => typeof method === "string");
-  } catch {
-    return [];
-  }
+    if (!Array.isArray(payload.amr)) return null;
+    for (const entry of payload.amr as unknown[]) {
+      const { method, timestamp } = (entry ?? {}) as Record<string, unknown>;
+      if (method === "oauth" && typeof timestamp === "number") return timestamp;
+    }
+  } catch {}
+  return null;
 }
 
 /**
  * Whether a session counts. With Keycloak on, only one that began with a
- * Keycloak sign-in does: a session from before the change, or one made with the
- * old password straight against Supabase, does not.
+ * Keycloak sign-in in the last 12 hours does: a session from before the change,
+ * or one made with the old password straight against Supabase, does not.
  */
 export function sessionCounts(
   user: { identities?: { provider: string }[] | null },
   accessToken: string | undefined,
   env: Env = process.env,
+  now = Date.now(),
 ): boolean {
   if (!keycloakEnabled(env)) return true;
+  const began = keycloakSignInTime(accessToken);
   return (
     !!user.identities?.some(({ provider }) => provider === "keycloak") &&
-    sessionMethods(accessToken).includes("oauth")
+    began !== null &&
+    now / 1000 - began < SESSION_MAX_S
   );
 }

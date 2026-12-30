@@ -1,8 +1,10 @@
+import { cookies } from "next/headers";
 import { NextResponse, type NextRequest } from "next/server";
 import { clearAskPassword, markAskPassword } from "@/lib/ask-password";
 import { isEmailConfirmed } from "@/lib/api-access";
 import { keycloakSettings } from "@/lib/keycloak";
 import { ensureAccessRequest } from "@/lib/queries/access-request";
+import { ACTIVE_COOKIE, ACTIVE_COOKIE_OPTIONS } from "@/lib/session-limits";
 import { logSignInProblem } from "@/lib/sign-in-errors";
 import { createClient, createServiceClient } from "@/lib/supabase/server";
 import { getSignedInUser } from "@/lib/supabase/user";
@@ -52,6 +54,7 @@ export async function GET(request: NextRequest) {
     return to("/sign-in?problem=rejected");
   }
   await clearAskPassword();
+  (await cookies()).set(ACTIVE_COOKIE, "1", ACTIVE_COOKIE_OPTIONS);
   const canStart =
     status === "approved" ||
     (status === "pending" &&

@@ -67,6 +67,9 @@ provider. What that means:
 - **Only a session that began with Keycloak counts.** A session from before the
   change, or one made with the old password straight against Supabase, is treated
   as signed out (`sessionCounts`).
+- **A sign-in ends** after 8 hours without use and 12 hours in all, as in GAIK's
+  realm (`lib/session-limits.ts`, `sessionCounts`). Supabase's own sessions do not
+  end by default.
 - **Signing out** ends the Keycloak session as well. Keycloak asks the user to
   confirm it. The next sign-in in the same browser asks for the password, so a
   user who leaves that question unanswered does not leave the demo open to the

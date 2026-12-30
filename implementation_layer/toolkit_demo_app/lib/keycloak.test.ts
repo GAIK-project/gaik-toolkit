@@ -2,10 +2,10 @@ import { expect, spyOn, test } from "bun:test";
 import {
   keycloakEnabled,
   keycloakPrompt,
+  keycloakSignInTime,
   keycloakSettings,
   keycloakSignOutUrl,
   sessionCounts,
-  sessionMethods,
 } from "./keycloak";
 import { ensureAccessRequest } from "./queries/access-request";
 import { logSignInProblem, signInProblemMessage } from "./sign-in-errors";
@@ -16,7 +16,8 @@ const ON = {
 };
 const token = (payload: unknown) =>
   `h.${Buffer.from(JSON.stringify(payload)).toString("base64url")}.s`;
-const OAUTH = token({ amr: [{ method: "oauth", timestamp: 1 }] });
+const NOW = Math.floor(Date.now() / 1000);
+const OAUTH = token({ amr: [{ method: "oauth", timestamp: NOW }] });
 const PASSWORD = token({ amr: [{ method: "password", timestamp: 1 }] });
 const LINKED = {
   identities: [{ provider: "email" }, { provider: "keycloak" }],
@@ -73,10 +74,26 @@ test("with Keycloak on, only a session from a Keycloak sign-in counts", () => {
   expect(
     sessionCounts({ identities: [{ provider: "email" }] }, OAUTH, ON),
   ).toBe(false);
-  for (const broken of [undefined, "", "a.b.c", token({}), token({ amr: 1 })]) {
-    expect(sessionMethods(broken)).toEqual([]);
-    expect(sessionCounts(LINKED, broken, ON)).toBe(false);
+  const broken = [
+    undefined,
+    "",
+    "a.b.c",
+    token({}),
+    token({ amr: 1 }),
+    token({ amr: ["oauth", null] }),
+    token({ amr: [{ method: "oauth" }] }),
+  ];
+  for (const value of broken) {
+    expect(keycloakSignInTime(value)).toBeNull();
+    expect(sessionCounts(LINKED, value, ON)).toBe(false);
   }
+});
+
+test("a sign-in lasts 12 hours", () => {
+  const at = (hours: number) => (NOW + hours * 3600) * 1000;
+  expect(sessionCounts(LINKED, OAUTH, ON, at(11.9))).toBe(true);
+  expect(sessionCounts(LINKED, OAUTH, ON, at(12))).toBe(false);
+  expect(sessionCounts(LINKED, OAUTH, {}, at(500))).toBe(true);
 });
 
 function requests(rows: { status: string }[], failure?: { code: string }) {

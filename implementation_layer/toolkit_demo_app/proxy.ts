@@ -40,6 +40,7 @@ import {
 import { backendTarget, isApiPath } from "@/lib/backend-target";
 import { routedPath } from "@/lib/request-path";
 import { clientIp } from "@/lib/client-ip";
+import { limitIdleSession } from "@/lib/session-limits";
 import { checkRequestLimits } from "@/lib/rate-limit";
 import {
   type AccessState,
@@ -90,9 +91,19 @@ function tooLarge(limit: BodyLimit): NextResponse {
 // request, so the renderer stamps Next's own scripts with the nonce, and on the
 // response (lib/csp.ts). Kept apart from the routing below.
 export default async function proxy(request: NextRequest) {
-  if (!isPagePath(request.nextUrl.pathname)) return route(request);
+  if (!isPagePath(request.nextUrl.pathname)) return withSession(request);
   const csp = attachCsp(request);
-  return setCsp(await route(request), csp);
+  return setCsp(await withSession(request), csp);
+}
+
+// Every route that reads the session is behind this, the Next.js ones as well.
+// Analytics requests are no use of the demo: an open page sends them by itself.
+async function withSession(request: NextRequest): Promise<NextResponse> {
+  if (isAnalyticsPath(request.nextUrl.pathname)) return route(request);
+  const finish = limitIdleSession(request);
+  const response = await route(request);
+  finish(response);
+  return response;
 }
 
 async function route(request: NextRequest): Promise<NextResponse> {
