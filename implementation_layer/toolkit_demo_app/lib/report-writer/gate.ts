@@ -1,6 +1,7 @@
 import { USER_HEADER } from "@/lib/api-access";
 import { NextRequest, NextResponse } from "next/server";
 import { createClient, createServiceClient } from "@/lib/supabase/server";
+import { getSignedInUser } from "@/lib/supabase/user";
 import {
   EMAIL_UNCONFIRMED,
   TRIAL_ENDED,
@@ -81,9 +82,7 @@ export async function gateReportWriter(
     };
 
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await getSignedInUser(supabase);
   if (!user) {
     return NextResponse.json(
       { error: "Sign in to use the Report Writer." },

@@ -47,6 +47,49 @@ Anyone can browse the pages; running a demo needs an account.
    `[auth] sign-in failed: <code> (<status>) for ga***@example.com`, with the
    address masked.
 
+## Sign-in with the GAIK account (Keycloak)
+
+With `KEYCLOAK_REALM_URL` set, users sign in on GAIK's own Keycloak, with the
+account the Solution Wizard uses, and the demo's own password form is gone.
+Without it everything works as described above. The code is in
+`lib/keycloak.ts`, `app/api/auth/keycloak` and `app/api/auth/callback`.
+
+Supabase stays the demo's account store and takes Keycloak as a sign-in
+provider. What that means:
+
+- **Accounts are kept.** Supabase links a Keycloak sign-in to the account with
+  the same confirmed e-mail address, so the user id, the approval, the wizard
+  grant, the report counts and the feedback stay as they were.
+- **A new account** is made on Keycloak's page. Its first sign-in makes a
+  `pending` access request here, and the trial and the approval in `/admin` work
+  as before. An approval in the demo does not open the Solution Wizard: that is a
+  group in Keycloak.
+- **Only a session that began with Keycloak counts.** A session from before the
+  change, or one made with the old password straight against Supabase, is treated
+  as signed out (`sessionCounts`).
+- **Signing out** ends the Keycloak session as well. Keycloak asks the user to
+  confirm it.
+
+### Setting it up
+
+1. **Keycloak:** a confidential client `gaik-demo` with the standard flow. Its
+   redirect address is Supabase's, `https://<project-ref>.supabase.co/auth/v1/callback`,
+   and its post-logout redirect address is the demo's, `https://<demo>/*`. Turn on
+   e-mail verification in the realm: Supabase links accounts by a confirmed
+   address, so nobody may hold an account on an address they have not confirmed.
+2. **Supabase,** Authentication > Providers > Keycloak: the client id, its secret
+   and the realm's address. Under URL Configuration add
+   `https://<demo>/api/auth/callback` to the redirect addresses.
+3. **Accounts:** make the existing users' Keycloak accounts with the same
+   addresses, and let each user set a password from the link they get.
+4. **The demo:** set `DEMO_PUBLIC_URL`, `KEYCLOAK_CLIENT_ID` when it is not
+   `gaik-demo`, and `KEYCLOAK_REALM_URL` last. Sign in with an old account and
+   check that it is still approved.
+5. Once the change is accepted, turn off password sign-in in Supabase.
+
+**Going back:** remove `KEYCLOAK_REALM_URL`. The old passwords work again until
+step 5 is done, so do that last.
+
 ## Running demos
 
 Pages are open to read. `proxy.ts` is the only auth layer in front of the

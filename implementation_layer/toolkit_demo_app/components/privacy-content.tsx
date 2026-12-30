@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 import { UPLOAD_REMINDER_TEXT } from "@/components/upload-reminder";
 
-export const PRIVACY_LAST_UPDATED = "November 2026";
+export const PRIVACY_LAST_UPDATED = "January 2027";
 
 function Section({
   id,
@@ -51,7 +51,12 @@ function ToBeFilled({ what }: { what: string }) {
   );
 }
 
-export function PrivacyContent() {
+export function PrivacyContent({
+  keycloak = false,
+}: {
+  /** Sign-in is on GAIK's Keycloak (lib/keycloak.ts); else it is on Supabase. */
+  keycloak?: boolean;
+}) {
   return (
     <div className="space-y-5">
       <p className="text-muted-foreground text-sm leading-relaxed">
@@ -120,6 +125,7 @@ export function PrivacyContent() {
           <li>
             <strong className="text-foreground">Account credentials</strong> —
             password (stored securely hashed)
+            {keycloak && ", and your authenticator app if you add one"}
           </li>
           <li>
             <strong className="text-foreground">Access record</strong> — the
@@ -140,6 +146,16 @@ export function PrivacyContent() {
           the duration of the GAIK project (until January 2027) or until you
           request deletion.
         </p>
+        {keycloak && (
+          <p className="mt-2">
+            You sign in on GAIK&apos;s own sign-in service, which the Solution
+            Wizard uses as well. It runs on CSC&apos;s Rahti service in Finland
+            and keeps your name, email address, password and authenticator app,
+            and for 30 days a record of each sign-in: its time, IP address and
+            outcome. Supabase gets your name and email address from it, never
+            your new password.
+          </p>
+        )}
       </Section>
 
       <Section id="uploads" icon={Upload} title="Uploads and demo inputs">

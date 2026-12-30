@@ -293,6 +293,7 @@ replaced, nothing answers, and the Rahti router shows its own error page.
 | `NEXT_PUBLIC_SUPABASE_URL`             | Supabase project URL | Secret: `gaik-demo-supabase`           |
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Supabase anon key    | Secret: `gaik-demo-supabase`           |
 | `SUPABASE_SECRET_KEY`                  | Supabase service key | Secret: `gaik-demo-supabase`           |
+| `KEYCLOAK_REALM_URL`, `KEYCLOAK_CLIENT_ID`, `DEMO_PUBLIC_URL` | Optional, off unless `KEYCLOAK_REALM_URL` is set. Sign-in with the GAIK account: the realm's address, the client (default `gaik-demo`) and the demo's own address, which is needed with it. Set up Supabase and Keycloak first, see "Sign-in with the GAIK account" in `docs/AUTH_FLOW.md` | `oc set env` |
 | `MAIL_FROM`, `MAIL_SENDER`, `MAIL_REPLY_TO` | Optional, off unless `MAIL_FROM` is set. The approval e-mail's sender, the mailbox the relay checks (defaults to `MAIL_FROM`'s address; a real mailbox in a domain whose SPF allows CSC, such as haaga-helia.fi) and the reply address | `oc set env` |
 | `SMTP_HOST`, `SMTP_PORT`               | Optional. The approval e-mail's relay, default `smtp.pouta.csc.fi:25` (no login; Rahti's egress addresses only) | `oc set env` |
 | `WIZARD_MESSAGES_PER_DAY` | Optional. Messages one user may send to the first wizard in a day, UTC (40); needs Upstash Redis | `oc set env` |

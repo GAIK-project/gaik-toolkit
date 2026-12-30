@@ -13,7 +13,14 @@ import {
   PrivacyContent,
 } from "@/components/privacy-content";
 
-export function PrivacyDialog({ children }: { children: React.ReactNode }) {
+export function PrivacyDialog({
+  keycloak = false,
+  children,
+}: {
+  /** Sign-in is on GAIK's Keycloak (lib/keycloak.ts). */
+  keycloak?: boolean;
+  children: React.ReactNode;
+}) {
   return (
     <Dialog>
       <DialogTrigger asChild>{children}</DialogTrigger>
@@ -27,7 +34,7 @@ export function PrivacyDialog({ children }: { children: React.ReactNode }) {
           </p>
         </DialogHeader>
         <ScrollArea className="max-h-[70vh] px-6 py-5">
-          <PrivacyContent />
+          <PrivacyContent keycloak={keycloak} />
         </ScrollArea>
       </DialogContent>
     </Dialog>

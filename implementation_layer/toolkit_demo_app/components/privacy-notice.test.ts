@@ -22,6 +22,16 @@ test("the notice covers the account, uploads, services, logs, analytics and the 
   expect(notice).toContain('id="uploads"');
 });
 
+test("the notice says where sign-in happens", () => {
+  const own = "GAIK&#x27;s own sign-in service";
+  expect(notice).not.toContain(own);
+  const withKeycloak = renderToStaticMarkup(
+    createElement(PrivacyContent, { keycloak: true }),
+  );
+  expect(withKeycloak).toContain(own);
+  expect(withKeycloak).toContain("for 30 days a record of each sign-in");
+});
+
 // Facts of the code: each one is said, with how long it is kept where the code sets it.
 test("the notice names the services and stores the code uses", () => {
   for (const fact of [
@@ -65,10 +75,15 @@ test("the footer and the sign-up form link to the notice", () => {
   expect(readFileSync("components/layout/footer.tsx", "utf8")).toContain(
     'href="/privacy"',
   );
-  const signUp = readFileSync("app/(auth)/sign-up/page.tsx", "utf8");
-  expect(signUp).toContain("<PrivacyDialog>");
+  // The page for a GAIK account and the demo's own form (lib/keycloak.ts).
+  expect(readFileSync("app/(auth)/sign-up/page.tsx", "utf8")).toContain(
+    "<PrivacyDialog keycloak>",
+  );
+  expect(
+    readFileSync("app/(auth)/components/password-sign-up.tsx", "utf8"),
+  ).toContain("<PrivacyDialog>");
   expect(readFileSync("app/(home)/privacy/page.tsx", "utf8")).toContain(
-    "<PrivacyContent />",
+    "<PrivacyContent keycloak={keycloakEnabled()} />",
   );
 });
 

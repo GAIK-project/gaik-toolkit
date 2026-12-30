@@ -1,6 +1,7 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { isEmailConfirmed } from "@/lib/api-access";
+import { getSignedInUser } from "@/lib/supabase/user";
 import { withinTrialWindow } from "@/lib/trial";
 
 // Demo pages are open to look at. Running a demo needs a signed-in, approved
@@ -109,9 +110,7 @@ export async function getAccessState(
     },
   });
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await getSignedInUser(supabase);
   if (!user) return { ...NO_ACCESS, cookies };
 
   const { data } = await supabase
@@ -180,9 +179,7 @@ export async function updateSession(request: NextRequest) {
     },
   });
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await getSignedInUser(supabase);
 
   // Redirect logged-in users with approved access away from auth routes
   if (isAuthRoute(pathname) && user) {

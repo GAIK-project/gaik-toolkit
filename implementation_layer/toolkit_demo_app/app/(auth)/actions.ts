@@ -6,6 +6,11 @@ import { createClient, createServiceClient } from "@/lib/supabase/server";
 import { isEmailConfirmed } from "@/lib/api-access";
 import { trialEnabled, withinTrialWindow } from "@/lib/trial";
 import { logSignInFailure, signInErrorMessage } from "@/lib/sign-in-errors";
+import {
+  keycloakEnabled,
+  keycloakSettings,
+  keycloakSignOutUrl,
+} from "@/lib/keycloak";
 
 export type AuthResult = {
   error?: string;
@@ -25,10 +30,16 @@ const signInSchema = z.object({
   password: z.string().min(1, "Please enter your password."),
 });
 
+// A page opened before the change to Keycloak can still send the old form.
+const USE_GAIK_ACCOUNT: AuthResult = {
+  error: "Sign-in has changed. Reload this page and use your GAIK account.",
+};
+
 export async function signUp(
   _prevState: AuthResult,
   formData: FormData,
 ): Promise<AuthResult> {
+  if (keycloakEnabled()) return USE_GAIK_ACCOUNT;
   const rawData = {
     email: formData.get("email"),
     password: formData.get("password"),
@@ -90,6 +101,7 @@ export async function signIn(
   _prevState: AuthResult,
   formData: FormData,
 ): Promise<AuthResult> {
+  if (keycloakEnabled()) return USE_GAIK_ACCOUNT;
   const rawData = {
     email: formData.get("email"),
     password: formData.get("password"),
@@ -155,5 +167,6 @@ export async function signIn(
 export async function signOut(): Promise<void> {
   const supabase = await createClient();
   await supabase.auth.signOut();
-  redirect("/sign-in");
+  const keycloak = keycloakSettings();
+  redirect(keycloak ? keycloakSignOutUrl(keycloak) : "/sign-in");
 }

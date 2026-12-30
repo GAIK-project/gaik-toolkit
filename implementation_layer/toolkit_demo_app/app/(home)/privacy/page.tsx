@@ -5,6 +5,7 @@ import {
   PRIVACY_LAST_UPDATED,
   PrivacyContent,
 } from "@/components/privacy-content";
+import { keycloakEnabled } from "@/lib/keycloak";
 
 export const metadata: Metadata = {
   title: "Privacy Notice",
@@ -26,7 +27,7 @@ export default function PrivacyPage() {
       <p className="text-muted-foreground mb-6 text-sm">
         GAIK Toolkit Demo — Last updated {PRIVACY_LAST_UPDATED}
       </p>
-      <PrivacyContent />
+      <PrivacyContent keycloak={keycloakEnabled()} />
     </article>
   );
 }

@@ -1,82 +1,48 @@
-"use client";
-
 import Link from "next/link";
-import { useActionState } from "react";
-import { Loader2 } from "lucide-react";
-import { signIn, type AuthResult } from "@/app/(auth)/actions";
-import { AuthShell } from "../components/auth-shell";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Field, FieldLabel } from "@/components/ui/field";
+import { keycloakEnabled } from "@/lib/keycloak";
+import { signInProblemMessage } from "@/lib/sign-in-errors";
+import { AuthShell } from "../components/auth-shell";
+import { PasswordSignIn } from "../components/password-sign-in";
 
-const initialState: AuthResult = {};
-
-export default function SignInPage() {
-  const [state, formAction, isPending] = useActionState(signIn, initialState);
+export default async function SignInPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ problem?: string | string[] }>;
+}) {
+  const problem = signInProblemMessage((await searchParams).problem);
+  if (!keycloakEnabled()) return <PasswordSignIn />;
 
   return (
     <AuthShell
       title="Welcome back"
-      description="Sign in to access the GAIK Toolkit demo workspace."
+      description="Sign in with your GAIK account to run the demos."
       footer={
         <>
-          Need access?{" "}
+          New here?{" "}
           <Link href="/sign-up" className="text-white hover:underline">
-            Request an invite
+            Create an account
           </Link>
         </>
       }
     >
-      <form className="space-y-5" action={formAction}>
-        {state.error && (
+      <div className="space-y-5">
+        {problem && (
           <Alert variant="destructive">
-            <AlertTitle>Error</AlertTitle>
-            <AlertDescription>{state.error}</AlertDescription>
+            <AlertDescription>{problem}</AlertDescription>
           </Alert>
         )}
-
-        <Field>
-          <FieldLabel htmlFor="email">Email</FieldLabel>
-          <Input
-            id="email"
-            name="email"
-            type="email"
-            autoComplete="email"
-            placeholder="you@company.com"
-            required
-            disabled={isPending}
-          />
-        </Field>
-
-        <Field>
-          <FieldLabel htmlFor="password">Password</FieldLabel>
-          <Input
-            id="password"
-            name="password"
-            type="password"
-            autoComplete="current-password"
-            placeholder="********"
-            required
-            disabled={isPending}
-          />
-        </Field>
-
-        <Button className="w-full" type="submit" disabled={isPending}>
-          {isPending ? (
-            <>
-              <Loader2 className="h-4 w-4 animate-spin" />
-              Signing in...
-            </>
-          ) : (
-            "Sign in"
-          )}
+        <Button asChild className="w-full">
+          {/* A plain link: the route sets a cookie, so it must not be prefetched. */}
+          <a href="/api/auth/keycloak">Sign in</a>
         </Button>
-
         <p className="text-muted-foreground text-center text-xs">
-          New accounts can try the demos right away, within a daily limit.
+          First time here since sign-in changed? Set a new password with the
+          link we e-mailed you, or pick &quot;Forgot password?&quot; on the next
+          page. Your account and approval are the same as before.
         </p>
-      </form>
+      </div>
     </AuthShell>
   );
 }

@@ -1,5 +1,6 @@
 import { cache } from "react";
 import { createClient } from "@/lib/supabase/server";
+import { getSignedInUser } from "@/lib/supabase/user";
 import { isEmailConfirmed } from "@/lib/api-access";
 import { trialEnabled, withinTrialWindow } from "@/lib/trial";
 import type { User } from "@supabase/supabase-js";
@@ -46,9 +47,7 @@ export const getUserAccessStatus = cache(async (): Promise<AccessStatus> => {
   }
 
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await getSignedInUser(supabase);
 
   if (!user) {
     return {
