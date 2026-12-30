@@ -122,6 +122,16 @@ test("a new account gets a pending request, never an approved one", async () => 
   ]);
 });
 
+test("an account without an address gets no request", async () => {
+  for (const email of [undefined, ""]) {
+    const { made, service } = requests([{ status: "approved" }]);
+    expect(await ensureAccessRequest(service, { ...USER, email })).toBe(
+      "no_address",
+    );
+    expect(made).toEqual([]);
+  }
+});
+
 test("a request that cannot be read is not made again", async () => {
   const log = spyOn(console, "error").mockImplementation(() => {});
   const { made, service } = requests([], { code: "57014" });
@@ -132,6 +142,8 @@ test("a request that cannot be read is not made again", async () => {
 
 test("the page and the log take only known problems", () => {
   expect(signInProblemMessage("rejected")).toContain("not approved");
+  expect(signInProblemMessage("unconfirmed")).toContain("Confirm your e-mail");
+  expect(signInProblemMessage("no_address")).toContain("Contact the GAIK team");
   expect(signInProblemMessage("<b>")).toBeNull();
   const log = spyOn(console, "warn").mockImplementation(() => {});
   logSignInProblem("bad\nline");

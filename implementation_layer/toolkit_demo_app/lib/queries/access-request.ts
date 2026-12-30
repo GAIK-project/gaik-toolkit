@@ -7,11 +7,15 @@ export type RequestStatus = "pending" | "approved" | "rejected";
  * new account comes from Keycloak, which knows nothing of the demo's requests.
  * An existing one is never changed here. Null when it can be neither read nor
  * made; the user then waits, as after a sign-up whose request failed.
+ * "no_address" for an account without an e-mail address: Supabase makes one when
+ * the address was not confirmed in Keycloak, and an approval would mean nothing.
  */
 export async function ensureAccessRequest(
   service: Pick<SupabaseClient, "from">,
   user: Pick<User, "id" | "email" | "user_metadata">,
-): Promise<RequestStatus | null> {
+): Promise<RequestStatus | "no_address" | null> {
+  if (!user.email) return "no_address";
+
   const { data, error } = await service
     .from("access_requests")
     .select("status")

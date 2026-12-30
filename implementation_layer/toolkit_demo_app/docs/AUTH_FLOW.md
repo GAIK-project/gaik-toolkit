@@ -75,8 +75,12 @@ provider. What that means:
 1. **Keycloak:** a confidential client `gaik-demo` with the standard flow. Its
    redirect address is Supabase's, `https://<project-ref>.supabase.co/auth/v1/callback`,
    and its post-logout redirect address is the demo's, `https://<demo>/*`. Turn on
-   e-mail verification in the realm: Supabase links accounts by a confirmed
-   address, so nobody may hold an account on an address they have not confirmed.
+   e-mail verification in the realm before anyone signs in: Supabase links
+   accounts by a confirmed address. For a sign-in with an unconfirmed address it
+   makes a separate account without an address, and the user keeps landing in
+   that one after confirming. The sign-in page then says the account has no
+   confirmed address: delete that account in Supabase, and the next sign-in finds
+   the right one.
 2. **Supabase,** Authentication > Providers > Keycloak: the client id, its secret
    and the realm's address. Under URL Configuration add
    `https://<demo>/api/auth/callback` to the redirect addresses.
@@ -88,7 +92,9 @@ provider. What that means:
 5. Once the change is accepted, turn off password sign-in in Supabase.
 
 **Going back:** remove `KEYCLOAK_REALM_URL`. The old passwords work again until
-step 5 is done, so do that last.
+step 5 is done, so do that last. Two kinds of account have no old password and
+need a password reset: those made on Keycloak's page, and those whose address
+was not confirmed in Supabase before their first Keycloak sign-in.
 
 ## Running demos
 

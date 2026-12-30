@@ -15,8 +15,13 @@ export async function GET(request: NextRequest) {
   const code = params.get("code");
   if (!code) {
     // The user pressed cancel, or Supabase refused the sign-in.
-    logSignInProblem(params.get("error_code") ?? params.get("error") ?? "none");
-    return to("/sign-in?problem=failed");
+    const reason = params.get("error_code") ?? params.get("error") ?? "none";
+    logSignInProblem(reason);
+    return to(
+      reason === "provider_email_needs_verification"
+        ? "/sign-in?problem=unconfirmed"
+        : "/sign-in?problem=failed",
+    );
   }
 
   const supabase = await createClient();
@@ -33,6 +38,11 @@ export async function GET(request: NextRequest) {
   }
 
   const status = await ensureAccessRequest(createServiceClient(), user);
+  if (status === "no_address") {
+    logSignInProblem("no_address");
+    await supabase.auth.signOut({ scope: "local" });
+    return to("/sign-in?problem=no_address");
+  }
   if (status === "rejected") {
     logSignInProblem("access_rejected");
     await supabase.auth.signOut({ scope: "local" });

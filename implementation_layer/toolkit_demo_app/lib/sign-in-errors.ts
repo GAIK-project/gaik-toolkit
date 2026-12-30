@@ -28,6 +28,10 @@ export function signInProblemMessage(problem: unknown): string | null {
   switch (problem) {
     case "failed":
       return "Sign-in was not completed. Try again.";
+    case "unconfirmed":
+      return "Confirm your e-mail address first: open the link we sent you, then sign in.";
+    case "no_address":
+      return "Your account has no confirmed e-mail address here. Contact the GAIK team.";
     case "rejected":
       return "Your access request was not approved.";
     case "unavailable":
