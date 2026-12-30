@@ -70,13 +70,16 @@ export function keycloakSignOutUrl(settings: KeycloakSettings): string {
 }
 
 /**
- * The page Keycloak opens: the one for a new account, or the sign-in, which then
- * asks for the password even when the Keycloak session is still open. It stays
- * open when the user leaves Keycloak's question at sign-out unanswered, and the
- * next person at the same computer would get in with it.
+ * The page Keycloak opens: the one for a new account, the sign-in that asks for
+ * the password even when the Keycloak session is still open, or by default the
+ * sign-in that lets such a session in.
  */
-export function keycloakPrompt(create: string | null): "create" | "login" {
-  return create === "1" ? "create" : "login";
+export function keycloakPrompt(
+  create: string | null,
+  askPassword: boolean,
+): "create" | "login" | undefined {
+  if (create === "1") return "create";
+  return askPassword ? "login" : undefined;
 }
 
 /** How the access token's session began (its `amr` claim): "password", "oauth", ... */

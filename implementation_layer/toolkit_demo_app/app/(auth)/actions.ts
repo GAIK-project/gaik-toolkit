@@ -3,6 +3,7 @@
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { createClient, createServiceClient } from "@/lib/supabase/server";
+import { markAskPassword } from "@/lib/ask-password";
 import { isEmailConfirmed } from "@/lib/api-access";
 import { trialEnabled, withinTrialWindow } from "@/lib/trial";
 import { logSignInFailure, signInErrorMessage } from "@/lib/sign-in-errors";
@@ -168,5 +169,6 @@ export async function signOut(): Promise<void> {
   const supabase = await createClient();
   await supabase.auth.signOut();
   const keycloak = keycloakSettings();
+  if (keycloak) await markAskPassword();
   redirect(keycloak ? keycloakSignOutUrl(keycloak) : "/sign-in");
 }

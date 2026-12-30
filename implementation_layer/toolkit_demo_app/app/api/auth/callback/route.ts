@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { clearAskPassword, markAskPassword } from "@/lib/ask-password";
 import { isEmailConfirmed } from "@/lib/api-access";
 import { keycloakSettings } from "@/lib/keycloak";
 import { ensureAccessRequest } from "@/lib/queries/access-request";
@@ -41,13 +42,16 @@ export async function GET(request: NextRequest) {
   if (status === "no_address") {
     logSignInProblem("no_address");
     await supabase.auth.signOut({ scope: "local" });
+    await markAskPassword();
     return to("/sign-in?problem=no_address");
   }
   if (status === "rejected") {
     logSignInProblem("access_rejected");
     await supabase.auth.signOut({ scope: "local" });
+    await markAskPassword();
     return to("/sign-in?problem=rejected");
   }
+  await clearAskPassword();
   const canStart =
     status === "approved" ||
     (status === "pending" &&

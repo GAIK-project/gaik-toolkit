@@ -154,8 +154,10 @@ test("the page and the log take only known problems", () => {
   log.mockRestore();
 });
 
-test("a sign-in always asks for the password", () => {
-  for (const create of [null, "", "0", "login"])
-    expect(keycloakPrompt(create)).toBe("login");
-  expect(keycloakPrompt("1")).toBe("create");
+test("only a sign-in after signing out asks for the password again", () => {
+  expect(keycloakPrompt(null, false)).toBeUndefined();
+  expect(keycloakPrompt("0", false)).toBeUndefined();
+  expect(keycloakPrompt(null, true)).toBe("login");
+  expect(keycloakPrompt("1", false)).toBe("create");
+  expect(keycloakPrompt("1", true)).toBe("create");
 });

@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { mustAskPassword } from "@/lib/ask-password";
 import { keycloakPrompt, keycloakSettings } from "@/lib/keycloak";
 import { logSignInProblem } from "@/lib/sign-in-errors";
 import { createClient } from "@/lib/supabase/server";
@@ -12,6 +13,10 @@ export async function GET(request: NextRequest) {
   const settings = keycloakSettings();
   if (!settings) return back("unavailable");
 
+  const prompt = keycloakPrompt(
+    request.nextUrl.searchParams.get("create"),
+    await mustAskPassword(),
+  );
   const supabase = await createClient();
   const { data, error } = await supabase.auth.signInWithOAuth({
     provider: "keycloak",
@@ -19,9 +24,7 @@ export async function GET(request: NextRequest) {
       scopes: "openid",
       redirectTo: `${settings.publicUrl}/api/auth/callback`,
       skipBrowserRedirect: true,
-      queryParams: {
-        prompt: keycloakPrompt(request.nextUrl.searchParams.get("create")),
-      },
+      ...(prompt ? { queryParams: { prompt } } : {}),
     },
   });
   if (error || !data.url) {

@@ -68,9 +68,9 @@ provider. What that means:
   change, or one made with the old password straight against Supabase, is treated
   as signed out (`sessionCounts`).
 - **Signing out** ends the Keycloak session as well. Keycloak asks the user to
-  confirm it. The demo asks for the password at every sign-in, so a user who
-  leaves that question unanswered does not leave the demo open to the next
-  person at the computer (`keycloakPrompt`). Keycloak then shows the earlier
+  confirm it. The next sign-in in the same browser asks for the password, so a
+  user who leaves that question unanswered does not leave the demo open to the
+  next person at the computer (`lib/ask-password.ts`). Keycloak then shows the earlier
   user's address: the button beside it (Restart login) signs that user out and
   lets another one in.
 
