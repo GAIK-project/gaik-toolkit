@@ -6,7 +6,7 @@
 # Use Bun's official image for build stages. Base images are pinned by digest
 # (oven/bun:1 was 1.4.4 when pinned); README "Pinned images and the API lock"
 # says how to move them.
-FROM oven/bun:1.4.5@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18 AS base
+FROM oven/bun:1.5.0@sha256:01967713f1169462f5d7a800801b3371a1061262bb44b9425a9049cee5d8eed8 AS base
 
 WORKDIR /app
 
@@ -53,7 +53,7 @@ RUN bun run build || echo "next build exited non-zero - verifying build output b
 # Uses slim image for smaller footprint (~45MB vs ~520MB)
 # ----------------------------
 # oven/bun:1-slim, pinned by digest like the build stages.
-FROM oven/bun:1.4.5-slim@sha256:b780593f3e10918cbdaec3d5a08d52224b9198069a65eb47812085c2ec007643 AS runner
+FROM oven/bun:1.5.0-slim@sha256:87bb0c95059d336a4f0eeb75385e4035a6027e7323ac0d91587c2fa83e44123d AS runner
 
 # Metadata
 LABEL maintainer="GAIK Project"
