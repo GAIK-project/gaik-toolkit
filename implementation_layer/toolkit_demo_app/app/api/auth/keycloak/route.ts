@@ -2,13 +2,16 @@ import { NextResponse, type NextRequest } from "next/server";
 import { mustAskPassword } from "@/lib/ask-password";
 import {
   ATTEMPT_MAX_AGE_S,
+  UNREACHABLE,
   attemptCookie,
+  keycloakAnswers,
   keycloakPrompt,
   keycloakSettings,
   keycloakSignInUrl,
   newSignInAttempt,
   writeAttempt,
 } from "@/lib/keycloak";
+import { logSignInProblem } from "@/lib/sign-in-errors";
 
 /**
  * GET /api/auth/keycloak: on to Keycloak's sign-in page, or with ?create=1 to its
@@ -17,11 +20,14 @@ import {
  */
 export async function GET(request: NextRequest) {
   const settings = keycloakSettings();
-  if (!settings)
+  const answers = settings && (await keycloakAnswers(settings));
+  if (!settings || !answers) {
+    logSignInProblem(settings ? UNREACHABLE : "not_configured");
     return new NextResponse(null, {
       status: 303,
       headers: { ...NO_STORE, Location: "/sign-in?problem=unavailable" },
     });
+  }
 
   const prompt = keycloakPrompt(
     request.nextUrl.searchParams.get("create"),

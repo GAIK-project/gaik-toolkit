@@ -5,6 +5,7 @@ import { accountStore } from "@/lib/accounts/store";
 import { clearAskPassword, markAskPassword } from "@/lib/ask-password";
 import {
   SignInError,
+  UNREACHABLE,
   attemptCookie,
   keycloakSettings,
   keycloakUser,
@@ -43,6 +44,7 @@ export async function GET(request: NextRequest) {
     const reason =
       error instanceof SignInError ? error.code : (error as Error)?.name;
     logSignInProblem(reason);
+    if (reason === UNREACHABLE) return to("/sign-in?problem=unavailable");
     if (reason !== "unconfirmed") return to("/sign-in?problem=failed");
     await markAskPassword();
     return to("/sign-in?problem=unconfirmed");

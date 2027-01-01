@@ -2,7 +2,9 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { SignJWT, exportJWK, generateKeyPair } from "jose";
 import {
+  UNREACHABLE,
   attemptCookie,
+  keycloakAnswers,
   keycloakPrompt,
   keycloakSettings,
   keycloakSignInUrl,
@@ -186,4 +188,33 @@ test("any other token is refused", async () => {
   await expect(keycloakUser(settings, attempt, "c")).rejects.toThrow(
     "token_400",
   );
+});
+
+test("a Keycloak that does not answer is told apart from a refusal", async () => {
+  answer = () => new Response("", { status: 503 });
+  await expect(keycloakUser(settings, attempt, "c")).rejects.toThrow(
+    UNREACHABLE,
+  );
+  const down = { ...settings, realmUrl: "http://localhost:1/realms/gaik" };
+  await expect(keycloakUser(down, attempt, "c")).rejects.toThrow(UNREACHABLE);
+  expect(await keycloakAnswers(down)).toBe(false);
+  answer = () => new Response("{}");
+  expect(await keycloakAnswers(settings)).toBe(true);
+});
+
+test("keys that cannot be fetched are an outage too", async () => {
+  const token = await sign();
+  const half = Bun.serve({
+    port: 0,
+    fetch: (request) => {
+      if (!request.url.endsWith("/certs"))
+        queueMicrotask(() => void half.stop());
+      return Response.json({ id_token: token });
+    },
+  });
+  const own = {
+    ...settings,
+    realmUrl: `http://localhost:${half.port}/realms/gaik`,
+  };
+  await expect(keycloakUser(own, attempt, "c")).rejects.toThrow(UNREACHABLE);
 });

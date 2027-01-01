@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { type JWTPayload, createRemoteJWKSet, jwtVerify } from "jose";
+import { type JWTPayload, createRemoteJWKSet, errors, jwtVerify } from "jose";
 import type { KeycloakUser } from "@/lib/accounts/store";
 
 // Sign-in with the GAIK account, on GAIK's own Keycloak: the authorization code
@@ -146,6 +146,25 @@ export class SignInError extends Error {
   }
 }
 
+/** The code of a sign-in that failed because Keycloak did not answer. */
+export const UNREACHABLE = "keycloak_unreachable";
+
+/** Whether Keycloak answers, asked before the browser is sent there. */
+export async function keycloakAnswers(
+  settings: KeycloakSettings,
+): Promise<boolean> {
+  try {
+    const response = await fetch(settings.realmUrl, {
+      redirect: "error",
+      signal: AbortSignal.timeout(5_000),
+    });
+    await response.body?.cancel();
+    return response.ok;
+  } catch {
+    return false;
+  }
+}
+
 /** The user in a checked ID token. Without a confirmed address there is none. */
 export function userOf(claims: JWTPayload): KeycloakUser {
   const { sub, email, email_verified: confirmed, name } = claims;
@@ -180,7 +199,10 @@ export async function keycloakUser(
     }),
     redirect: "error",
     signal: AbortSignal.timeout(10_000),
+  }).catch(() => {
+    throw new SignInError(UNREACHABLE);
   });
+  if (response.status >= 500) throw new SignInError(UNREACHABLE);
   if (!response.ok) throw new SignInError(`token_${response.status}`);
   const { id_token: idToken } = (await response.json()) as {
     id_token?: unknown;
@@ -195,6 +217,14 @@ export async function keycloakUser(
     audience: settings.clientId,
     algorithms: ["RS256", "PS256", "ES256"],
     requiredClaims: ["exp", "iat", "sub"],
+  }).catch((error: unknown) => {
+    // Anything but a verdict on the token: the keys could not be fetched.
+    if (
+      error instanceof errors.JWKSTimeout ||
+      !(error instanceof errors.JOSEError)
+    )
+      throw new SignInError(UNREACHABLE);
+    throw error;
   });
   if (payload.nonce !== attempt.nonce) throw new SignInError("wrong_nonce");
   if (payload.azp !== undefined && payload.azp !== settings.clientId)
