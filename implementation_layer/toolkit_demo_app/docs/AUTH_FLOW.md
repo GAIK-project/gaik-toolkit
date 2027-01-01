@@ -83,7 +83,8 @@ provider. What that means:
 1. **Keycloak:** a confidential client `gaik-demo` with the standard flow (the
    wizard's `deploy/keycloak/deploy.sh add-client` makes it; its README says how). Its
    redirect address is Supabase's, `https://<project-ref>.supabase.co/auth/v1/callback`,
-   and its post-logout redirect address is the demo's, `https://<demo>/*`. Turn on
+   and its post-logout redirect address is the demo's, `https://<demo>/*`. Do not
+   require PKCE of it: Supabase's Keycloak provider does not send it. Turn on
    e-mail verification in the realm before anyone signs in: Supabase links
    accounts by a confirmed address. For a sign-in with an unconfirmed address it
    makes a separate account without an address, and the user keeps landing in
