@@ -44,7 +44,8 @@ its hash. A session ends at sign-out, after 8 hours without use and 12 hours in 
 as in GAIK's realm. An open `/access-pending` page reloads itself and so counts as
 use: there only the 12 hours apply. An approval, a rejection or a changed grant
 reaches an open session at its next request. While the database does not answer,
-nobody is signed in: the pages stay open to read and runs are refused.
+nobody is signed in: the pages stay open to read and runs are refused. A session
+signed out of during such an outage ends by its time limits.
 
 **Signing out** ends the Keycloak session as well. Keycloak asks the user to
 confirm it. The next sign-in in the same browser asks for the password, so a user
