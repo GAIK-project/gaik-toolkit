@@ -80,7 +80,8 @@ provider. What that means:
 
 ### Setting it up
 
-1. **Keycloak:** a confidential client `gaik-demo` with the standard flow. Its
+1. **Keycloak:** a confidential client `gaik-demo` with the standard flow (the
+   wizard's `deploy/keycloak/deploy.sh add-client` makes it; its README says how). Its
    redirect address is Supabase's, `https://<project-ref>.supabase.co/auth/v1/callback`,
    and its post-logout redirect address is the demo's, `https://<demo>/*`. Turn on
    e-mail verification in the realm before anyone signs in: Supabase links
