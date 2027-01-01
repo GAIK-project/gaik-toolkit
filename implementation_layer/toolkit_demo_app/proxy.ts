@@ -40,14 +40,12 @@ import {
 import { backendTarget, isApiPath } from "@/lib/backend-target";
 import { routedPath } from "@/lib/request-path";
 import { clientIp } from "@/lib/client-ip";
-import { limitIdleSession } from "@/lib/session-limits";
 import { checkRequestLimits } from "@/lib/rate-limit";
 import {
   type AccessState,
   getAccessState,
-  updateSession,
-  withSessionCookies,
-} from "@/lib/supabase/proxy";
+  pageResponse,
+} from "@/lib/accounts/proxy";
 import { takeTrialRun } from "@/lib/trial";
 import { hasNoWizardLimit, wizardMessageRefusal } from "@/lib/wizard-limit";
 import {
@@ -91,19 +89,9 @@ function tooLarge(limit: BodyLimit): NextResponse {
 // request, so the renderer stamps Next's own scripts with the nonce, and on the
 // response (lib/csp.ts). Kept apart from the routing below.
 export default async function proxy(request: NextRequest) {
-  if (!isPagePath(request.nextUrl.pathname)) return withSession(request);
+  if (!isPagePath(request.nextUrl.pathname)) return route(request);
   const csp = attachCsp(request);
-  return setCsp(await withSession(request), csp);
-}
-
-// Every route that reads the session is behind this, the Next.js ones as well.
-// Analytics requests are no use of the demo: an open page sends them by itself.
-async function withSession(request: NextRequest): Promise<NextResponse> {
-  if (isAnalyticsPath(request.nextUrl.pathname)) return route(request);
-  const finish = limitIdleSession(request);
-  const response = await route(request);
-  finish(response);
-  return response;
+  return setCsp(await route(request), csp);
 }
 
 async function route(request: NextRequest): Promise<NextResponse> {
@@ -115,8 +103,8 @@ async function route(request: NextRequest): Promise<NextResponse> {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
 
   // Analytics requests go on to PostHog (lib/analytics-path.ts). Hand them on
-  // without this site's cookies, and before the session is read or refreshed:
-  // nothing here needs it, and a refresh would put new tokens in the request.
+  // without this site's cookies, and before the session is read: an open page
+  // sends them by itself, which is no use of the demo.
   if (isAnalyticsPath(pathname)) {
     const headers = new Headers(request.headers);
     headers.delete("cookie");
@@ -136,12 +124,9 @@ async function route(request: NextRequest): Promise<NextResponse> {
     if (closed) return closed;
   }
 
-  // Read at most once per request, by the API gates. Reading it can refresh the
-  // session, and every response below carries the new cookies.
+  // Read at most once per request, by the API gates.
   let access: AccessState | undefined;
   const accessState = async () => (access ??= await getAccessState(request));
-  const reply = (response: NextResponse) =>
-    withSessionCookies(response, access);
 
   // Proxy API requests to backend (except Next.js API routes)
   const isNextApiRoute =
@@ -165,11 +150,9 @@ async function route(request: NextRequest): Promise<NextResponse> {
         "[rate-limit]",
       );
       if (limited) {
-        return reply(
-          NextResponse.json(
-            { error: limited.error },
-            { status: limited.status, headers: limited.headers },
-          ),
+        return NextResponse.json(
+          { error: limited.error },
+          { status: limited.status, headers: limited.headers },
         );
       }
     }
@@ -183,7 +166,7 @@ async function route(request: NextRequest): Promise<NextResponse> {
       declaresMoreThan(request, bodyLimit.maxBytes)
     ) {
       await request.body?.cancel().catch(() => {});
-      return reply(tooLarge(bodyLimit));
+      return tooLarge(bodyLimit);
     }
 
     // The first Solution Wizard has a gate of its own on top of the one below,
@@ -195,11 +178,9 @@ async function route(request: NextRequest): Promise<NextResponse> {
         console.warn(
           `[wizard-gate] ${refusal.status} ${request.method} ${pathname}`,
         );
-        return reply(
-          NextResponse.json(
-            { error: refusal.error },
-            { status: refusal.status },
-          ),
+        return NextResponse.json(
+          { error: refusal.error },
+          { status: refusal.status },
         );
       }
     }
@@ -211,11 +192,9 @@ async function route(request: NextRequest): Promise<NextResponse> {
       console.warn(
         `[api-gate] 401 ${request.method} ${pathname} loggedIn=false`,
       );
-      return reply(
-        NextResponse.json(
-          { error: "Sign in to use this feature." },
-          { status: 401 },
-        ),
+      return NextResponse.json(
+        { error: "Sign in to use this feature." },
+        { status: 401 },
       );
     }
 
@@ -256,11 +235,9 @@ async function route(request: NextRequest): Promise<NextResponse> {
         console.warn(
           `[api-gate] ${refusal.status} ${request.method} ${pathname} loggedIn=${state.loggedIn} approved=${state.approved} pending=${state.pending}`,
         );
-        return reply(
-          NextResponse.json(
-            { error: refusal.error },
-            { status: refusal.status },
-          ),
+        return NextResponse.json(
+          { error: refusal.error },
+          { status: refusal.status },
         );
       }
     }
@@ -272,11 +249,9 @@ async function route(request: NextRequest): Promise<NextResponse> {
       : null;
     const ownWizardKey = wizardOwnKey(rawOwnKey);
     if (rawOwnKey?.trim() && !ownWizardKey) {
-      return reply(
-        NextResponse.json(
-          { error: "That is not an Anthropic API key." },
-          { status: 400 },
-        ),
+      return NextResponse.json(
+        { error: "That is not an Anthropic API key." },
+        { status: 400 },
       );
     }
 
@@ -296,11 +271,9 @@ async function route(request: NextRequest): Promise<NextResponse> {
           : null;
       if (refusal) {
         console.warn(`[wizard-limit] ${refusal.status}`);
-        return reply(
-          NextResponse.json(
-            { error: refusal.error },
-            { status: refusal.status },
-          ),
+        return NextResponse.json(
+          { error: refusal.error },
+          { status: refusal.status },
         );
       }
     }
@@ -312,7 +285,7 @@ async function route(request: NextRequest): Promise<NextResponse> {
       request.nextUrl.search,
     );
     if (!targetUrl) {
-      return reply(NextResponse.json({ error: "Not found" }, { status: 404 }));
+      return NextResponse.json({ error: "Not found" }, { status: 404 });
     }
 
     const headers = new Headers();
@@ -321,11 +294,9 @@ async function route(request: NextRequest): Promise<NextResponse> {
     const modelSettings = request.headers.get(MODEL_SETTINGS_HEADER);
     if (modelSettings) {
       if (!supportsModelSettings(pathname, request.method)) {
-        return reply(
-          NextResponse.json(
-            { error: "This demo uses server model settings." },
-            { status: 400 },
-          ),
+        return NextResponse.json(
+          { error: "This demo uses server model settings." },
+          { status: 400 },
         );
       }
       try {
@@ -334,11 +305,9 @@ async function route(request: NextRequest): Promise<NextResponse> {
           encodeModelSettings(parseModelSettingsHeader(modelSettings)),
         );
       } catch {
-        return reply(
-          NextResponse.json(
-            { error: "Invalid model settings." },
-            { status: 400 },
-          ),
+        return NextResponse.json(
+          { error: "Invalid model settings." },
+          { status: 400 },
         );
       }
     }
@@ -410,7 +379,7 @@ async function route(request: NextRequest): Promise<NextResponse> {
       let body: ArrayBuffer | null = null;
       if (hasBody(request.method)) {
         body = await readBodyWithin(request, bodyLimit.maxBytes);
-        if (body === null) return reply(tooLarge(bodyLimit));
+        if (body === null) return tooLarge(bodyLimit);
         headers.set("content-length", body.byteLength.toString());
       }
 
@@ -446,28 +415,24 @@ async function route(request: NextRequest): Promise<NextResponse> {
                 (usd) => void recordWizardCost(userId, usd),
               )
             : response.body;
-        return reply(
-          new NextResponse(stream, {
-            status: response.status,
-            statusText: response.statusText,
-            headers: {
-              "Content-Type": "text/event-stream",
-              "Cache-Control": modelSettings
-                ? "no-store, no-transform"
-                : "no-cache, no-transform",
-              "X-Accel-Buffering": "no",
-            },
-          }),
-        );
-      }
-
-      return reply(
-        new NextResponse(response.body, {
+        return new NextResponse(stream, {
           status: response.status,
           statusText: response.statusText,
-          headers: new Headers(response.headers),
-        }),
-      );
+          headers: {
+            "Content-Type": "text/event-stream",
+            "Cache-Control": modelSettings
+              ? "no-store, no-transform"
+              : "no-cache, no-transform",
+            "X-Accel-Buffering": "no",
+          },
+        });
+      }
+
+      return new NextResponse(response.body, {
+        status: response.status,
+        statusText: response.statusText,
+        headers: new Headers(response.headers),
+      });
     } catch (error) {
       if (error instanceof BackendTimeout) {
         // The API may still finish the run; the page is told to stop waiting.
@@ -478,29 +443,24 @@ async function route(request: NextRequest): Promise<NextResponse> {
           headers.get(SERVER_MODEL_HEADER),
           error.waitedMs,
         );
-        return reply(
-          NextResponse.json(
-            { error: message, detail: message },
-            { status: 504 },
-          ),
+        return NextResponse.json(
+          { error: message, detail: message },
+          { status: 504 },
         );
       }
       // The reason names the backend's address; it goes to the log, not the page.
       const id = crypto.randomUUID().slice(0, 12);
       console.error(`[proxy] error id ${id}: backend request failed:`, error);
-      return reply(
-        NextResponse.json(
-          {
-            error: `The demo API did not answer (error id ${id}). Try again in a moment.`,
-          },
-          { status: 502 },
-        ),
+      return NextResponse.json(
+        {
+          error: `The demo API did not answer (error id ${id}). Try again in a moment.`,
+        },
+        { status: 502 },
       );
     }
   }
 
-  // Handle Supabase session for all non-API routes.
-  const response = await updateSession(request);
+  const response = await pageResponse(request);
   response.headers.set("x-current-path", rawPath);
   return response;
 }

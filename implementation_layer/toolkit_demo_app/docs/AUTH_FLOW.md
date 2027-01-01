@@ -13,98 +13,91 @@ The demo uses a two-step access model:
 
 Anyone can browse the pages; running a demo needs an account.
 
-## User Registration Flow
+## Sign-in with the GAIK account
 
-1. User visits `/sign-up` and provides:
-   - Email address (required)
-   - Password (required, min 6 characters)
-   - Full name (required)
-   - Company (optional)
-   - Use case description (optional)
+Users sign in on GAIK's own Keycloak, with the account the Solution Wizard uses.
+Keycloak has the passwords and confirms the e-mail addresses. The demo keeps the
+rest in its own Postgres database: accounts, approvals, sign-in sessions and
+feedback (`lib/accounts`).
 
-2. On submit:
-   - A Supabase auth user is created
-   - An `access_requests` record is created with status `pending`
-   - User is redirected to `/access-pending`
+1. `/sign-in` and `/sign-up` lead to `/api/auth/keycloak`, which sends the browser
+   to Keycloak's sign-in page or its page for a new account (the authorization
+   code flow with PKCE, `lib/keycloak.ts`).
+2. Keycloak sends the browser back to `/api/auth/callback` with a one-time code.
+   The server trades it for the ID token and checks the token's signature, issuer,
+   audience, time and nonce. An account whose address is not confirmed is not let
+   in.
+3. The server finds the user's account (`accountFor` in `lib/accounts/store.ts`):
+   - the one tied to this Keycloak user; or
+   - one brought from an earlier sign-in service with the same address, which is
+     tied to this Keycloak user now; or
+   - a new one, with the status `pending`.
+4. The browser gets a session cookie and goes to the demo, or to
+   `/access-pending` when the account waits and the trial is off or over. A
+   rejected account gets no session, and the sign-in page says so.
 
-3. `/access-pending` says the request is under review and, with the trial on,
-   that they can start testing at once (see "Trial allowance" below)
+An approval in the demo does not open the Solution Wizard: that is a group in
+Keycloak.
 
-## Sign In Flow
+**Sessions.** The cookie `gaik-session` holds a random token, and the database only
+its hash. A session ends at sign-out, after 8 hours without use and 12 hours in all,
+as in GAIK's realm. An open `/access-pending` page reloads itself and so counts as
+use: there only the 12 hours apply. An approval, a rejection or a changed grant
+reaches an open session at its next request. While the database does not answer,
+nobody is signed in: the pages stay open to read and runs are refused.
 
-1. User visits `/sign-in` and enters credentials
+**Signing out** ends the Keycloak session as well. Keycloak asks the user to
+confirm it. The next sign-in in the same browser asks for the password, so a user
+who leaves that question unanswered does not leave the demo open to the next
+person at the computer (`lib/ask-password.ts`). Keycloak then shows the earlier
+user's address: the button beside it (Restart login) signs that user out and lets
+another one in.
 
-2. On successful authentication:
-   - If access status is `approved`: redirect to `/` (home)
-   - If access status is `pending`: redirect to `/` when the trial is on and the
-     e-mail address is confirmed, otherwise to `/access-pending`
-   - If access status is `rejected`: sign out and show error
-
-3. A failed sign-in says why when it is not a wrong password
-   (`lib/sign-in-errors.ts`): an unconfirmed address, an expired or disabled
-   account (Supabase `user_banned`), too many attempts, or the sign-in service
-   not answering. Each failure is logged as
-   `[auth] sign-in failed: <code> (<status>) for ga***@example.com`, with the
-   address masked.
-
-## Sign-in with the GAIK account (Keycloak)
-
-With `KEYCLOAK_REALM_URL` set, users sign in on GAIK's own Keycloak, with the
-account the Solution Wizard uses, and the demo's own password form is gone.
-Without it everything works as described above. The code is in
-`lib/keycloak.ts`, `app/api/auth/keycloak` and `app/api/auth/callback`.
-
-Supabase stays the demo's account store and takes Keycloak as a sign-in
-provider. What that means:
-
-- **Accounts are kept.** Supabase links a Keycloak sign-in to the account with
-  the same confirmed e-mail address, so the user id, the approval, the wizard
-  grant, the report counts and the feedback stay as they were.
-- **A new account** is made on Keycloak's page. Its first sign-in makes a
-  `pending` access request here, and the trial and the approval in `/admin` work
-  as before. An approval in the demo does not open the Solution Wizard: that is a
-  group in Keycloak.
-- **Only a session that began with Keycloak counts.** A session from before the
-  change, or one made with the old password straight against Supabase, is treated
-  as signed out (`sessionCounts`).
-- **A sign-in ends** after 8 hours without use and 12 hours in all, as in GAIK's
-  realm (`lib/session-limits.ts`, `sessionCounts`). Supabase's own sessions do not
-  end by default. An open `/access-pending` page reloads itself and so counts as
-  use: there only the 12 hours apply.
-- **Signing out** ends the Keycloak session as well. Keycloak asks the user to
-  confirm it. The next sign-in in the same browser asks for the password, so a
-  user who leaves that question unanswered does not leave the demo open to the
-  next person at the computer (`lib/ask-password.ts`). Keycloak then shows the earlier
-  user's address: the button beside it (Restart login) signs that user out and
-  lets another one in.
+A sign-in that came to nothing is logged as
+`[auth] GAIK account sign-in failed: <code>`, without the address.
 
 ### Setting it up
 
-1. **Keycloak:** a confidential client `gaik-demo` with the standard flow (the
-   wizard's `deploy/keycloak/deploy.sh add-client` makes it; its README says how). Its
-   redirect address is Supabase's, `https://<project-ref>.supabase.co/auth/v1/callback`,
-   and its post-logout redirect address is the demo's, `https://<demo>/*`. Do not
-   require PKCE of it: Supabase's Keycloak provider does not send it. Turn on
-   e-mail verification in the realm before anyone signs in: Supabase links
-   accounts by a confirmed address. For a sign-in with an unconfirmed address it
-   makes a separate account without an address, and the user keeps landing in
-   that one after confirming. The sign-in page then says the account has no
-   confirmed address: delete that account in Supabase, and the next sign-in finds
-   the right one.
-2. **Supabase,** Authentication > Providers > Keycloak: the client id, its secret
-   and the realm's address. Under URL Configuration add
-   `https://<demo>/api/auth/callback` to the redirect addresses.
-3. **Accounts:** make the existing users' Keycloak accounts with the same
-   addresses, and let each user set a password from the link they get.
-4. **The demo:** set `DEMO_PUBLIC_URL`, `KEYCLOAK_CLIENT_ID` when it is not
-   `gaik-demo`, and `KEYCLOAK_REALM_URL` last. Sign in with an old account and
-   check that it is still approved.
-5. Once the change is accepted, turn off password sign-in in Supabase.
+1. **Keycloak:** a confidential client `gaik-demo` with the standard flow and PKCE
+   (S256) required. The wizard's `deploy/keycloak/deploy.sh add-client` makes it; its
+   README says how. Its redirect address is `https://<demo>/api/auth/callback` and its
+   post-logout redirect address `https://<demo>/sign-in`. Turn on e-mail
+   verification in the realm.
+2. **The database:** one of its own, with a role of its own. Do not use the API's
+   `DATABASE_URL`: the Postgres agent runs model-written SQL there.
 
-**Going back:** remove `KEYCLOAK_REALM_URL`. The old passwords work again until
-step 5 is done, so do that last. Two kinds of account have no old password and
-need a password reset: those made on Keycloak's page, and those whose address
-was not confirmed in Supabase before their first Keycloak sign-in.
+   ```sql
+   create role gaik_demo_accounts login password '<a long random password>';
+   create database gaik_demo_accounts owner gaik_demo_accounts;
+   revoke connect on database gaik_demo_accounts from public;
+   ```
+
+   Then make the tables: `ACCOUNTS_DATABASE_URL=... bun scripts/accounts-db.ts`.
+   Include the database in your backups: it is the only place the approvals are.
+3. **The demo:** set `ACCOUNTS_DATABASE_URL`, `KEYCLOAK_REALM_URL`,
+   `KEYCLOAK_CLIENT_SECRET`, `DEMO_PUBLIC_URL` and, when it is not `gaik-demo`,
+   `KEYCLOAK_CLIENT_ID`. Without them the pages are open to read and nobody can
+   sign in.
+
+### Bringing accounts from an earlier sign-in service
+
+`scripts/import-accounts.ts` takes an export of the old accounts and feedback and a
+list of the addresses to bring. User ids, approvals, grants, report counts and
+feedback stay as they were. It runs in one transaction, reads every row back and
+compares it, and without `--write` takes everything back:
+
+```bash
+ACCOUNTS_DATABASE_URL=... bun scripts/import-accounts.ts export.json addresses.txt
+ACCOUNTS_DATABASE_URL=... bun scripts/import-accounts.ts export.json addresses.txt --write
+```
+
+Bring the accounts before the demo opens: an address that has an account here
+already is refused. Make the users' Keycloak accounts with the same addresses, and
+let each user set a password from the link they get. Both files hold personal data:
+keep them out of the repository and delete them when the move is accepted.
+
+**Going back** means the earlier version of the demo with its earlier settings. What
+happened here since the move, such as new accounts and approvals, stays here.
 
 ## Running demos
 
@@ -127,19 +120,11 @@ A pending user can run demos at once, counted in Upstash Redis on the server
 | `TRIAL_HOURS` | 72 | Hours after sign-up the trial lasts; `0` keeps it until approval |
 
 Pending users get the open models only (`lib/model-tier.ts`), whatever their
-address: sign-up does not confirm it. A demo page tells them they are on trial
+address. A demo page tells them they are on trial
 access, how many runs a day they have and for how long. After `TRIAL_HOURS` a
 pending account's runs are refused with "Your trial has ended. Running demos
 opens when your account is approved." and the page shows view only until an
-admin approves it. The time counts from the Supabase account's `created_at`.
-
-### Temporary accounts
-
-Workshop accounts carry `temp_account` and `temp_expires_at` in
-`app_metadata`. A pg_cron job runs `public.expire_temp_accounts()` every 15
-minutes: an expired account is banned and its request set to `rejected`. Its
-next sign-in says the account has expired. To reopen one, clear
-`banned_until`, move `temp_expires_at` and set the request back to `approved`.
+admin approves it. The time counts from the account's `created_at`.
 
 ## Admin Dashboard
 
@@ -205,9 +190,12 @@ only, never the relay's reply.
 
 ```bash
 # Required for auth
-NEXT_PUBLIC_SUPABASE_URL=your-project-url
-NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=your-anon-key
-SUPABASE_SECRET_KEY=your-service-role-key
+ACCOUNTS_DATABASE_URL=postgres://gaik_demo_accounts:<password>@<host>:5432/gaik_demo_accounts
+KEYCLOAK_REALM_URL=https://<keycloak>/realms/gaik
+KEYCLOAK_CLIENT_SECRET=the-clients-secret
+DEMO_PUBLIC_URL=https://<demo>
+# Optional, default gaik-demo
+# KEYCLOAK_CLIENT_ID=gaik-demo
 
 # Admin dashboard
 ADMIN_PASSWORD=your-secure-password
@@ -222,40 +210,18 @@ ADMIN_SESSION_SECRET=a-long-random-string
 BYPASS_AUTH=true
 ```
 
-## Database access rules
+## Database
 
-A signed-in user reads only their own `access_requests` row and cannot write the
-table: the approval status, `wizard_access`, the report counters and the report
-cap are written only by the server with `SUPABASE_SECRET_KEY`. The rules are in
-`supabase/access_requests_rules.sql`; run it in the Supabase SQL editor of the
-demo project (it is safe to run again). Then check them with a test account
-made for this, pending and not an administrator:
+`lib/accounts/schema.sql` has the tables. Only the server reads and writes them, and
+every query for a user takes the user's id from the session, never from the request.
+
+The tests of the queries need a Postgres made for them, whose tables they empty;
+without one they are skipped. CI runs them.
 
 ```bash
-NEXT_PUBLIC_SUPABASE_URL=... NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=... \
-ACCESS_CHECK_EMAIL=... ACCESS_CHECK_PASSWORD=... \
-bun scripts/check-access-rules.ts
-```
-
-It tries to change each server-owned field, add a row and delete the row with the
-account's own session, puts back anything that changed, and exits 1 when any
-attempt got through.
-
-## Database Schema
-
-The `access_requests` table stores access request information:
-
-```sql
-create table access_requests (
-  id uuid default gen_random_uuid() primary key,
-  user_id uuid references auth.users(id) not null,
-  email text not null,
-  full_name text not null,
-  company text,
-  use_case text,
-  status text default 'pending' check (status in ('pending', 'approved', 'rejected')),
-  created_at timestamp with time zone default now()
-);
+docker run --rm -d -p 127.0.0.1:5561:5432 -e POSTGRES_PASSWORD=test postgres:17-alpine
+ACCOUNTS_TEST_DATABASE_URL=postgres://postgres:test@127.0.0.1:5561/postgres \
+  bun test lib/accounts
 ```
 
 ## Development Tips

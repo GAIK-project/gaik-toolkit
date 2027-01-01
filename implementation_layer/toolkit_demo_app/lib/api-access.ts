@@ -166,13 +166,6 @@ export const EMAIL_UNCONFIRMED: Refusal = {
   error: "Confirm your e-mail address to run demos.",
 };
 
-/** Whether a Supabase user has confirmed their e-mail address. */
-export function isEmailConfirmed(
-  user: { email_confirmed_at?: string | null } | null | undefined,
-): boolean {
-  return !!user?.email_confirmed_at;
-}
-
 export interface GatedRequest {
   /**
    * Runs on the user's own model key: spends no trial run, but a pending user

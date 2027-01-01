@@ -1,12 +1,8 @@
 import { USER_HEADER } from "@/lib/api-access";
 import { NextRequest, NextResponse } from "next/server";
-import { createClient, createServiceClient } from "@/lib/supabase/server";
-import { getSignedInUser } from "@/lib/supabase/user";
-import {
-  EMAIL_UNCONFIRMED,
-  TRIAL_ENDED,
-  isEmailConfirmed,
-} from "@/lib/api-access";
+import { signedInAccount } from "@/lib/accounts/session";
+import { accountStore } from "@/lib/accounts/store";
+import { TRIAL_ENDED } from "@/lib/api-access";
 import { clientIp } from "@/lib/client-ip";
 import { ADMIN_COOKIE_NAME, MODEL_TIER_HEADER, isModelStaff } from "@/lib/model-tier";
 import { checkRateLimit, rateLimitKey, ratelimit } from "@/lib/rate-limit";
@@ -81,28 +77,22 @@ export async function gateReportWriter(
       staff: isModelStaff(null, request.cookies.get(ADMIN_COOKIE_NAME)?.value, false),
     };
 
-  const supabase = await createClient();
-  const user = await getSignedInUser(supabase);
-  if (!user) {
+  const account = await signedInAccount(request.cookies);
+  if (!account) {
     return NextResponse.json(
       { error: "Sign in to use the Report Writer." },
       { status: 401 },
     );
   }
 
-  const { data: row } = await supabase
-    .from("access_requests")
-    .select("status, reports_count, report_limit_override")
-    .eq("user_id", user.id)
-    .single();
   const trialReports = trialEnabled() ? getTrialLimits().reports : 0;
-  const denial = accessDenial(row as AccessRow | null, maxReports, trialReports);
+  const denial = accessDenial(account, maxReports, trialReports);
   if (denial) return NextResponse.json(denial, { status: 403 });
   // The rate limit comes before the trial run, so a refused request spends
   // none. While the configured Redis does not answer, it refuses (503).
   const limited = await checkRateLimit(
     ratelimit,
-    rateLimitKey(user.id, clientIp(request.headers)),
+    rateLimitKey(account.user_id, clientIp(request.headers)),
     "Liian monta pyyntöä. Yritä hetken päästä uudelleen.",
     "[report-writer]",
   );
@@ -114,53 +104,32 @@ export async function gateReportWriter(
   }
 
   // A pending user's stages also count against the daily trial allowance.
-  if (row?.status === "pending") {
-    if (!isEmailConfirmed(user))
-      return NextResponse.json(
-        { error: EMAIL_UNCONFIRMED.error },
-        { status: EMAIL_UNCONFIRMED.status },
-      );
-    if (!withinTrialWindow(user.created_at))
+  if (account.status === "pending") {
+    if (!withinTrialWindow(account.created_at.toISOString()))
       return NextResponse.json(
         { error: TRIAL_ENDED.error },
         { status: TRIAL_ENDED.status },
       );
-    const trial = await takeTrialRun(user.id);
+    const trial = await takeTrialRun(account.user_id);
     if (!trial.ok)
       return NextResponse.json({ error: trial.error }, { status: trial.status });
   }
 
   const staff = isModelStaff(
-    user.email?.toLowerCase() ?? null,
+    account.email.toLowerCase(),
     request.cookies.get(ADMIN_COOKIE_NAME)?.value,
-    row?.status === "approved",
+    account.status === "approved",
   );
-  return { userId: user.id, staff };
+  return { userId: account.user_id, staff };
 }
 
-/** Add a run's report count and tokens to the user's access_requests row. */
+/** Add a run's report count and tokens to the user's account. */
 export async function recordReportUsage(
   userId: string,
   reports: number,
   tokens: number,
 ): Promise<void> {
-  const svc = createServiceClient();
-  const { data: cur, error: readError } = await svc
-    .from("access_requests")
-    .select("reports_count, report_tokens_used")
-    .eq("user_id", userId)
-    .single();
-  if (readError) throw new Error(`Reading usage failed: ${readError.message}`);
-  const { error } = await svc
-    .from("access_requests")
-    .update({
-      reports_count: ((cur?.reports_count as number) ?? 0) + reports,
-      report_tokens_used:
-        ((cur?.report_tokens_used as number) ?? 0) + tokens,
-      last_report_at: new Date().toISOString(),
-    })
-    .eq("user_id", userId);
-  if (error) throw new Error(`Recording usage failed: ${error.message}`);
+  await accountStore().addReports(userId, reports, tokens);
 }
 
 /** Sent only by these route handlers; the generic proxy never forwards it. */

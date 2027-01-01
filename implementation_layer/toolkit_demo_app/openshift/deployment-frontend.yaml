@@ -46,11 +46,17 @@ spec:
                   key: ADMIN_PASSWORD
             # The /solution-wizard page is open and links to WIZARD_V2_URL (set
             # with `oc set env`, read at run time).
-            - name: SUPABASE_SECRET_KEY
+            # With KEYCLOAK_REALM_URL and DEMO_PUBLIC_URL (`oc set env`).
+            - name: ACCOUNTS_DATABASE_URL
               valueFrom:
                 secretKeyRef:
-                  name: gaik-demo-supabase
-                  key: SUPABASE_SECRET_KEY
+                  name: gaik-demo-accounts
+                  key: ACCOUNTS_DATABASE_URL
+            - name: KEYCLOAK_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: gaik-demo-accounts
+                  key: KEYCLOAK_CLIENT_SECRET
             - name: UPSTASH_REDIS_REST_URL
               valueFrom:
                 secretKeyRef:

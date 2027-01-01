@@ -51,7 +51,7 @@ export function getTrialLimits(): TrialLimits {
 }
 
 /**
- * Whether an account that signed up at `signedUpAt` (Supabase's `created_at`) is
+ * Whether an account that signed up at `signedUpAt` (the account's `created_at`) is
  * still within the trial's hours. An unknown sign-up time counts as outside.
  */
 export function withinTrialWindow(

@@ -1,10 +1,10 @@
 import { NextResponse } from "next/server";
-import { createServiceClient } from "@/lib/supabase/server";
+import { type AccountRow, accountStore } from "@/lib/accounts/store";
 import { isAdminAuthenticated } from "@/lib/admin/session";
 import { readWizardUse } from "@/lib/wizard-usage";
 
 /**
- * GET /api/admin/requests - Get all access requests (admin only)
+ * GET /api/admin/requests - Get all accounts (admin only)
  *
  * A row that holds the first wizard's grant also carries `wizard_use`: the
  * sessions and messages counted for that user (lib/wizard-usage.ts), or null
@@ -15,26 +15,28 @@ export async function GET() {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const supabase = createServiceClient();
-
-  const { data, error } = await supabase
-    .from("access_requests")
-    .select("*")
-    .order("created_at", { ascending: false });
-
-  if (error) {
-    console.error("Failed to fetch access requests:", error);
+  let rows: AccountRow[];
+  try {
+    rows = await accountStore().allAccounts();
+  } catch (error) {
+    console.error(
+      "Failed to fetch access requests:",
+      error instanceof Error ? error.message : error,
+    );
     return NextResponse.json(
       { error: "Failed to fetch access requests" },
       { status: 500 },
     );
   }
 
-  const rows = data || [];
   const use = await readWizardUse(
-    rows.filter((row) => row.wizard_access === true).map((row) => row.user_id),
+    rows.filter((row) => row.wizard_access).map((row) => row.user_id),
   );
   return NextResponse.json(
-    rows.map((row) => ({ ...row, wizard_use: use?.[row.user_id] ?? null })),
+    rows.map((row) => ({
+      ...row,
+      id: row.user_id,
+      wizard_use: use?.[row.user_id] ?? null,
+    })),
   );
 }

@@ -1,4 +1,3 @@
-import { keycloakEnabled } from "@/lib/keycloak";
 import { getUserAccessStatus } from "@/lib/queries/access";
 import { wizardV2Url } from "@/lib/wizard-v2-url";
 import { connection } from "next/server";
@@ -27,7 +26,6 @@ export default async function SolutionWizardPage() {
     <SolutionWizardNotice
       wizardUrl={wizardV2Url(process.env.WIZARD_V2_URL)}
       account={account}
-      gaikAccount={keycloakEnabled()}
       canRunFirstWizard={canRunFirstWizard}
     />
   );

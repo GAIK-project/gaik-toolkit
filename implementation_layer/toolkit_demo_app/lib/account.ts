@@ -1,5 +1,5 @@
 // What the header's account menu shows about the signed-in user: who they are,
-// which avatar is theirs and what they can run. Kept free of Supabase and Redis
+// which avatar is theirs and what they can run. Kept free of database and Redis
 // imports, so the mapping can be tested on its own.
 
 /**
@@ -53,7 +53,7 @@ export interface AccountSource {
   user: {
     id: string;
     email?: string | null;
-    user_metadata?: { full_name?: unknown } | null;
+    fullName?: string | null;
   } | null;
   isUnlocked: boolean;
   isTrial: boolean;
@@ -77,12 +77,8 @@ export function accountOf(
     };
   const { user } = access;
   if (!user) return null;
-  const fullName = user.user_metadata?.full_name;
   const email = user.email ?? null;
-  const name =
-    typeof fullName === "string" && fullName.trim()
-      ? fullName.trim()
-      : (email ?? "Your account");
+  const name = user.fullName?.trim() || (email ?? "Your account");
   const status: AccountStatus = access.isUnlocked
     ? "full"
     : access.requestStatus === "rejected"

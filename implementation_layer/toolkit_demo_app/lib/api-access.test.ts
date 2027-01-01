@@ -7,7 +7,6 @@ import {
   TRIAL_ENDED,
   accessRefusal,
   handsOutStorageLink,
-  isEmailConfirmed,
   isStateChanging,
   isWizardApiPath,
   needsApprovedUser,
@@ -242,15 +241,6 @@ test("a pending user without a confirmed e-mail address runs neither a trial run
       take,
     ),
   ).toBeNull();
-});
-
-test("an e-mail address counts as confirmed only with a confirmation time", () => {
-  expect(isEmailConfirmed({ email_confirmed_at: "2026-01-01T00:00:00Z" })).toBe(
-    true,
-  );
-  expect(isEmailConfirmed({ email_confirmed_at: null })).toBe(false);
-  expect(isEmailConfirmed({})).toBe(false);
-  expect(isEmailConfirmed(null)).toBe(false);
 });
 
 test("only runs and result downloads name their user", () => {

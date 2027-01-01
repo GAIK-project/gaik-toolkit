@@ -1,7 +1,7 @@
 // PostHog is reached through this site: next.config.ts rewrites the paths below
 // ANALYTICS_PATH to PostHog's hosts, and posthog-js sends there
 // (instrumentation-client.ts). The browser attaches this site's cookies to those
-// requests, and the rewrite would hand them on to PostHog: the Supabase session,
+// requests, and the rewrite would hand them on to PostHog: the demo's session,
 // admin_session and any other. proxy.ts forwards them without the Cookie header.
 
 /** Where posthog-js sends; every rewrite to another host is below it. */

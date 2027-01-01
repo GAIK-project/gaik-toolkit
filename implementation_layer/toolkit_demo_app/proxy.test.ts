@@ -1,25 +1,16 @@
-import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, expect, spyOn, test } from "bun:test";
 import { NextRequest, type NextResponse } from "next/server";
-import {
-  EMAIL_UNCONFIRMED,
-  PENDING_DENIAL,
-  SHARED_DATA_DENIAL,
-} from "./lib/api-access";
+import { PENDING_DENIAL, SHARED_DATA_DENIAL } from "./lib/api-access";
 import { createAdminSessionValue } from "./lib/admin/session";
 
-// A demo run from a page left open past the access token's lifetime: the API
-// gate refreshes the session, and the browser must get the new cookies, or its
-// next run spends the old refresh token again and is refused as signed out.
-// Supabase and the backend are faked with a fetch stub; no module mocks.
+// The accounts are in a store in memory (lib/accounts/store.ts) and the backend
+// is faked with a fetch stub; no module mocks.
 
-const SUPABASE_URL = "https://demo-ref.supabase.co";
-const COOKIE = "sb-demo-ref-auth-token";
+const COOKIE = "gaik-session=live";
 const RUN = "https://demo.test/api/luvata-order/custom/schema";
 
 const KEYS = [
   "BYPASS_AUTH",
-  "NEXT_PUBLIC_SUPABASE_URL",
-  "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY",
   "UPSTASH_REDIS_REST_URL",
   "UPSTASH_REDIS_REST_TOKEN",
 ] as const;
@@ -30,46 +21,12 @@ process.env.BYPASS_AUTH = "";
 delete process.env.UPSTASH_REDIS_REST_URL;
 delete process.env.UPSTASH_REDIS_REST_TOKEN;
 const { default: proxy } = await import("./proxy");
+const { setAccountStore } = await import("./lib/accounts/store");
 
-function jwt(sub: string, exp: number): string {
-  const part = (o: object) =>
-    Buffer.from(JSON.stringify(o)).toString("base64url");
-  return `${part({ alg: "HS256", typ: "JWT" })}.${part({ sub, exp, role: "authenticated" })}.sig`;
-}
+const user = { id: "u1", email: "user@demo.test" };
+// When set, the accounts database does not answer.
+let databaseDown = false;
 
-const user: Record<string, string> = {
-  id: "u1",
-  aud: "authenticated",
-  role: "authenticated",
-};
-
-function session(refreshToken: string, expiresAt: number) {
-  return {
-    access_token: jwt("u1", expiresAt),
-    token_type: "bearer",
-    expires_in: 3600,
-    expires_at: expiresAt,
-    refresh_token: refreshToken,
-    user,
-  };
-}
-
-function sessionCookie(refreshToken: string, expiresAt: number): string {
-  const value = Buffer.from(
-    JSON.stringify(session(refreshToken, expiresAt)),
-  ).toString("base64url");
-  return `${COOKIE}=base64-${value}`;
-}
-
-function refreshTokenIn(response: NextResponse): string | null {
-  const value = response.cookies.get(COOKIE)?.value;
-  if (!value) return null;
-  return JSON.parse(
-    Buffer.from(value.replace(/^base64-/, ""), "base64url").toString(),
-  ).refresh_token;
-}
-
-let refreshes: string[] = [];
 let userReads = 0;
 let backendCalls = 0;
 // What the Redis of the first wizard's daily limit answers, and what it was asked.
@@ -83,35 +40,26 @@ let backendEvents: string | null = null;
 let backendHeaders: Headers | null = null;
 // When set, the backend gives no answer before the runtime's own timeout.
 let backendTimesOut = false;
-// The signed-in user's access_requests row.
+// The signed-in user's account.
 let accessRow = { status: "approved", wizard_access: false };
 
 beforeAll(() => {
-  process.env.NEXT_PUBLIC_SUPABASE_URL = SUPABASE_URL;
-  process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY = "sb_publishable_test";
+  setAccountStore({
+    sessionAccount: async (token: string) => {
+      userReads += 1;
+      if (databaseDown) throw new Error("connect ECONNREFUSED");
+      return token === "live"
+        ? {
+            user_id: user.id,
+            email: user.email,
+            created_at: new Date(),
+            ...accessRow,
+          }
+        : null;
+    },
+  } as never);
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = input instanceof Request ? input.url : String(input);
-    if (url.startsWith(`${SUPABASE_URL}/auth/v1/token`)) {
-      const body = JSON.parse(String(init?.body ?? "{}"));
-      refreshes.push(body.refresh_token);
-      // A refresh token works once (outside Supabase's short reuse window).
-      if (body.refresh_token !== "r1" || refreshes.length > 1)
-        return Response.json(
-          {
-            code: 400,
-            error_code: "refresh_token_already_used",
-            msg: "Invalid Refresh Token: Already Used",
-          },
-          { status: 400 },
-        );
-      return Response.json(session("r2", Math.floor(Date.now() / 1000) + 3600));
-    }
-    if (url.startsWith(`${SUPABASE_URL}/auth/v1/user`)) {
-      userReads += 1;
-      return Response.json(user);
-    }
-    if (url.startsWith(`${SUPABASE_URL}/rest/v1/access_requests`))
-      return Response.json(accessRow);
     if (new URL(url).origin === REDIS_URL) {
       const body = String(init?.body);
       redisBodies.push(body);
@@ -142,6 +90,7 @@ beforeAll(() => {
 });
 
 afterAll(() => {
+  setAccountStore(null);
   globalThis.fetch = realFetch;
   for (const k of KEYS)
     if (saved[k] === undefined) delete process.env[k];
@@ -149,17 +98,16 @@ afterAll(() => {
 });
 
 beforeEach(() => {
-  refreshes = [];
   backendCalls = 0;
   backendHeaders = null;
   backendEvents = null;
   backendTimesOut = false;
   overLimit = [];
-  delete user.email;
+  user.email = "user@demo.test";
+  userReads = 0;
+  databaseDown = false;
   accessRow = { status: "approved", wizard_access: false };
 });
-
-const expired = () => Math.floor(Date.now() / 1000) - 60;
 
 function run(cookie: string) {
   return proxy(new NextRequest(RUN, { method: "POST", headers: { cookie } }));
@@ -172,31 +120,6 @@ test("a POST from a visitor who is not signed in is refused before the backend",
     error: "Sign in to use this feature.",
   });
   expect(backendCalls).toBe(0);
-});
-
-test("a run on an expired session saves the refreshed session", async () => {
-  const first = await run(sessionCookie("r1", expired()));
-  expect(first.status).toBe(200);
-  expect(refreshTokenIn(first)).toBe("r2");
-
-  // The browser sends what it was given: the next run needs no refresh.
-  const cookie = first.cookies
-    .getAll()
-    .map((c) => `${c.name}=${c.value}`)
-    .join("; ");
-  const second = await run(cookie);
-  expect(second.status).toBe(200);
-  expect(refreshes).toEqual(["r1"]);
-  expect(backendCalls).toBe(2);
-});
-
-test("a spent refresh token is refused and the dead session cleared", async () => {
-  await run(sessionCookie("r1", expired()));
-  const again = await run(sessionCookie("r1", expired()));
-  expect(again.status).toBe(401);
-  expect(await again.json()).toEqual({ error: "Sign in to use this feature." });
-  expect(again.cookies.get(COOKIE)?.value).toBe("");
-  expect(backendCalls).toBe(1);
 });
 
 // Analytics requests are rewritten to PostHog (next.config.ts) and carry this
@@ -218,9 +141,49 @@ function forwarded(response: NextResponse): Map<string, string> | null {
   );
 }
 
+test("a session that has ended, or cannot be read, is no session", async () => {
+  const log = spyOn(console, "error").mockImplementation(() => {});
+  try {
+    for (const [cookie, down] of [
+      ["gaik-session=ended", false],
+      ["gaik-session=", false],
+      // A session of the sign-in before this one.
+      ["sb-demo-ref-auth-token=base64-e30", false],
+      [COOKIE, true],
+    ] as const) {
+      databaseDown = down;
+      for (const ownKey of [false, true]) {
+        const response = await post(RUN, { cookie, ownKey });
+        expect(response.status).toBe(401);
+      }
+    }
+  } finally {
+    log.mockRestore();
+  }
+  expect(backendCalls).toBe(0);
+});
+
+test("the sign-in pages send a signed-in user on", async () => {
+  const open = async (path: string, cookie = COOKIE) =>
+    (
+      await proxy(
+        new NextRequest(`https://demo.test${path}`, { headers: { cookie } }),
+      )
+    ).headers.get("location");
+  expect(await open("/sign-in")).toBe("https://demo.test/");
+  accessRow = { status: "pending", wizard_access: false };
+  expect(await open("/sign-up")).toBe("https://demo.test/access-pending");
+  accessRow = { status: "rejected", wizard_access: false };
+  expect(await open("/sign-in")).toBeNull();
+  expect(await open("/sign-in", "")).toBeNull();
+  userReads = 0;
+  expect(await open("/extractor")).toBeNull();
+  expect(userReads).toBe(0);
+});
+
 test("an analytics request goes on without this site's cookies", async () => {
   const cookie = [
-    sessionCookie("r1", expired()),
+    COOKIE,
     "admin_session=signed-admin-value",
     "wizard_access=team-secret",
   ].join("; ");
@@ -242,13 +205,12 @@ test("an analytics request goes on without this site's cookies", async () => {
     expect(headers?.has("cookie")).toBe(false);
     expect(response.cookies.getAll()).toEqual([]);
   }
-  // The expired session was neither refreshed nor read.
-  expect(refreshes).toEqual([]);
+  expect(userReads).toBe(0);
   expect(backendCalls).toBe(0);
 });
 
 test("a page request keeps its cookies for the app", async () => {
-  const cookie = sessionCookie("r1", fresh());
+  const cookie = COOKIE;
   const response = await proxy(
     new NextRequest("https://demo.test/extractor", { headers: { cookie } }),
   );
@@ -257,8 +219,6 @@ test("a page request keeps its cookies for the app", async () => {
 
 // The access rules match the path the backend routes on, so an encoded letter
 // cannot move a request from one rule to another.
-
-const fresh = () => Math.floor(Date.now() / 1000) + 3600;
 
 // A well-formed own-key header, which the proxy re-encodes and forwards.
 const OWN_KEY = JSON.stringify({
@@ -282,7 +242,7 @@ test("a wizard request without the grant is refused before the backend", async (
   const savedSecret = process.env.WIZARD_ACCESS_SECRET;
   process.env.WIZARD_ACCESS_SECRET = "team-key";
   try {
-    const cookie = `${sessionCookie("r1", fresh())}; wizard_access=team-key`;
+    const cookie = `${COOKIE}; wizard_access=team-key`;
     for (const path of ["/api/wizard/start", "/api/%77izard/start"]) {
       const response = await post(`https://demo.test${path}`, { cookie });
       expect(response.status).toBe(403);
@@ -316,7 +276,7 @@ test("a wizard request from a visitor who is not signed in is refused", async ()
 
 test("a granted user's wizard request is forwarded with the user's id", async () => {
   accessRow = { status: "approved", wizard_access: true };
-  const cookie = sessionCookie("r1", fresh());
+  const cookie = COOKIE;
   const start = await proxy(
     new NextRequest("https://demo.test/api/wizard/start", {
       method: "POST",
@@ -340,7 +300,7 @@ test("a granted user's wizard request is forwarded with the user's id", async ()
 test("without Redis a granted user's message is forwarded", async () => {
   accessRow = { status: "approved", wizard_access: true };
   const response = await post("https://demo.test/api/wizard/message/abc", {
-    cookie: sessionCookie("r1", fresh()),
+    cookie: COOKIE,
   });
   expect(response.status).toBe(200);
   expect(backendCalls).toBe(1);
@@ -363,24 +323,22 @@ test("a room on one address: each signed-in user has a limit of their own", asyn
     // One user is over their limit; the next one, on the same address, is not.
     overLimit = [`gaik-demo:user:busy-${run}`];
     user.id = `busy-${run}`;
-    // The access token has expired: the 429 carries the refreshed session.
-    const refused = await ask(sessionCookie("r1", expired()));
+    const refused = await ask(COOKIE);
     expect(refused.status).toBe(429);
-    expect(refreshTokenIn(refused)).toBe("r2");
     expect(backendCalls).toBe(0);
     user.id = `idle-${run}`;
-    expect((await ask(sessionCookie("r1", fresh()))).status).toBe(200);
+    expect((await ask(COOKIE)).status).toBe(200);
     expect(backendCalls).toBe(1);
 
     // Nobody signed in: by address.
     overLimit = [`gaik-demo:${ip}`];
     expect((await ask("")).status).toBe(429);
 
-    // The address's ceiling holds for everyone and asks Supabase nothing.
+    // The address's ceiling holds for everyone and reads no session.
     overLimit = [`gaik-demo:ip:${ip}`];
     user.id = `late-${run}`;
     userReads = 0;
-    expect((await ask(sessionCookie("r1", fresh()))).status).toBe(429);
+    expect((await ask(COOKIE)).status).toBe(429);
     expect(userReads).toBe(0);
     expect(backendCalls).toBe(1);
   } finally {
@@ -390,7 +348,7 @@ test("a room on one address: each signed-in user has a limit of their own", asyn
   }
 });
 
-test("a body that is too large is refused with the refreshed session", async () => {
+test("a body that is too large is refused", async () => {
   process.env.UPSTASH_REDIS_REST_URL = REDIS_URL;
   process.env.UPSTASH_REDIS_REST_TOKEN = "test-token";
   const { id } = user;
@@ -400,14 +358,13 @@ test("a body that is too large is refused with the refreshed session", async () 
       new NextRequest(RUN, {
         method: "POST",
         headers: {
-          cookie: sessionCookie("r1", expired()),
+          cookie: COOKIE,
           "content-length": String(10 * 1024 ** 3),
         },
         body: "x",
       }),
     );
     expect(response.status).toBe(413);
-    expect(refreshTokenIn(response)).toBe("r2");
   } finally {
     user.id = id;
     delete process.env.UPSTASH_REDIS_REST_URL;
@@ -423,7 +380,7 @@ test("a wizard message over the user's day is refused before the backend", async
   // A user of this run's own: the limiter remembers who is over the limit.
   const { id } = user;
   user.id = `limited-${crypto.randomUUID()}`;
-  const cookie = sessionCookie("r1", fresh());
+  const cookie = COOKIE;
   const message = () =>
     post("https://demo.test/api/%77izard/message/abc", { cookie });
   try {
@@ -467,7 +424,7 @@ test("a wizard message on the user's own key is past the day's limit and carries
   const { id } = user;
   user.id = `limited-${crypto.randomUUID()}`;
   messagesUsed = 41;
-  const cookie = sessionCookie("r1", fresh());
+  const cookie = COOKIE;
   const key = `sk-ant-api03-${"a".repeat(40)}`;
   const send = (path: string, ownKey?: string) =>
     proxy(
@@ -510,7 +467,7 @@ test("the admin account is past the day's limit, nobody else", async () => {
   const { id } = user;
   user.id = `limited-${crypto.randomUUID()}`;
   messagesUsed = 41;
-  const cookie = sessionCookie("r1", fresh());
+  const cookie = COOKIE;
   // What the browser claims is not passed on.
   const send = (path: string) =>
     proxy(
@@ -547,7 +504,7 @@ test("a wizard reply's cost is added to its user and the total", async () => {
   messagesUsed = 1;
   backendEvents =
     'event: cost\ndata: {"usd": 0.125}\n\nevent: done\ndata: {}\n\n';
-  const cookie = sessionCookie("r1", fresh());
+  const cookie = COOKIE;
   try {
     redisBodies = [];
     const reply = await post("https://demo.test/api/wizard/message/abc", {
@@ -579,7 +536,7 @@ test("a wizard reply's cost is added to its user and the total", async () => {
 test("the grant alone does not run the wizard for a user who is not approved", async () => {
   accessRow = { status: "rejected", wizard_access: true };
   const response = await post("https://demo.test/api/wizard/start", {
-    cookie: sessionCookie("r1", fresh()),
+    cookie: COOKIE,
   });
   expect(response.status).toBe(403);
   expect(backendCalls).toBe(0);
@@ -589,7 +546,7 @@ test("ending a wizard session spends no trial run", async () => {
   // A granted user still waiting for approval; the trial is off here (no Redis),
   // so a request that needed a trial run would be refused.
   accessRow = { status: "pending", wizard_access: true };
-  const cookie = sessionCookie("r1", fresh());
+  const cookie = COOKIE;
   const end = await proxy(
     new NextRequest("https://demo.test/api/wizard/end/abc", {
       method: "DELETE",
@@ -604,13 +561,13 @@ test("ending a wizard session spends no trial run", async () => {
 
 test("another route does not get the wizard's user header", async () => {
   accessRow = { status: "approved", wizard_access: true };
-  const response = await post(RUN, { cookie: sessionCookie("r1", fresh()) });
+  const response = await post(RUN, { cookie: COOKIE });
   expect(response.status).toBe(200);
   expect(backendHeaders?.has("x-gaik-wizard-user")).toBe(false);
 });
 
 test("a signed-in user's request names the user, never the browser's claim", async () => {
-  const cookie = sessionCookie("r1", fresh());
+  const cookie = COOKIE;
   const runResponse = await proxy(
     new NextRequest(RUN, {
       method: "POST",
@@ -630,7 +587,7 @@ test("a signed-in user's request names the user, never the browser's claim", asy
 });
 
 test("a read that hands out no result names no user", async () => {
-  const cookie = sessionCookie("r1", fresh());
+  const cookie = COOKIE;
   const read = await proxy(
     new NextRequest("https://demo.test/api/tabular-agent/status", {
       headers: { cookie },
@@ -651,7 +608,7 @@ test("a visitor who is not signed in names no user, whatever the browser sends",
 });
 
 test("a path the rules cannot judge is not forwarded", async () => {
-  const cookie = sessionCookie("r1", fresh());
+  const cookie = COOKIE;
   for (const path of ["/api//wizard/start", "/api/x%2F..%2Fwizard/start"]) {
     const response = await post(`https://demo.test${path}`, { cookie });
     expect(response.status).toBe(404);
@@ -676,22 +633,9 @@ test("a visitor with their own model key is asked to sign in", async () => {
 
 const OWN_KEY_RUN = "https://demo.test/api/extract";
 
-test("a visitor whose refresh token is spent and who sends their own model key is asked to sign in", async () => {
-  // The first request spends the refresh token; the second cannot refresh the
-  // session, so it is anonymous.
-  await run(sessionCookie("r1", expired()));
-  backendCalls = 0;
-  const response = await post(OWN_KEY_RUN, {
-    cookie: sessionCookie("r1", expired()),
-    ownKey: true,
-  });
-  expect(response.status).toBe(401);
-  expect(backendCalls).toBe(0);
-});
-
 test("an approved user runs on their own model key, and the key reaches the API", async () => {
   const response = await post(OWN_KEY_RUN, {
-    cookie: sessionCookie("r1", fresh()),
+    cookie: COOKIE,
     ownKey: true,
   });
   expect(response.status).toBe(200);
@@ -705,9 +649,8 @@ test("a pending user with a confirmed e-mail address runs on their own model key
   // No trial store is configured in these tests, so a run that needed a trial
   // run would be refused: the own-key run passes without one.
   accessRow = { status: "pending", wizard_access: false };
-  user.email_confirmed_at = "2026-01-01T00:00:00Z";
   try {
-    const cookie = sessionCookie("r1", fresh());
+    const cookie = COOKIE;
     const trial = await post(OWN_KEY_RUN, { cookie });
     expect(trial.status).toBe(403);
     expect(backendCalls).toBe(0);
@@ -715,39 +658,25 @@ test("a pending user with a confirmed e-mail address runs on their own model key
     expect(ownKey.status).toBe(200);
     expect(backendCalls).toBe(1);
   } finally {
-    delete user.email_confirmed_at;
   }
-});
-
-test("a pending user without a confirmed e-mail address is refused with their own model key", async () => {
-  accessRow = { status: "pending", wizard_access: false };
-  const response = await post(OWN_KEY_RUN, {
-    cookie: sessionCookie("r1", fresh()),
-    ownKey: true,
-  });
-  expect(response.status).toBe(403);
-  expect(await response.json()).toEqual({ error: EMAIL_UNCONFIRMED.error });
-  expect(backendCalls).toBe(0);
 });
 
 test("a rejected user is refused with their own model key", async () => {
   accessRow = { status: "rejected", wizard_access: false };
-  user.email_confirmed_at = "2026-01-01T00:00:00Z";
   try {
     const response = await post(OWN_KEY_RUN, {
-      cookie: sessionCookie("r1", fresh()),
+      cookie: COOKIE,
       ownKey: true,
     });
     expect(response.status).toBe(403);
     expect(await response.json()).toEqual({ error: PENDING_DENIAL.error });
     expect(backendCalls).toBe(0);
   } finally {
-    delete user.email_confirmed_at;
   }
 });
 
 test("the API learns the model tier from the session, never from the browser", async () => {
-  const cookie = sessionCookie("r1", fresh());
+  const cookie = COOKIE;
   const send = () =>
     proxy(
       new NextRequest("https://demo.test/api/extract", {
@@ -768,7 +697,7 @@ test("the API learns the model tier from the session, never from the browser", a
 });
 
 test("the picked reasoning effort reaches the API only as low, medium or high", async () => {
-  const cookie = sessionCookie("r1", fresh());
+  const cookie = COOKIE;
   const forwarded = async (url: string, effort: string, ownKey = false) => {
     const response = await proxy(
       new NextRequest(url, {
@@ -806,7 +735,7 @@ test("a path that only begins like the wizard API meets the normal gate", async 
 test("an unreachable backend is reported with an id, not the connection error", async () => {
   const response = await proxy(
     new NextRequest("https://demo.test/api/unreachable", {
-      headers: { cookie: sessionCookie("r1", fresh()) },
+      headers: { cookie: COOKIE },
     }),
   );
   expect(response.status).toBe(502);
@@ -822,7 +751,7 @@ test("a run the API does not answer in time names the picked model", async () =>
     new NextRequest("https://demo.test/api/extract", {
       method: "POST",
       headers: {
-        cookie: sessionCookie("r1", fresh()),
+        cookie: COOKIE,
         "x-gaik-server-model": "aitta:google/gemma-4-31b-it",
       },
     }),
@@ -841,7 +770,7 @@ test("the generic proxy does not pass on the report run header", async () => {
     new NextRequest(RUN, {
       method: "POST",
       headers: {
-        cookie: sessionCookie("r1", future),
+        cookie: COOKIE,
         "x-gaik-report-run": "from-the-browser",
       },
     }),
@@ -860,7 +789,7 @@ test("the generic proxy does not pass on the report run header", async () => {
 
 test("a pending user's DELETE /api/video-search/clear is refused", async () => {
   accessRow = { status: "pending", wizard_access: false };
-  const cookie = sessionCookie("r1", fresh());
+  const cookie = COOKIE;
   const requests = [
     ...[
       "/api/video-search/clear",
@@ -890,7 +819,7 @@ test("an approved user's write to the shared video index needs the admin session
   const savedSecret = process.env.ADMIN_SESSION_SECRET;
   process.env.ADMIN_SESSION_SECRET = "test-admin-key";
   try {
-    const session = sessionCookie("r1", fresh());
+    const session = COOKIE;
     const clear = (cookie: string) =>
       proxy(
         new NextRequest("https://demo.test/api/video-search/clear", {
@@ -934,7 +863,7 @@ test("a video's playback link is handed out to a signed-in user only", async () 
   accessRow = { status: "pending", wizard_access: false };
   const signedIn = await proxy(
     new NextRequest("https://demo.test/api/video-search/videos/v1/play", {
-      headers: { cookie: sessionCookie("r1", fresh()) },
+      headers: { cookie: COOKIE },
     }),
   );
   expect(signedIn.status).toBe(200);
@@ -970,7 +899,7 @@ function upload(chunks: number, size: number, declared?: number) {
     { highWaterMark: 0 },
   );
   const headers = new Headers({
-    cookie: sessionCookie("r1", fresh()),
+    cookie: COOKIE,
     "content-type": "multipart/form-data; boundary=x",
   });
   if (declared !== undefined) headers.set("content-length", String(declared));

@@ -21,7 +21,7 @@ export function FeedbackButton({ demoType }: FeedbackButtonProps) {
     const success = await saveFeedback(data);
     if (success) {
       toast.success(
-        feedback?.id ? "Feedback updated!" : "Thanks for your feedback!",
+        feedback?.saved ? "Feedback updated!" : "Thanks for your feedback!",
       );
     } else {
       toast.error("Failed to save feedback. Please try again.");
@@ -34,7 +34,7 @@ export function FeedbackButton({ demoType }: FeedbackButtonProps) {
     return null;
   }
 
-  const hasExistingFeedback = feedback?.id;
+  const hasExistingFeedback = feedback?.saved;
 
   return (
     <>

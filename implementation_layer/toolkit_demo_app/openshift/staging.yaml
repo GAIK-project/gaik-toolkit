@@ -12,8 +12,8 @@
 #
 #   oc apply -f staging.yaml -n gaik
 #
-# Staging uses the same Supabase project, database and model keys as production,
-# so its users, approvals and the demo schema are shared with production.
+# Staging uses the same API database and model keys as production. Its accounts
+# database and Keycloak client are its own (README.md, "Staging").
 apiVersion: image.openshift.io/v1
 kind: ImageStream
 metadata:

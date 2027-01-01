@@ -231,6 +231,17 @@ jobs:
     permissions:
       contents: read
     if: github.event_name != 'schedule' && !inputs.release_gate
+    # The accounts' queries (lib/accounts) run against a real database.
+    services:
+      postgres:
+        image: postgres:17-alpine@sha256:a77aa70e641402a21411b92b721c58d10f23b50ae5fdd2333efd22d166e1e5f7
+        env:
+          POSTGRES_PASSWORD: test
+        ports:
+        - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1" --health-interval 2s
+          --health-timeout 5s --health-retries 15
     defaults:
       run:
         working-directory: implementation_layer/toolkit_demo_app
@@ -250,6 +261,8 @@ jobs:
       run: bun install --frozen-lockfile
 
     - name: Unit tests
+      env:
+        ACCOUNTS_TEST_DATABASE_URL: postgres://postgres:test@127.0.0.1:5432/postgres
       run: bun test
 
     - name: Type check

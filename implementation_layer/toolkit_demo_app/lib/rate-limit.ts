@@ -73,7 +73,7 @@ function limiters(): { ip: Ratelimit; user: Ratelimit } | null {
 
 /**
  * Both limits of a request that changes state. The address's comes first and needs
- * nothing from Supabase, so `userId` (which asks it) is not read past that limit.
+ * nothing from the accounts database, so `userId` (which asks it) is not read past that limit.
  * `scope` keeps a route's own count apart from the others'.
  */
 export async function checkRequestLimits(

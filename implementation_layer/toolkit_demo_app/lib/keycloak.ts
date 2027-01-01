@@ -1,24 +1,25 @@
-// Sign-in with the GAIK account, on GAIK's own Keycloak. Supabase keeps the
-// demo's accounts, approvals and results and takes Keycloak as a sign-in
-// provider, so a user who signs in with the same confirmed e-mail address keeps
-// the account they had.
+import { createHash, randomBytes } from "node:crypto";
+import { type JWTPayload, createRemoteJWKSet, jwtVerify } from "jose";
+import type { KeycloakUser } from "@/lib/accounts/store";
+
+// Sign-in with the GAIK account, on GAIK's own Keycloak: the authorization code
+// flow with PKCE. Keycloak has the passwords; the demo keeps its accounts,
+// approvals and sessions in its own database (lib/accounts).
 //
-//   KEYCLOAK_REALM_URL  the realm's address, https://<host>/realms/<realm>.
-//                       Set: Keycloak is the only way in. Unset: the demo's own
-//                       e-mail and password form, as before.
-//   KEYCLOAK_CLIENT_ID  the client Supabase signs in with, default gaik-demo.
-//   DEMO_PUBLIC_URL     the demo's own address, https://<host>. Needed with
-//                       KEYCLOAK_REALM_URL: behind the router the server does
-//                       not know it.
+//   KEYCLOAK_REALM_URL     the realm's address, https://<host>/realms/<realm>
+//   KEYCLOAK_CLIENT_ID     the demo's client, default gaik-demo
+//   KEYCLOAK_CLIENT_SECRET its secret
+//   DEMO_PUBLIC_URL        the demo's own address, https://<host>: behind the
+//                          router the server does not know it
 //
-// Read at run time, so the change to Keycloak and back is an `oc set env`.
-// docs/AUTH_FLOW.md has the settings on Supabase's and Keycloak's side.
+// docs/AUTH_FLOW.md has the setup.
 
 type Env = Record<string, string | undefined>;
 
 export interface KeycloakSettings {
   realmUrl: string;
   clientId: string;
+  clientSecret: string;
   publicUrl: string;
 }
 
@@ -36,31 +37,34 @@ function address(value: string | undefined): string | null {
   }
 }
 
-/** Whether Keycloak is the way in, also when its settings are wrong. */
-export function keycloakEnabled(env: Env = process.env): boolean {
-  return !!env.KEYCLOAK_REALM_URL?.trim();
-}
-
-/** The settings, or null when Keycloak is off or a setting is missing or wrong. */
+/** The settings, or null when one is missing or wrong: nobody can sign in then. */
 export function keycloakSettings(
   env: Env = process.env,
 ): KeycloakSettings | null {
   const realmUrl = address(env.KEYCLOAK_REALM_URL);
   const publicUrl = address(env.DEMO_PUBLIC_URL);
-  if (!realmUrl || !publicUrl) return null;
+  const clientSecret = env.KEYCLOAK_CLIENT_SECRET?.trim();
+  if (!realmUrl || !publicUrl || !clientSecret) return null;
   return {
     realmUrl,
     publicUrl,
+    clientSecret,
     clientId: env.KEYCLOAK_CLIENT_ID?.trim() || "gaik-demo",
   };
 }
+
+const endpoint = (settings: KeycloakSettings, name: string) =>
+  `${settings.realmUrl}/protocol/openid-connect/${name}`;
+
+const callbackUrl = (settings: KeycloakSettings) =>
+  `${settings.publicUrl}/api/auth/callback`;
 
 /**
  * Where signing out goes, so it ends the Keycloak session as well and with it
  * the way into the other GAIK applications on the same computer.
  */
 export function keycloakSignOutUrl(settings: KeycloakSettings): string {
-  const url = new URL(`${settings.realmUrl}/protocol/openid-connect/logout`);
+  const url = new URL(endpoint(settings, "logout"));
   url.searchParams.set("client_id", settings.clientId);
   url.searchParams.set(
     "post_logout_redirect_uri",
@@ -82,45 +86,118 @@ export function keycloakPrompt(
   return askPassword ? "login" : undefined;
 }
 
-/** The longest a sign-in lasts, as in GAIK's Keycloak realm. */
-const SESSION_MAX_S = 60 * 60 * 12;
-
-/**
- * When the access token's session began with Keycloak, in seconds: the time in
- * its `amr` claim, which a refreshed token keeps. Null for any other session.
- */
-export function keycloakSignInTime(
-  accessToken: string | undefined,
-): number | null {
-  try {
-    const payload = JSON.parse(
-      Buffer.from(accessToken!.split(".")[1], "base64url").toString("utf8"),
-    ) as { amr?: unknown };
-    if (!Array.isArray(payload.amr)) return null;
-    for (const entry of payload.amr as unknown[]) {
-      const { method, timestamp } = (entry ?? {}) as Record<string, unknown>;
-      if (method === "oauth" && typeof timestamp === "number") return timestamp;
-    }
-  } catch {}
-  return null;
+/** What the browser keeps, in a cookie, while its user is on Keycloak's page. */
+export interface SignInAttempt {
+  state: string;
+  nonce: string;
+  verifier: string;
 }
 
-/**
- * Whether a session counts. With Keycloak on, only one that began with a
- * Keycloak sign-in in the last 12 hours does: a session from before the change,
- * or one made with the old password straight against Supabase, does not.
- */
-export function sessionCounts(
-  user: { identities?: { provider: string }[] | null },
-  accessToken: string | undefined,
-  env: Env = process.env,
-  now = Date.now(),
-): boolean {
-  if (!keycloakEnabled(env)) return true;
-  const began = keycloakSignInTime(accessToken);
-  return (
-    !!user.identities?.some(({ provider }) => provider === "keycloak") &&
-    began !== null &&
-    now / 1000 - began < SESSION_MAX_S
-  );
+export function newSignInAttempt(): SignInAttempt {
+  const random = () => randomBytes(32).toString("base64url");
+  return { state: random(), nonce: random(), verifier: random() };
+}
+
+// One cookie per attempt, so a second tab does not spoil the first one's sign-in.
+const ATTEMPT_COOKIE = "gaik-sign-in-";
+export const ATTEMPT_MAX_AGE_S = 60 * 30;
+
+/** The cookie's name for a state from the address bar, or null for any other text. */
+export function attemptCookie(state: string | null): string | null {
+  return state && /^[\w-]{43}$/.test(state)
+    ? ATTEMPT_COOKIE + state.slice(0, 16)
+    : null;
+}
+
+export function readAttempt(value: string | undefined): SignInAttempt | null {
+  const [state, nonce, verifier] = value?.split(".") ?? [];
+  return state && nonce && verifier ? { state, nonce, verifier } : null;
+}
+
+export const writeAttempt = ({ state, nonce, verifier }: SignInAttempt) =>
+  [state, nonce, verifier].join(".");
+
+export function keycloakSignInUrl(
+  settings: KeycloakSettings,
+  attempt: SignInAttempt,
+  prompt?: "create" | "login",
+): string {
+  const url = new URL(endpoint(settings, "auth"));
+  url.search = new URLSearchParams({
+    client_id: settings.clientId,
+    redirect_uri: callbackUrl(settings),
+    response_type: "code",
+    scope: "openid email profile",
+    state: attempt.state,
+    nonce: attempt.nonce,
+    code_challenge: createHash("sha256")
+      .update(attempt.verifier)
+      .digest("base64url"),
+    code_challenge_method: "S256",
+    ...(prompt ? { prompt } : {}),
+  }).toString();
+  return url.href;
+}
+
+/** A sign-in that came to nothing; `code` is for the log and says no more. */
+export class SignInError extends Error {
+  constructor(readonly code: string) {
+    super(code);
+  }
+}
+
+/** The user in a checked ID token. Without a confirmed address there is none. */
+export function userOf(claims: JWTPayload): KeycloakUser {
+  const { sub, email, email_verified: confirmed, name } = claims;
+  if (!sub) throw new SignInError("no_subject");
+  if (typeof email !== "string" || !email.trim() || confirmed !== true)
+    throw new SignInError("unconfirmed");
+  return {
+    sub,
+    email: email.trim().toLowerCase(),
+    name: typeof name === "string" && name.trim() ? name.trim() : null,
+  };
+}
+
+const keySets = new Map<string, ReturnType<typeof createRemoteJWKSet>>();
+
+/** Trade the code for the ID token, check it and return its user. */
+export async function keycloakUser(
+  settings: KeycloakSettings,
+  attempt: SignInAttempt,
+  code: string,
+): Promise<KeycloakUser> {
+  const response = await fetch(endpoint(settings, "token"), {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      grant_type: "authorization_code",
+      client_id: settings.clientId,
+      client_secret: settings.clientSecret,
+      redirect_uri: callbackUrl(settings),
+      code_verifier: attempt.verifier,
+      code,
+    }),
+    redirect: "error",
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!response.ok) throw new SignInError(`token_${response.status}`);
+  const { id_token: idToken } = (await response.json()) as {
+    id_token?: unknown;
+  };
+  if (typeof idToken !== "string") throw new SignInError("no_id_token");
+
+  const certs = endpoint(settings, "certs");
+  let keys = keySets.get(certs);
+  if (!keys) keySets.set(certs, (keys = createRemoteJWKSet(new URL(certs))));
+  const { payload } = await jwtVerify(idToken, keys, {
+    issuer: settings.realmUrl,
+    audience: settings.clientId,
+    algorithms: ["RS256", "PS256", "ES256"],
+    requiredClaims: ["exp", "iat", "sub"],
+  });
+  if (payload.nonce !== attempt.nonce) throw new SignInError("wrong_nonce");
+  if (payload.azp !== undefined && payload.azp !== settings.clientId)
+    throw new SignInError("wrong_party");
+  return userOf(payload);
 }

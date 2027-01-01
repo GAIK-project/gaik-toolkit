@@ -2,7 +2,7 @@
 
 import { cookies, headers } from "next/headers";
 import { z } from "zod";
-import { createServiceClient } from "@/lib/supabase/server";
+import { accountStore } from "@/lib/accounts/store";
 import { getReportWriterLimits } from "@/lib/report-writer/limits";
 import { resetWizardMessages } from "@/lib/wizard-limit";
 import { readWizardTotalCost } from "@/lib/wizard-usage";
@@ -49,6 +49,14 @@ async function requireAdmin(
   }
   console.info(`[admin] ${action} user=${userId} ${detail} session=${session}`);
   return null;
+}
+
+function failed(what: string, error: unknown, message: string): AdminResult {
+  console.error(
+    `Failed to ${what}:`,
+    error instanceof Error ? error.message : error,
+  );
+  return { error: message };
 }
 
 const adminPasswordSchema = z.object({
@@ -133,23 +141,13 @@ export async function updateAccessStatus(
   );
   if (unauthorized) return unauthorized;
 
-  const supabase = createServiceClient();
-
-  // The update changes only a row that is not yet in the new status and returns
-  // it, so two admins approving at once send one e-mail, not two.
-  const { data: changed, error } = await supabase
-    .from("access_requests")
-    .update({ status: result.data.status })
-    .eq("user_id", result.data.userId)
-    .neq("status", result.data.status)
-    .select("email");
-
-  if (error) {
-    console.error("Failed to update access status:", error);
-    return { error: "Failed to update status." };
+  let to: string | null;
+  try {
+    to = await accountStore().setStatus(result.data.userId, result.data.status);
+  } catch (error) {
+    return failed("update access status", error, "Failed to update status.");
   }
 
-  const to = changed?.[0]?.email;
   if (result.data.status === "approved" && to) {
     const email = await sendApprovalEmail(to);
     console.info(`[admin] approval e-mail user=${result.data.userId} ${email}`);
@@ -177,15 +175,16 @@ export async function resendApprovalEmail(
   );
   if (unauthorized) return unauthorized;
 
-  const { data } = await createServiceClient()
-    .from("access_requests")
-    .select("status, email")
-    .eq("user_id", result.data.userId)
-    .single();
-  if (!data?.email || data.status !== "approved")
+  let account;
+  try {
+    account = await accountStore().account(result.data.userId);
+  } catch (error) {
+    return failed("read the account", error, "Failed to send the e-mail.");
+  }
+  if (account?.status !== "approved")
     return { error: "Only an approved user gets the e-mail." };
 
-  const email = await sendApprovalEmail(data.email);
+  const email = await sendApprovalEmail(account.email);
   console.info(`[admin] approval e-mail user=${result.data.userId} ${email}`);
   return { success: true, email };
 }
@@ -220,16 +219,14 @@ export async function setWizardAccess(
   );
   if (unauthorized) return unauthorized;
 
-  const supabase = createServiceClient();
-
-  const { error } = await supabase
-    .from("access_requests")
-    .update({ wizard_access: result.data.value })
-    .eq("user_id", result.data.userId);
-
-  if (error) {
-    console.error("Failed to update wizard access:", error);
-    return { error: "Failed to update wizard access." };
+  try {
+    await accountStore().setWizardAccess(result.data.userId, result.data.value);
+  } catch (error) {
+    return failed(
+      "update wizard access",
+      error,
+      "Failed to update wizard access.",
+    );
   }
 
   return { success: true };
@@ -253,15 +250,10 @@ export async function resetReportUsage(userId: string): Promise<AdminResult> {
   );
   if (unauthorized) return unauthorized;
 
-  const supabase = createServiceClient();
-  const { error } = await supabase
-    .from("access_requests")
-    .update({ reports_count: 0, report_tokens_used: 0 })
-    .eq("user_id", result.data.userId);
-
-  if (error) {
-    console.error("Failed to reset report usage:", error);
-    return { error: "Failed to reset usage." };
+  try {
+    await accountStore().resetReports(result.data.userId);
+  } catch (error) {
+    return failed("reset report usage", error, "Failed to reset usage.");
   }
 
   return { success: true };
@@ -335,15 +327,10 @@ export async function setReportLimitOverride(
   );
   if (unauthorized) return unauthorized;
 
-  const supabase = createServiceClient();
-  const { error } = await supabase
-    .from("access_requests")
-    .update({ report_limit_override: result.data.value })
-    .eq("user_id", result.data.userId);
-
-  if (error) {
-    console.error("Failed to set report limit override:", error);
-    return { error: "Failed to set limit." };
+  try {
+    await accountStore().setReportLimit(result.data.userId, result.data.value);
+  } catch (error) {
+    return failed("set report limit override", error, "Failed to set limit.");
   }
 
   return { success: true };

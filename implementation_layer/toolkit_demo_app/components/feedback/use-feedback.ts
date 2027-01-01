@@ -1,11 +1,12 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
-import { createClient } from "@/lib/supabase/client";
+import { loadFeedback, storeFeedback } from "./actions";
 import type { DemoType, Feedback, FeedbackFormData } from "@/lib/types";
 
 interface UseFeedbackReturn {
-  feedback: Feedback | null;
+  /** `saved` is false for a draft that only this browser has. */
+  feedback: (Feedback & { saved: boolean }) | null;
   isLoading: boolean;
   isAuthenticated: boolean;
   saveFeedback: (data: FeedbackFormData) => Promise<boolean>;
@@ -28,94 +29,48 @@ function setLocalFeedback(demoType: DemoType, data: FeedbackFormData): void {
 }
 
 export function useFeedback(demoType: DemoType): UseFeedbackReturn {
-  const [feedback, setFeedback] = useState<Feedback | null>(null);
+  const [feedback, setFeedback] = useState<UseFeedbackReturn["feedback"]>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
-  const [userId, setUserId] = useState<string | null>(null);
 
   useEffect(() => {
-    const supabase = createClient();
-
-    async function checkAuthAndFetchFeedback() {
+    let current = true;
+    void (async () => {
       setIsLoading(true);
-
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
-
-      if (!user) {
-        setIsAuthenticated(false);
-        setIsLoading(false);
-        return;
-      }
-
-      setIsAuthenticated(true);
-      setUserId(user.id);
-
-      const { data } = await supabase
-        .from("feedback")
-        .select("*")
-        .eq("user_id", user.id)
-        .eq("demo_type", demoType)
-        .maybeSingle();
-
-      if (data) {
-        setFeedback(data as Feedback);
-      } else {
-        // Check localStorage for pending feedback
-        const local = getLocalFeedback(demoType);
-        if (local) {
-          setFeedback({
-            id: "",
-            user_id: user.id,
-            demo_type: demoType,
-            rating: local.rating,
-            comment: local.comment || null,
-            created_at: "",
-            updated_at: "",
-          });
-        }
-      }
-
+      const saved = await loadFeedback(demoType).catch(() => null);
+      if (!current) return;
+      setIsAuthenticated(!!saved);
+      // What was typed here but never reached the server.
+      const local = saved && !saved.feedback && getLocalFeedback(demoType);
+      setFeedback(
+        saved?.feedback
+          ? { ...saved.feedback, saved: true }
+          : local
+            ? {
+                rating: local.rating,
+                comment: local.comment || null,
+                saved: false,
+              }
+            : null,
+      );
       setIsLoading(false);
-    }
-
-    checkAuthAndFetchFeedback();
+    })();
+    return () => {
+      current = false;
+    };
   }, [demoType]);
 
   const saveFeedback = useCallback(
     async (data: FeedbackFormData): Promise<boolean> => {
-      if (!userId) return false;
-
-      const supabase = createClient();
-
+      if (!isAuthenticated) return false;
       // Save to localStorage first for persistence
       setLocalFeedback(demoType, data);
-
-      const feedbackData = {
-        user_id: userId,
-        demo_type: demoType,
-        rating: data.rating,
-        comment: data.comment?.trim() || null,
-      };
-
-      const { data: result, error } = await supabase
-        .from("feedback")
-        .upsert(feedbackData, {
-          onConflict: "user_id,demo_type",
-        })
-        .select()
-        .single();
-
-      if (error) {
-        console.error("Failed to save feedback:", error);
-        return false;
-      }
-
-      setFeedback(result as Feedback);
+      const result = await storeFeedback(demoType, data).catch(() => null);
+      if (!result) return false;
+      setFeedback({ ...result, saved: true });
       return true;
     },
-    [demoType, userId],
+    [demoType, isAuthenticated],
   );
 
   return {

@@ -1,13 +1,9 @@
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
-import { keycloakEnabled } from "@/lib/keycloak";
 import { AuthShell } from "../components/auth-shell";
-import { PasswordSignUp } from "../components/password-sign-up";
 import { PrivacyDialog } from "../components/privacy-dialog";
 
 export default function SignUpPage() {
-  if (!keycloakEnabled()) return <PasswordSignUp />;
-
   return (
     <AuthShell
       title="Create an account"
@@ -28,7 +24,7 @@ export default function SignUpPage() {
         </Button>
         <p className="text-muted-foreground text-center text-xs">
           By creating an account, you agree to our{" "}
-          <PrivacyDialog keycloak>
+          <PrivacyDialog>
             <button
               type="button"
               className="hover:text-foreground cursor-pointer underline"

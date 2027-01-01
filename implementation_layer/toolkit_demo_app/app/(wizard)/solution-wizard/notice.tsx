@@ -11,10 +11,8 @@ import { FirstWizardTerminal } from "./first-wizard-terminal";
 
 // Wizard V2 is the one to use: a guided chat in the browser, on a GAIK service
 // of its own, where each session's agent and its PoC runs are kept apart from
-// other services. With Keycloak on (lib/keycloak.ts) both take the same GAIK
-// account, and the wizard has an approval of its own. Without it the wizard reads
-// the demo's own accounts (WIZARD_SUPABASE_ACCESS=access_requests), so an approved
-// demo account signs in there with the same e-mail and password. The first wizard still works: a Claude
+// other services. Both take the same GAIK account (lib/keycloak.ts), and the
+// wizard has an approval of its own. The first wizard still works: a Claude
 // Code skill on anyone's own computer, and in this demo (/solution-wizard/first)
 // for users an admin has granted it (`wizard_access`).
 const CLASSIC_WIZARD_DOCS =
@@ -29,47 +27,21 @@ const linkClassName =
 const pressable = "transition-[background-color,scale] active:scale-[0.98]";
 
 /** One line on how this visitor gets into Wizard V2. */
-function AccessLine({
-  account,
-  gaikAccount,
-}: {
-  account: WizardAccount;
-  gaikAccount: boolean;
-}) {
-  if (gaikAccount)
-    return (
-      <>
-        {account === "signed-out"
-          ? "You sign in there with the same GAIK account as in this demo."
-          : "Sign in there with your GAIK account, the one you use here."}{" "}
-        The GAIK team approves accounts for Wizard V2 separately from the demo.
-        {account === "signed-out" ? (
-          <>
-            {" "}
-            <Link href="/sign-up" className={linkClassName}>
-              Create an account
-            </Link>
-          </>
-        ) : null}
-      </>
-    );
-  if (account === "approved")
-    return (
-      <>Sign in there with your demo account&apos;s e-mail and password.</>
-    );
-  if (account === "pending")
-    return (
-      <>
-        It opens with your demo account once the GAIK team has approved it, with
-        the same e-mail and password.
-      </>
-    );
+function AccessLine({ account }: { account: WizardAccount }) {
   return (
     <>
-      It opens with an approved demo account, with the same e-mail and password.{" "}
-      <Link href="/sign-up" className={linkClassName}>
-        Create an account
-      </Link>
+      {account === "signed-out"
+        ? "You sign in there with the same GAIK account as in this demo."
+        : "Sign in there with your GAIK account, the one you use here."}{" "}
+      The GAIK team approves accounts for Wizard V2 separately from the demo.
+      {account === "signed-out" ? (
+        <>
+          {" "}
+          <Link href="/sign-up" className={linkClassName}>
+            Create an account
+          </Link>
+        </>
+      ) : null}
     </>
   );
 }
@@ -77,13 +49,11 @@ function AccessLine({
 export function SolutionWizardNotice({
   wizardUrl,
   account,
-  gaikAccount,
   canRunFirstWizard,
 }: {
   wizardUrl: string | null;
   account: WizardAccount;
   /** The demo signs in with the GAIK account, on Keycloak. */
-  gaikAccount: boolean;
   /** The signed-in user holds the first wizard's grant. */
   canRunFirstWizard: boolean;
 }) {
@@ -117,7 +87,7 @@ export function SolutionWizardNotice({
             </p>
           </div>
           <p className="text-sm leading-6">
-            <AccessLine account={account} gaikAccount={gaikAccount} />
+            <AccessLine account={account} />
           </p>
           {wizardUrl ? (
             <a

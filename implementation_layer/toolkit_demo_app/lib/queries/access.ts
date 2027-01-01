@@ -1,12 +1,12 @@
 import { cache } from "react";
-import { createClient } from "@/lib/supabase/server";
-import { getSignedInUser } from "@/lib/supabase/user";
-import { isEmailConfirmed } from "@/lib/api-access";
+import { cookies } from "next/headers";
+import { signedInAccount } from "@/lib/accounts/session";
+import type { RequestStatus } from "@/lib/accounts/store";
+import type { AccountSource } from "@/lib/account";
 import { trialEnabled, withinTrialWindow } from "@/lib/trial";
-import type { User } from "@supabase/supabase-js";
 
 export interface AccessStatus {
-  user: User | null;
+  user: AccountSource["user"];
   isUnlocked: boolean;
   /**
    * Pending approval with a confirmed e-mail address, within the trial's hours
@@ -26,7 +26,7 @@ export interface AccessStatus {
   /** The per-user grant that runs the first Solution Wizard in the browser (`wizard_access`). */
   wizardAccess: boolean;
   /** The access request's own status, or null without a request (or a user). */
-  requestStatus: "pending" | "approved" | "rejected" | null;
+  requestStatus: RequestStatus | null;
   bypassAuth: boolean;
 }
 
@@ -46,10 +46,9 @@ export const getUserAccessStatus = cache(async (): Promise<AccessStatus> => {
     };
   }
 
-  const supabase = await createClient();
-  const user = await getSignedInUser(supabase);
+  const account = await signedInAccount(await cookies());
 
-  if (!user) {
+  if (!account) {
     return {
       user: null,
       isUnlocked: false,
@@ -62,23 +61,23 @@ export const getUserAccessStatus = cache(async (): Promise<AccessStatus> => {
     };
   }
 
-  const { data } = await supabase
-    .from("access_requests")
-    .select("status, wizard_access")
-    .eq("user_id", user.id)
-    .single();
-
-  const pending = data?.status === "pending";
-  const pendingConfirmed = pending && isEmailConfirmed(user);
+  const pending = account.status === "pending";
   return {
-    user,
-    isUnlocked: data?.status === "approved",
+    user: {
+      id: account.user_id,
+      email: account.email,
+      fullName: account.full_name,
+    },
+    isUnlocked: account.status === "approved",
     isTrial:
-      pendingConfirmed && trialEnabled() && withinTrialWindow(user.created_at),
-    ownKeyRuns: data?.status === "approved" || pendingConfirmed,
-    emailUnconfirmed: pending && !pendingConfirmed,
-    wizardAccess: data?.wizard_access === true,
-    requestStatus: data?.status ?? null,
+      pending &&
+      trialEnabled() &&
+      withinTrialWindow(account.created_at.toISOString()),
+    ownKeyRuns: account.status === "approved" || pending,
+    // Nobody gets a session without a confirmed address (lib/keycloak.ts).
+    emailUnconfirmed: false,
+    wizardAccess: account.wizard_access,
+    requestStatus: account.status,
     bypassAuth: false,
   };
 });

@@ -51,12 +51,7 @@ function ToBeFilled({ what }: { what: string }) {
   );
 }
 
-export function PrivacyContent({
-  keycloak = false,
-}: {
-  /** Sign-in is on GAIK's Keycloak (lib/keycloak.ts); else it is on Supabase. */
-  keycloak?: boolean;
-}) {
+export function PrivacyContent() {
   return (
     <div className="space-y-5">
       <p className="text-muted-foreground text-sm leading-relaxed">
@@ -124,8 +119,8 @@ export function PrivacyContent({
           </li>
           <li>
             <strong className="text-foreground">Account credentials</strong> —
-            password (stored securely hashed)
-            {keycloak && ", and your authenticator app if you add one"}
+            password (stored securely hashed), and your authenticator app if you
+            add one
           </li>
           <li>
             <strong className="text-foreground">Access record</strong> — the
@@ -141,21 +136,19 @@ export function PrivacyContent({
         </ul>
         <p className="mt-2">
           They are used to handle your access request, give you access to the
-          demo and, for feedback, improve the demos. They are stored with your
-          account in Supabase, hosted on AWS in the EU (Stockholm, Sweden), for
-          the duration of the GAIK project (until January 2027) or until you
-          request deletion.
+          demo and, for feedback, improve the demos. All but your password and
+          authenticator app are stored in the demo&apos;s own database on
+          CSC&apos;s Rahti service in Finland, for the duration of the GAIK
+          project (until January 2027) or until you request deletion.
         </p>
-        {keycloak && (
-          <p className="mt-2">
-            You sign in on GAIK&apos;s own sign-in service, which the Solution
-            Wizard uses as well. It runs on CSC&apos;s Rahti service in Finland
-            and keeps your name, email address, password and authenticator app,
-            and for 30 days a record of each sign-in: its time, IP address and
-            outcome. Supabase gets your name and email address from it, never
-            your new password.
-          </p>
-        )}
+        <p className="mt-2">
+          You sign in on GAIK&apos;s own sign-in service, which the Solution
+          Wizard uses as well. It runs on Rahti too and keeps your name, email
+          address, password and authenticator app, and for 30 days a record of
+          each sign-in: its time, IP address and outcome. The demo gets your
+          name and email address from it, never your password. While you are
+          signed in, the demo keeps when your session began and was last used.
+        </p>
       </Section>
 
       <Section id="uploads" icon={Upload} title="Uploads and demo inputs">

@@ -28,9 +28,9 @@ git push origin <branch>:deploy/demo-staging   # add --force-with-lease after a 
 `staging.yaml` holds the image streams, builds, services and route. The two
 `-staging` deployments were created once from the production ones (the live env vars are
 not committed) with `BACKEND_URL` pointing at `gaik-demo-api-staging`, the ops and
-Langfuse reporting off and a smaller API request. Staging shares Supabase (accounts and
-approvals), the database and the model keys with production; sign-in works as in
-production and the app's own-key path works without an account. The branch is only a
+Langfuse reporting off and a smaller API request. Staging shares the API's database and
+the model keys with production. Give it an accounts database, a Keycloak client and a
+`DEMO_PUBLIC_URL` of its own, so a trial there changes no real account; the app's own-key path works without an account. The branch is only a
 build trigger, so force-pushing it is fine.
 
 ## Deploy on push
@@ -290,10 +290,9 @@ replaced, nothing answers, and the Rahti router shows its own error page.
 | `ADMIN_SESSION_SECRET`                 | Signs the admin session cookie; without it the key is derived from `ADMIN_PASSWORD` | Secret: `gaik-demo-admin` |
 | `ADMIN_SIGN_IN_ATTEMPTS`, `ADMIN_SIGN_IN_ATTEMPTS_TOTAL` | Optional. Admin sign-in attempts per address per 15 minutes (5) and in all per hour (30) | `oc set env` |
 | `REPORT_RUN_TOKEN`                     | Optional. Sent by the report route handlers; the API refuses report runs without it once it is set there too | Secret: `gaik-demo-report-run` |
-| `NEXT_PUBLIC_SUPABASE_URL`             | Supabase project URL | Secret: `gaik-demo-supabase`           |
-| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Supabase anon key    | Secret: `gaik-demo-supabase`           |
-| `SUPABASE_SECRET_KEY`                  | Supabase service key | Secret: `gaik-demo-supabase`           |
-| `KEYCLOAK_REALM_URL`, `KEYCLOAK_CLIENT_ID`, `DEMO_PUBLIC_URL` | Optional, off unless `KEYCLOAK_REALM_URL` is set. Sign-in with the GAIK account: the realm's address, the client (default `gaik-demo`) and the demo's own address, which is needed with it. Set up Supabase and Keycloak first, see "Sign-in with the GAIK account" in `docs/AUTH_FLOW.md` | `oc set env` |
+| `ACCOUNTS_DATABASE_URL`                | The demo's accounts, sessions and feedback: a database of its own, not the API's `DATABASE_URL` | Secret: `gaik-demo-accounts` |
+| `KEYCLOAK_CLIENT_SECRET`               | The demo's Keycloak client | Secret: `gaik-demo-accounts` |
+| `KEYCLOAK_REALM_URL`, `KEYCLOAK_CLIENT_ID`, `DEMO_PUBLIC_URL` | Sign-in with the GAIK account: the realm's address, the client (default `gaik-demo`) and the demo's own address. See "Setting it up" in `docs/AUTH_FLOW.md` | `oc set env` |
 | `MAIL_FROM`, `MAIL_SENDER`, `MAIL_REPLY_TO` | Optional, off unless `MAIL_FROM` is set. The approval e-mail's sender, the mailbox the relay checks (defaults to `MAIL_FROM`'s address; a real mailbox in a domain whose SPF allows CSC, such as haaga-helia.fi) and the reply address | `oc set env` |
 | `SMTP_HOST`, `SMTP_PORT`               | Optional. The approval e-mail's relay, default `smtp.pouta.csc.fi:25` (no login; Rahti's egress addresses only) | `oc set env` |
 | `WIZARD_MESSAGES_PER_DAY` | Optional. Messages one user may send to the first wizard in a day, UTC (40); needs Upstash Redis | `oc set env` |

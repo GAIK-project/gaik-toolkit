@@ -1,41 +1,31 @@
-import { expect, spyOn, test } from "bun:test";
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
+import { SignJWT, exportJWK, generateKeyPair } from "jose";
 import {
-  keycloakEnabled,
+  attemptCookie,
   keycloakPrompt,
-  keycloakSignInTime,
   keycloakSettings,
+  keycloakSignInUrl,
   keycloakSignOutUrl,
-  sessionCounts,
+  keycloakUser,
+  newSignInAttempt,
+  readAttempt,
+  userOf,
+  writeAttempt,
 } from "./keycloak";
-import { ensureAccessRequest } from "./queries/access-request";
-import { logSignInProblem, signInProblemMessage } from "./sign-in-errors";
 
 const ON = {
   KEYCLOAK_REALM_URL: "https://keycloak.example.org/realms/gaik/",
+  KEYCLOAK_CLIENT_SECRET: "test-secret",
   DEMO_PUBLIC_URL: "https://demo.example.org/",
 };
-const token = (payload: unknown) =>
-  `h.${Buffer.from(JSON.stringify(payload)).toString("base64url")}.s`;
-const NOW = Math.floor(Date.now() / 1000);
-const OAUTH = token({ amr: [{ method: "oauth", timestamp: NOW }] });
-const PASSWORD = token({ amr: [{ method: "password", timestamp: 1 }] });
-const LINKED = {
-  identities: [{ provider: "email" }, { provider: "keycloak" }],
-};
 
-test("unset, the demo keeps its own sign-in", () => {
-  for (const env of [{}, { KEYCLOAK_REALM_URL: " " }]) {
-    expect(keycloakEnabled(env)).toBe(false);
-    expect(keycloakSettings(env)).toBeNull();
-    expect(sessionCounts({ identities: [] }, PASSWORD, env)).toBe(true);
-  }
-});
-
-test("the settings need both addresses, over https except on this computer", () => {
+test("the settings need both addresses and the secret, over https except on this computer", () => {
   expect(keycloakSettings(ON)).toEqual({
     realmUrl: "https://keycloak.example.org/realms/gaik",
     publicUrl: "https://demo.example.org",
     clientId: "gaik-demo",
+    clientSecret: "test-secret",
   });
   expect(
     keycloakSettings({ ...ON, DEMO_PUBLIC_URL: "http://localhost:3000" })
@@ -46,14 +36,9 @@ test("the settings need both addresses, over https except on this computer", () 
     { DEMO_PUBLIC_URL: "http://demo.example.org" },
     { KEYCLOAK_REALM_URL: "http://keycloak.example.org/realms/gaik" },
     { KEYCLOAK_REALM_URL: "keycloak.example.org" },
+    { KEYCLOAK_CLIENT_SECRET: " " },
   ])
     expect(keycloakSettings({ ...ON, ...wrong })).toBeNull();
-});
-
-test("a wrong setting does not bring the old sign-in back", () => {
-  const env = { ...ON, DEMO_PUBLIC_URL: "" };
-  expect(keycloakEnabled(env)).toBe(true);
-  expect(sessionCounts(LINKED, PASSWORD, env)).toBe(false);
 });
 
 test("signing out ends the Keycloak session and comes back to the demo", () => {
@@ -67,114 +52,138 @@ test("signing out ends the Keycloak session and comes back to the demo", () => {
   });
 });
 
-test("with Keycloak on, only a session from a Keycloak sign-in counts", () => {
-  expect(sessionCounts(LINKED, OAUTH, ON)).toBe(true);
-  // The old password still works against Supabase itself, on a linked account too.
-  expect(sessionCounts(LINKED, PASSWORD, ON)).toBe(false);
-  expect(
-    sessionCounts({ identities: [{ provider: "email" }] }, OAUTH, ON),
-  ).toBe(false);
-  const broken = [
-    undefined,
-    "",
-    "a.b.c",
-    token({}),
-    token({ amr: 1 }),
-    token({ amr: ["oauth", null] }),
-    token({ amr: [{ method: "oauth" }] }),
-  ];
-  for (const value of broken) {
-    expect(keycloakSignInTime(value)).toBeNull();
-    expect(sessionCounts(LINKED, value, ON)).toBe(false);
-  }
-});
-
-test("a sign-in lasts 12 hours", () => {
-  const at = (hours: number) => (NOW + hours * 3600) * 1000;
-  expect(sessionCounts(LINKED, OAUTH, ON, at(11.9))).toBe(true);
-  expect(sessionCounts(LINKED, OAUTH, ON, at(12))).toBe(false);
-  expect(sessionCounts(LINKED, OAUTH, {}, at(500))).toBe(true);
-});
-
-function requests(rows: { status: string }[], failure?: { code: string }) {
-  const made: Record<string, unknown>[] = [];
-  const service = {
-    from: () => ({
-      select: () => ({
-        eq: () => ({
-          limit: async () => ({ data: rows, error: failure ?? null }),
-        }),
-      }),
-      insert: async (row: Record<string, unknown>) => {
-        made.push(row);
-        return { error: null };
-      },
-    }),
-  };
-  return { made, service: service as never };
-}
-const USER = {
-  id: "u1",
-  email: "ava@example.org",
-  user_metadata: { full_name: " Ava Johnson " },
-};
-
-test("an existing access request is kept as it is", async () => {
-  for (const status of ["approved", "pending", "rejected"] as const) {
-    const { made, service } = requests([{ status }]);
-    expect(await ensureAccessRequest(service, USER)).toBe(status);
-    expect(made).toEqual([]);
-  }
-});
-
-test("a new account gets a pending request, never an approved one", async () => {
-  const { made, service } = requests([]);
-  expect(await ensureAccessRequest(service, USER)).toBe("pending");
-  expect(made).toEqual([
-    {
-      user_id: "u1",
-      email: "ava@example.org",
-      full_name: "Ava Johnson",
-      status: "pending",
-    },
-  ]);
-});
-
-test("an account without an address gets no request", async () => {
-  for (const email of [undefined, ""]) {
-    const { made, service } = requests([{ status: "approved" }]);
-    expect(await ensureAccessRequest(service, { ...USER, email })).toBe(
-      "no_address",
-    );
-    expect(made).toEqual([]);
-  }
-});
-
-test("a request that cannot be read is not made again", async () => {
-  const log = spyOn(console, "error").mockImplementation(() => {});
-  const { made, service } = requests([], { code: "57014" });
-  expect(await ensureAccessRequest(service, USER)).toBeNull();
-  expect(made).toEqual([]);
-  log.mockRestore();
-});
-
-test("the page and the log take only known problems", () => {
-  expect(signInProblemMessage("rejected")).toContain("not approved");
-  expect(signInProblemMessage("unconfirmed")).toContain("Confirm your e-mail");
-  expect(signInProblemMessage("no_address")).toContain("Contact the GAIK team");
-  expect(signInProblemMessage("<b>")).toBeNull();
-  const log = spyOn(console, "warn").mockImplementation(() => {});
-  logSignInProblem("bad\nline");
-  expect(log).toHaveBeenCalledWith(
-    "[auth] GAIK account sign-in failed: unknown",
-  );
-  log.mockRestore();
-});
-
 test("only a sign-in after signing out asks for the password again", () => {
   expect(keycloakPrompt(null, false)).toBeUndefined();
   expect(keycloakPrompt("0", false)).toBeUndefined();
   expect(keycloakPrompt(null, true)).toBe("login");
   expect(keycloakPrompt("1", false)).toBe("create");
   expect(keycloakPrompt("1", true)).toBe("create");
+});
+
+test("an attempt goes through its cookie and sends only the verifier's hash", () => {
+  const attempt = newSignInAttempt();
+  expect(readAttempt(writeAttempt(attempt))).toEqual(attempt);
+  expect(newSignInAttempt().state).not.toBe(attempt.state);
+  const url = keycloakSignInUrl(keycloakSettings(ON)!, attempt, "login");
+  expect(url).not.toContain(attempt.verifier);
+  const sent = new URL(url).searchParams;
+  expect(sent.get("code_challenge")).toBe(
+    createHash("sha256").update(attempt.verifier).digest("base64url"),
+  );
+  expect(sent.get("code_challenge_method")).toBe("S256");
+  expect(sent.get("redirect_uri")).toBe(
+    "https://demo.example.org/api/auth/callback",
+  );
+  expect(sent.get("prompt")).toBe("login");
+});
+
+test("a state that is none of ours names no cookie", () => {
+  expect(attemptCookie(newSignInAttempt().state)).toMatch(
+    /^gaik-sign-in-[\w-]{16}$/,
+  );
+  for (const state of [null, "", "short", `${"a".repeat(42)};`])
+    expect(attemptCookie(state)).toBeNull();
+  for (const value of [undefined, "", "a", "a.b", ".."])
+    expect(readAttempt(value)).toBeNull();
+});
+
+test("an account without a confirmed address is not let in", () => {
+  const claims = { sub: "k1", email: "Ava@Example.org", name: " Ava Johnson " };
+  expect(userOf({ ...claims, email_verified: true })).toEqual({
+    sub: "k1",
+    email: "ava@example.org",
+    name: "Ava Johnson",
+  });
+  for (const wrong of [
+    {},
+    { email_verified: false },
+    { email_verified: "true" },
+    { email_verified: true, email: " " },
+    { email_verified: true, email: undefined },
+  ])
+    expect(() => userOf({ ...claims, ...wrong })).toThrow("unconfirmed");
+});
+
+// A Keycloak of our own on this computer, which answers with the token a test sets.
+const attempt = newSignInAttempt();
+let server: ReturnType<typeof Bun.serve>;
+let settings: NonNullable<ReturnType<typeof keycloakSettings>>;
+let answer: () => Response | Promise<Response>;
+let asked: URLSearchParams;
+let sign: (
+  claims?: Record<string, unknown>,
+  how?: {
+    issuer?: string;
+    audience?: string;
+    exp?: string;
+    otherKey?: boolean;
+  },
+) => Promise<string>;
+
+beforeAll(async () => {
+  const keys = await generateKeyPair("RS256");
+  const others = await generateKeyPair("RS256");
+  const jwk = { ...(await exportJWK(keys.publicKey)), kid: "k", alg: "RS256" };
+  server = Bun.serve({
+    port: 0,
+    async fetch(request) {
+      if (request.url.endsWith("/certs")) return Response.json({ keys: [jwk] });
+      asked = new URLSearchParams(await request.text());
+      return answer();
+    },
+  });
+  settings = keycloakSettings({
+    ...ON,
+    KEYCLOAK_REALM_URL: `http://localhost:${server.port}/realms/gaik`,
+  })!;
+  sign = (claims = {}, how = {}) =>
+    new SignJWT({
+      nonce: attempt.nonce,
+      email: "ava@example.org",
+      email_verified: true,
+      ...claims,
+    })
+      .setProtectedHeader({ alg: "RS256", kid: "k" })
+      .setSubject("k1")
+      .setIssuedAt()
+      .setIssuer(how.issuer ?? settings.realmUrl)
+      .setAudience(how.audience ?? "gaik-demo")
+      .setExpirationTime(how.exp ?? "1m")
+      .sign((how.otherKey ? others : keys).privateKey);
+});
+afterAll(() => server.stop(true));
+
+test("a code is traded for the user of a checked token", async () => {
+  const token = await sign();
+  answer = () => Response.json({ id_token: token });
+  expect(await keycloakUser(settings, attempt, "the-code")).toEqual({
+    sub: "k1",
+    email: "ava@example.org",
+    name: null,
+  });
+  expect(asked.get("code")).toBe("the-code");
+  expect(asked.get("code_verifier")).toBe(attempt.verifier);
+});
+
+test("any other token is refused", async () => {
+  const unsigned = `${btoa('{"alg":"none"}')}.${(await sign()).split(".")[1]}.`;
+  const tokens = [
+    await sign({ nonce: "another" }),
+    await sign({ nonce: undefined }),
+    await sign({ azp: "another-client" }),
+    await sign({}, { issuer: "https://elsewhere.example.org/realms/gaik" }),
+    await sign({}, { audience: "another-client" }),
+    await sign({}, { exp: "-1m" }),
+    await sign({}, { otherKey: true }),
+    unsigned,
+    undefined,
+  ];
+  for (const id_token of tokens) {
+    answer = () => Response.json({ id_token });
+    await expect(keycloakUser(settings, attempt, "c")).rejects.toThrow();
+  }
+  answer = () => Response.json({ error: "invalid_grant" }, { status: 400 });
+  await expect(keycloakUser(settings, attempt, "c")).rejects.toThrow(
+    "token_400",
+  );
 });

@@ -8,11 +8,7 @@ import { userTextsOf } from "@/lib/ai-act-screening/verify";
 import { clientIp } from "@/lib/client-ip";
 import { checkRequestLimits } from "@/lib/rate-limit";
 import { ADMIN_COOKIE_NAME, isModelStaff } from "@/lib/model-tier";
-import {
-  type AccessState,
-  getAccessState,
-  withSessionCookies,
-} from "@/lib/supabase/proxy";
+import { type AccessState, getAccessState } from "@/lib/accounts/proxy";
 import { accessRefusal } from "@/lib/api-access";
 import { takeTrialRun } from "@/lib/trial";
 
@@ -41,13 +37,9 @@ export async function POST(request: NextRequest) {
     "ai-act-screening:",
   );
   if (limited) {
-    // Reading the user may have refreshed the session: the browser keeps it.
-    return withSessionCookies(
-      NextResponse.json(
-        { error: limited.error },
-        { status: limited.status, headers: limited.headers },
-      ),
-      access,
+    return NextResponse.json(
+      { error: limited.error },
+      { status: limited.status, headers: limited.headers },
     );
   }
 

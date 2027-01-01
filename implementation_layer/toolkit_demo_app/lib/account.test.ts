@@ -17,7 +17,7 @@ const signedIn = (over: Partial<AccountSource> = {}): AccountSource => ({
   user: {
     id: "5f1c2a9e-0b7d-4c1e-9a3f-2d8e6b4c1a70",
     email: "ava@example.com",
-    user_metadata: { full_name: "Ava Johnson" },
+    fullName: "Ava Johnson",
   },
   isUnlocked: false,
   isTrial: false,
@@ -91,7 +91,7 @@ test("the account says what the user can run", () => {
 test("the name falls back to the e-mail address", () => {
   const account = accountOf(
     signedIn({
-      user: { id: "x", email: "ava@example.com", user_metadata: {} },
+      user: { id: "x", email: "ava@example.com" },
     }),
     30,
   )!;

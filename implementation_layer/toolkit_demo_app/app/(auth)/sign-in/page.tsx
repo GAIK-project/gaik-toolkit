@@ -1,10 +1,8 @@
 import Link from "next/link";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { keycloakEnabled } from "@/lib/keycloak";
 import { signInProblemMessage } from "@/lib/sign-in-errors";
 import { AuthShell } from "../components/auth-shell";
-import { PasswordSignIn } from "../components/password-sign-in";
 
 export default async function SignInPage({
   searchParams,
@@ -12,7 +10,6 @@ export default async function SignInPage({
   searchParams: Promise<{ problem?: string | string[] }>;
 }) {
   const problem = signInProblemMessage((await searchParams).problem);
-  if (!keycloakEnabled()) return <PasswordSignIn />;
 
   return (
     <AuthShell

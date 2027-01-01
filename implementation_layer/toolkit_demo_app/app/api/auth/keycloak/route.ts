@@ -1,8 +1,14 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { mustAskPassword } from "@/lib/ask-password";
-import { keycloakPrompt, keycloakSettings } from "@/lib/keycloak";
-import { logSignInProblem } from "@/lib/sign-in-errors";
-import { createClient } from "@/lib/supabase/server";
+import {
+  ATTEMPT_MAX_AGE_S,
+  attemptCookie,
+  keycloakPrompt,
+  keycloakSettings,
+  keycloakSignInUrl,
+  newSignInAttempt,
+  writeAttempt,
+} from "@/lib/keycloak";
 
 /**
  * GET /api/auth/keycloak: on to Keycloak's sign-in page, or with ?create=1 to its
@@ -11,34 +17,29 @@ import { createClient } from "@/lib/supabase/server";
  */
 export async function GET(request: NextRequest) {
   const settings = keycloakSettings();
-  if (!settings) return back("unavailable");
+  if (!settings)
+    return new NextResponse(null, {
+      status: 303,
+      headers: { ...NO_STORE, Location: "/sign-in?problem=unavailable" },
+    });
 
   const prompt = keycloakPrompt(
     request.nextUrl.searchParams.get("create"),
     await mustAskPassword(),
   );
-  const supabase = await createClient();
-  const { data, error } = await supabase.auth.signInWithOAuth({
-    provider: "keycloak",
-    options: {
-      scopes: "openid",
-      redirectTo: `${settings.publicUrl}/api/auth/callback`,
-      skipBrowserRedirect: true,
-      ...(prompt ? { queryParams: { prompt } } : {}),
-    },
+  const attempt = newSignInAttempt();
+  const response = NextResponse.redirect(
+    keycloakSignInUrl(settings, attempt, prompt),
+    { status: 303, headers: NO_STORE },
+  );
+  response.cookies.set(attemptCookie(attempt.state)!, writeAttempt(attempt), {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
+    path: "/api/auth",
+    maxAge: ATTEMPT_MAX_AGE_S,
   });
-  if (error || !data.url) {
-    logSignInProblem(error?.code ?? "no_provider_url");
-    return back("unavailable");
-  }
-  return NextResponse.redirect(data.url, { status: 303, headers: NO_STORE });
-
-  function back(problem: string) {
-    return new NextResponse(null, {
-      status: 303,
-      headers: { ...NO_STORE, Location: `/sign-in?problem=${problem}` },
-    });
-  }
+  return response;
 }
 
 const NO_STORE = { "Cache-Control": "no-store" };

@@ -24,19 +24,16 @@ test("the notice covers the account, uploads, services, logs, analytics and the 
 
 test("the notice says where sign-in happens", () => {
   const own = "GAIK&#x27;s own sign-in service";
-  expect(notice).not.toContain(own);
-  const withKeycloak = renderToStaticMarkup(
-    createElement(PrivacyContent, { keycloak: true }),
-  );
-  expect(withKeycloak).toContain(own);
-  expect(withKeycloak).toContain("for 30 days a record of each sign-in");
+  expect(notice).toContain(own);
+  expect(notice).toContain("for 30 days a record of each sign-in");
+  expect(notice).not.toContain("Supabase");
 });
 
 // Facts of the code: each one is said, with how long it is kept where the code sets it.
 test("the notice names the services and stores the code uses", () => {
   for (const fact of [
     "Aitta", // a server-offered model, transcription and embedding provider
-    "Demo feedback", // rated in Supabase with the account
+    "Demo feedback", // in the demo's own database
     "These counts do not expire", // the first wizard's use, in Upstash
     "until the server restarts", // extraction prompts and schemas
     "until the next order is processed", // Luvata order drafts
@@ -75,15 +72,11 @@ test("the footer and the sign-up form link to the notice", () => {
   expect(readFileSync("components/layout/footer.tsx", "utf8")).toContain(
     'href="/privacy"',
   );
-  // The page for a GAIK account and the demo's own form (lib/keycloak.ts).
   expect(readFileSync("app/(auth)/sign-up/page.tsx", "utf8")).toContain(
-    "<PrivacyDialog keycloak>",
+    "<PrivacyDialog>",
   );
-  expect(
-    readFileSync("app/(auth)/components/password-sign-up.tsx", "utf8"),
-  ).toContain("<PrivacyDialog>");
   expect(readFileSync("app/(home)/privacy/page.tsx", "utf8")).toContain(
-    "<PrivacyContent keycloak={keycloakEnabled()} />",
+    "<PrivacyContent />",
   );
 });
 

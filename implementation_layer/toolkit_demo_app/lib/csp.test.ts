@@ -42,18 +42,16 @@ test("framing stays same-origin and plugins and foreign bases are off", () => {
   expect(directive(csp, "form-action")).toEqual(["'self'"]);
 });
 
-test("the browser may call this site, Supabase and PostHog, and read its own blob: files, nothing else by default", () => {
+test("the browser may call this site and PostHog, and read its own blob: files, nothing else by default", () => {
   const csp = buildCsp({
     nonce: "abc",
     nodeEnv: "production",
-    supabaseUrl: "https://ref.supabase.co/",
     posthogHost: "https://eu.i.posthog.com",
     chatUrl: "",
   });
   expect(directive(csp, "connect-src")).toEqual([
     "'self'",
     "blob:",
-    "https://ref.supabase.co",
     "https://eu.i.posthog.com",
   ]);
   expect(directive(csp, "media-src")).toContain(ALLAS_ORIGIN);
@@ -63,8 +61,7 @@ test("a configured chat widget may connect and frame; a bad URL adds nothing", (
   const csp = buildCsp({
     nonce: "abc",
     nodeEnv: "production",
-    supabaseUrl: "javascript:alert(1)",
-    posthogHost: "",
+    posthogHost: "javascript:alert(1)",
     chatUrl: "https://chat.example/widget",
   });
   expect(directive(csp, "connect-src")).toEqual([

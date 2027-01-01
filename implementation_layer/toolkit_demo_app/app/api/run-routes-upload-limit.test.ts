@@ -3,8 +3,7 @@ import { NextRequest } from "next/server";
 
 // The five run routes refuse a body that declares more than the run takes
 // before their gate runs, so the request reaches neither sign-in nor the trial
-// count. Supabase is faked with a fetch stub that counts its calls; no module
-// mocks.
+// count. A fetch stub counts the calls that would leave; no module mocks.
 
 const saved = process.env.BYPASS_AUTH;
 process.env.BYPASS_AUTH = "";

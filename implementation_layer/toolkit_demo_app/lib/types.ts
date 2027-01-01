@@ -33,13 +33,8 @@ export type DemoType =
  * User feedback stored in the database
  */
 export interface Feedback {
-  id: string;
-  user_id: string;
-  demo_type: DemoType;
   rating: number;
   comment: string | null;
-  created_at: string;
-  updated_at: string;
 }
 
 /**

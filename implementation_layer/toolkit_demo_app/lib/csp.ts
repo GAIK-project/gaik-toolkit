@@ -60,13 +60,11 @@ function originOf(url: string | undefined): string[] {
 export function buildCsp({
   nonce,
   nodeEnv = process.env.NODE_ENV,
-  supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL,
   posthogHost = process.env.NEXT_PUBLIC_POSTHOG_HOST,
   chatUrl = process.env.NEXT_PUBLIC_CHAT_URL,
 }: {
   nonce: string;
   nodeEnv?: string;
-  supabaseUrl?: string;
   posthogHost?: string;
   chatUrl?: string;
 }): string {
@@ -89,16 +87,10 @@ export function buildCsp({
     `media-src 'self' blob: ${ALLAS_ORIGIN}`,
     // Uploaded PDFs are previewed from blob: URLs; the examples from this site.
     join("frame-src 'self' blob:", ...chat),
-    // This site's own API and PostHog proxy (/a), Supabase for the session,
-    // PostHog's host for the provider's own init, and the chat widget. blob:
+    // This site's own API and PostHog proxy (/a), PostHog's host for the provider's own init, and the chat widget. blob:
     // lets the prompt box read a file the user attached (its blob: URL) into
     // the data URL it sends; a blob: URL is a file in this tab's own memory.
-    join(
-      "connect-src 'self' blob:",
-      ...originOf(supabaseUrl),
-      ...originOf(posthogHost),
-      ...chat,
-    ),
+    join("connect-src 'self' blob:", ...originOf(posthogHost), ...chat),
     "worker-src 'self' blob:",
     "form-action 'self'",
     ...BASE_CSP_DIRECTIVES,
